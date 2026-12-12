@@ -1,0 +1,13 @@
+[Unit]
+Description=Put the static IPv4 address on the port with a cable
+After=usb-network.service systemd-networkd.service
+Wants=systemd-networkd.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/libexec/yesnas-ethernet
+Restart=always
+RestartSec=3
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target

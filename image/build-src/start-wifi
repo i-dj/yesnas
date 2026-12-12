@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+runtime=/run/yesnas-boot
+preferred=$(cat "$runtime/wifi-interface")
+while :; do
+    for link in /sys/class/net/*; do
+        [ -e "$link/phy80211" ] || [ -d "$link/wireless" ] || continue
+        interface=${link##*/}
+        [ -z "$preferred" ] || [ "$preferred" = "$interface" ] || continue
+        printf '%s\n' "$interface" >"$runtime/wifi-active-interface"
+        exec /usr/sbin/wpa_supplicant -D nl80211 -i "$interface" -c "$runtime/wpa.conf"
+    done
+    sleep 2
+done

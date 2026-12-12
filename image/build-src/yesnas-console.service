@@ -1,0 +1,17 @@
+[Unit]
+Description=YESNAS startup status display
+After=systemd-vconsole-setup.service console-setup.service
+Conflicts=getty@tty1.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/libexec/yesnas-console-status
+StandardInput=tty
+StandardOutput=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+Restart=always
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

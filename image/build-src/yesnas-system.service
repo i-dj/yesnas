@@ -1,0 +1,13 @@
+[Unit]
+Description=Apply YESNAS hostname
+Wants=systemd-hostnamed.service
+After=systemd-hostnamed.service
+Before=yesnas-console.service yesnas-ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/libexec/yesnas-system-settings
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

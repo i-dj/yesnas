@@ -1,0 +1,12 @@
+[Unit]
+Description=YESNAS SSH server
+After=network.target
+
+[Service]
+ExecCondition=/usr/bin/python3 /usr/local/libexec/yesnas_configure_ssh.py
+ExecStart=/usr/sbin/sshd -D -e -f /run/yesnas-boot/sshd.conf
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

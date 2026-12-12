@@ -1,0 +1,17 @@
+[Unit]
+Description=YesNAS storage helper
+
+[Service]
+ExecStart=/usr/local/lib/yesnas/yesnas-helper
+Environment=YESNAS_UID=1000 YESNAS_GID=1000
+RuntimeDirectory=yesnas
+RuntimeDirectoryMode=0755
+StateDirectory=yesnas
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10min
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

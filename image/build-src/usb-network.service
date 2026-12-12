@@ -1,0 +1,16 @@
+[Unit]
+Description=Load USB network configuration
+DefaultDependencies=no
+After=local-fs.target systemd-udev-trigger.service
+Before=systemd-networkd.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/libexec/usb-configure-network
+RemainAfterExit=yes
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=systemd-networkd.service

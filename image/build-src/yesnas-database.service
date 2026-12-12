@@ -1,0 +1,12 @@
+[Unit]
+Description=Prepare the YesNAS database
+After=postgresql.service yesnas-account.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/yesnas-database
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

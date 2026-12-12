@@ -1,0 +1,13 @@
+[Unit]
+Description=Name the YesNAS account from config.ini
+DefaultDependencies=no
+After=local-fs.target
+Before=systemd-logind.service systemd-user-sessions.service user@1000.service postgresql.service yesnas-database.service yesnas-helper.service yesnas-console.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/yesnas-account
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

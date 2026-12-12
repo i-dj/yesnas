@@ -7,8 +7,6 @@ node_modules/
 /.env.*
 # File manager trash
 /.yesnas-trash/
-# The USB stick image is a separate git repo under u/, and the finished image is large
-/u/
 # Manually built packages
 *.tgz
 __pycache__/

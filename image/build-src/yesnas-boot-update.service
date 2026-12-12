@@ -1,0 +1,15 @@
+[Unit]
+Description=Use the newest YesNAS programs
+# Before YesNAS starts, put in the update package an online update kept on the USB stick, or programs in the image newer than those on the pool
+DefaultDependencies=no
+After=local-fs.target yesnas-usb.service
+Before=yesnas-helper.service user@1000.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/yesnas/yesnas-helper boot
+RemainAfterExit=yes
+TimeoutStartSec=5min
+
+[Install]
+WantedBy=multi-user.target

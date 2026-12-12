@@ -1,0 +1,14 @@
+[Unit]
+Description=YESNAS Wi-Fi connection
+Wants=usb-network.service
+After=usb-network.service
+ConditionPathExists=/run/yesnas-boot/wpa.conf
+
+[Service]
+ExecStart=/usr/local/libexec/yesnas-start-wifi
+ExecStopPost=-/usr/bin/rm -f /run/yesnas-boot/wifi-active-interface
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target

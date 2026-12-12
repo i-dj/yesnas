@@ -1,0 +1,107 @@
+# Packages in the USB system, one per line; text after # is a comment.
+# Large drivers (graphics firmware, NVIDIA drivers and so on) are left out and downloaded in YesNAS when needed.
+
+# Boot and kernel
+linux-image-generic
+initramfs-tools
+live-boot
+live-boot-initramfs-tools
+systemd-sysv
+systemd-resolved
+libpam-systemd
+dbus-user-session
+dbus
+udev
+kbd
+console-setup-linux
+sudo
+ca-certificates
+zstd
+
+# Firmware: only network and Wi-Fi, enough to get online and download the rest
+linux-firmware-minimal
+linux-firmware-intel-wireless
+linux-firmware-intel-graphics
+linux-firmware-realtek
+linux-firmware-mediatek
+wireless-regdb
+
+# Network
+iproute2
+iputils-ping
+netplan.io
+wpasupplicant
+iw
+nftables
+iptables
+ufw
+avahi-daemon
+openssh-server
+openssh-client
+ethtool
+chrony
+
+# Storage
+btrfs-progs
+e2fsprogs
+dosfstools
+exfatprogs
+mdadm
+cryptsetup
+fdisk
+smartmontools
+hdparm
+lm-sensors
+fio
+
+# File services
+samba
+smbclient
+cifs-utils
+wsdd-server
+nfs-kernel-server
+proftpd-core
+fuse3
+rsync
+
+# Containers
+docker.io
+docker-compose-v2
+fuse-overlayfs
+uidmap
+
+# YesNAS itself
+postgresql
+# ffmpeg is built small by build-ffmpeg.sh; it needs dav1d to decode AVIF and AV1
+libdav1d7
+xz-utils
+python3
+# Some browsers report old time zone names, such as Asia/Calcutta
+tzdata
+tzdata-legacy
+
+# Virtual machines (only on CPUs with virtualization)
+qemu-system-x86
+qemu-utils
+ovmf
+swtpm
+# Common terminal commands
+htop
+less
+nano
+vim-tiny
+curl
+wget
+lsof
+iotop
+tmux
+pciutils
+usbutils
+nvme-cli
+iperf3
+dnsutils
+file
+tree
+unzip
+bash-completion
+ncdu

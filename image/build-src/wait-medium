@@ -1,0 +1,14 @@
+#!/bin/sh
+# initramfs: wait for the boot drive to appear. USB sticks show up later than internal drives; without waiting, live-boot may use a system installed on a drive, which doesn't match the kernel.
+[ "$1" = prereqs ] && exit 0
+for word in $(cat /proc/cmdline); do
+    case $word in
+        live-media=/dev/disk/by-uuid/?*)
+            tries=0
+            while [ ! -b "${word#live-media=}" ] && [ "$tries" -lt 40 ]; do
+                sleep 0.5
+                tries=$((tries + 1))
+            done
+            ;;
+    esac
+done

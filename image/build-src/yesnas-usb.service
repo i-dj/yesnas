@@ -1,0 +1,15 @@
+[Unit]
+Description=Mount the YesNAS boot USB for settings
+DefaultDependencies=no
+After=local-fs.target systemd-udev-settle.service
+Before=yesnas-account.service yesnas-wifi.service yesnas-system.service yesnas-ssh.service yesnas-console.service yesnas-helper.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/yesnas-usb
+# Write where the system was found to the USB stick
+ExecStart=-/usr/local/libexec/yesnas-persist --remember
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
