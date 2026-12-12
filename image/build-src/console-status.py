@@ -174,6 +174,110 @@ def web_state():
     return True, (bool(my.get("ok")) if isinstance(my, dict) else None)
 
 
+class Version:
+    """The version of the installed YesNAS, such as 0.5.1; checked again now and then, since an online update replaces it."""
+
+    def __init__(self):
+        self.text, self.checked = "", float("-inf")
+
+    def get(self):
+        if time.monotonic() - self.checked > 60:
+            self.checked = time.monotonic()
+            try:
+                out = subprocess.run(["/usr/local/lib/yesnas/yesnas", "version-name"],
+                                     capture_output=True, text=True, timeout=5).stdout.strip()
+                self.text = out if re.fullmatch(r"[0-9][0-9A-Za-z.+-]*", out) else self.text
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return self.text
+
+
+version = Version()
+
+
+def unit_times(*units):
+    """Each unit's state and when it started and finished, in seconds since boot (0 when not yet)."""
+    out = {}
+    try:
+        text = subprocess.run(
+            ["systemctl", "show", "-p", "Id,LoadState,ActiveState,InactiveExitTimestampMonotonic,ActiveEnterTimestampMonotonic", *units],
+            capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return out
+    for block in text.strip().split("\n\n"):
+        values = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        if values.get("LoadState") == "loaded":
+            out[values["Id"]] = (values.get("ActiveState", ""), int(values.get("InactiveExitTimestampMonotonic") or 0) / 1e6,
+                                 int(values.get("ActiveEnterTimestampMonotonic") or 0) / 1e6)
+    return out
+
+
+class BootSteps:
+    """What startup is doing, step by step, with how long each took: shown until the web page opens."""
+
+    def __init__(self):
+        self.network = 0  # when the first address was seen
+
+    def steps(self, has_address):
+        """[(label, state, start, end)]: state is done, running, waiting or failed; times in seconds since boot."""
+        now = time.monotonic()
+        if has_address and not self.network:
+            self.network = now
+        try:
+            manager = subprocess.run(["systemctl", "show", "-p", "UserspaceTimestampMonotonic"],
+                                     capture_output=True, text=True, timeout=5).stdout
+            userspace = int(manager.split("=", 1)[1]) / 1e6
+        except (OSError, subprocess.SubprocessError, IndexError, ValueError):
+            userspace = 0
+        units = unit_times("systemd-udev-settle.service", "yesnas-usb.service", "yesnas-boot-update.service",
+                           "postgresql.service", "yesnas-database.service", "user@1000.service")
+
+        def unit(label, *names):
+            found = [units[name] for name in names if name in units]
+            if not found:
+                return None
+            if any(state == "failed" for state, _, _ in found):
+                return label, "failed", found[0][1], 0
+            start = found[0][1]
+            if all(state == "active" and end for state, _, end in found):
+                return label, "done", start, found[-1][2]
+            return label, ("running" if start else "waiting"), start, 0
+
+        toram = "toram" in read("/proc/cmdline", "").split()
+        steps = [(("Copy the system into memory" if toram else "Load the system"), "done" if userspace else "running", 0, userspace),
+                 unit("Detect drives", "systemd-udev-settle.service"),
+                 unit("Look for a saved system", "yesnas-usb.service"),
+                 ("Get a network address", "done" if self.network else "running", userspace, self.network),
+                 unit("Update YesNAS programs", "yesnas-boot-update.service"),
+                 unit("Start the database", "postgresql.service", "yesnas-database.service")]
+        web = units.get("user@1000.service", ("", 0, 0))
+        steps.append(("Start YesNAS", "running" if web[1] else "waiting", web[1], 0))
+        steps = [step for step in steps if step]
+        # a step that never started while a later one did isn't part of this boot
+        return [step for i, step in enumerate(steps)
+                if step[1] != "waiting" or not any(later[2] for later in steps[i + 1:])]
+
+
+def step_lines(steps, width):
+    now = time.monotonic()
+    lines = []
+    for label, state, start, end in steps:
+        if state == "done":
+            took = max(0, end - start)
+            lines.append(paint(f"{label:<{width - 8}}", WHITE) + paint(f"{took:>6.0f} s", GRAY))
+        elif state == "running":
+            took = max(0, now - start) if start else 0
+            lines.append(paint(f"{label:<{width - 8}}", BOLD) + paint(f"{took:>6.0f} s", URL))
+        elif state == "failed":
+            lines.append(paint(f"{label:<{width - 8}}", FAIL) + paint("failed".rjust(8), FAIL))
+        else:
+            lines.append(paint(label, GRAY))
+    return lines
+
+
+boot = BootSteps()
+
+
 def status_details():
     wifi = wifi_state()
     rows = [storage_line()]
@@ -196,13 +300,15 @@ def status_details():
     # the port with a static IP goes first: it is the address people remember
     static = read(runtime / "static-ethernet-port", "")
     addresses.sort(key=lambda item: item[1] != static)
-    progress = ""
-    if addresses:
-        up, state = web_state()
-        if not up:
-            # the address only goes up once the page really opens, so people never get "page not found"
-            addresses, progress = [], "Starting YesNAS…"
-        elif state:
+    progress, steps = "", []
+    up, state = web_state() if addresses else (False, None)
+    if not up:
+        # the address only goes up once the page really opens, so people never get "page not found";
+        # until then each startup step shows what it is doing and how long it takes
+        steps = boot.steps(bool(addresses))
+        addresses = []
+    elif addresses:
+        if state:
             addresses.insert(1, ("https://go.yesnas.com/", ""))
         elif state is False:
             progress = "Connecting to go.yesnas.com…"
@@ -210,7 +316,7 @@ def status_details():
     warning = read(runtime / "network-warning", "")
     if warning:
         shown.append(paint(warning, WARN))
-    return rows, addresses, shown, progress
+    return rows, addresses, shown, progress, steps
 
 
 class StatusCache:
@@ -225,7 +331,7 @@ class StatusCache:
 
 
 def display(monitor, columns=80, height=25, details=None):
-    rows, addresses, errors, progress = details if details is not None else status_details()
+    rows, addresses, errors, progress, steps = details if details is not None else status_details()
     margin = "    " if columns >= 72 else "  " if columns >= 44 else ""
     width = max(1, min(64, columns - len(margin) - 1))
     try:
@@ -233,7 +339,7 @@ def display(monitor, columns=80, height=25, details=None):
     except (OSError, KeyError, ValueError):
         pass
 
-    build = read("/usr/share/usb-web/build-date", "")[:10].replace("-", ".")
+    build = version.get()
     title = paint("YesNAS", BOLD)
     if build:
         title += " " * max(1, width - 6 - len(build)) + paint(build, GRAY)
@@ -243,6 +349,8 @@ def display(monitor, columns=80, height=25, details=None):
         link += [paint(other, URL) if other.startswith("https") else paint(f"{other}  {n}", GRAY) for other, n in addresses[1:3]]
         if progress:
             link.append(paint(progress, GRAY))
+    elif steps:
+        link = [paint("Starting YesNAS", GRAY), *step_lines(steps, min(width, 44))]
     elif progress:
         link = [paint(progress, GRAY)]
     else:

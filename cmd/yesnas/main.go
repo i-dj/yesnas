@@ -34,6 +34,10 @@ func run(ctx context.Context) error {
 		fmt.Println(update.Build)
 		return nil
 	}
+	if len(os.Args) == 2 && os.Args[1] == "version-name" { // the version people see, such as 0.5.1; shown on the boot screen
+		fmt.Println(update.Version)
+		return nil
+	}
 	if len(os.Args) == 3 && os.Args[1] == "vm-down" { // asks VMs to shut down first when the NAS powers off
 		ctx, cancel := context.WithTimeout(ctx, 80*time.Second)
 		defer cancel()
