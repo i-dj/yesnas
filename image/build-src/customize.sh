@@ -40,6 +40,9 @@ put 755 "$stage/yesnas" /usr/local/lib/yesnas/yesnas
 put 755 "$stage/yesnas-helper" /usr/local/lib/yesnas/yesnas-helper
 put 755 "$stage/rclone" /usr/local/lib/yesnas/rclone # not Ubuntu's: 1.60 hangs reading SFTP
 ln -s ../lib/yesnas/rclone "$R/usr/local/bin/rclone"
+put 755 "$stage/uv" /usr/local/lib/yesnas/uv # installs the recognition service's libraries
+cp -a "$stage/python" "$R/usr/local/lib/yesnas/python" # the recognition service's Python
+chown -R root:root "$R/usr/local/lib/yesnas/python"
 put 755 "$stage/ffmpeg" /usr/local/bin/ffmpeg # small build for thumbnails, see build-ffmpeg.sh
 put 755 "$stage/ffprobe" /usr/local/bin/ffprobe
 # not used: 32-bit machine emulator (virtual machines are 64-bit) and containerd's debugging tools (Docker doesn't need them)

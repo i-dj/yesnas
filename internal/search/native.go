@@ -110,11 +110,11 @@ func running(ctx context.Context) bool {
 	return out == "active" || out == "activating"
 }
 
-// uv finds or downloads uv (used to install Python and dependencies).
-func uv(ctx context.Context) (string, error) {
+// uv finds or downloads uv (used to install Python and dependencies). The USB image has it next to this program.
+func (s *Service) uv(ctx context.Context) (string, error) {
 	local := filepath.Join(home(), "bin/uv")
 	h, _ := os.UserHomeDir()
-	for _, p := range []string{local, filepath.Join(h, ".local/bin/uv")} {
+	for _, p := range []string{filepath.Join(s.exe, "uv"), local, filepath.Join(h, ".local/bin/uv")} {
 		if exists(p) {
 			return p, nil
 		}
@@ -222,7 +222,7 @@ func (s *Service) install(p prefs) {
 func (s *Service) installNow(ctx context.Context, p prefs) error {
 	g := detect()
 	s.step(5, "Preparing installation tools")
-	bin, err := uv(ctx)
+	bin, err := s.uv(ctx)
 	if err != nil {
 		return err
 	}
@@ -233,12 +233,17 @@ func (s *Service) installNow(ctx context.Context, p prefs) error {
 		}
 		return nil
 	}
-	s.step(15, fmt.Sprintf("Installing Python %s", python))
-	if err := run("Couldn't install Python: %s", "python", "install", python); err != nil {
-		return err
+	// the USB image has Python next to this program; elsewhere uv downloads it
+	py := filepath.Join(s.exe, "python/bin/python"+python)
+	if !exists(py) {
+		s.step(15, fmt.Sprintf("Installing Python %s", python))
+		if err := run("Couldn't install Python: %s", "python", "install", python); err != nil {
+			return err
+		}
+		py = python
 	}
 	s.step(30, "Creating the runtime environment")
-	if err := run("Couldn't create the runtime environment: %s", "venv", "-q", "--clear", "--python", python, filepath.Join(home(), "venv")); err != nil {
+	if err := run("Couldn't create the runtime environment: %s", "venv", "-q", "--clear", "--python", py, filepath.Join(home(), "venv")); err != nil {
 		return err
 	}
 	s.step(40, "Downloading libraries for the recognition service")
