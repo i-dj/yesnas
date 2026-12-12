@@ -244,7 +244,7 @@ const MODES: { id: Mode; art: ReactNode; name: string; tag: string; good: string
     ),
     name: t`Memory`,
     tag: t`Smoothest`,
-    good: t`Fastest to run`,
+    good: t`Saves a drive`,
     mem: t`About 1 GB`,
     bay: t`None`,
     stick: t`Keep plugged in`,

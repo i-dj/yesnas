@@ -20,7 +20,7 @@ export default {
   'Takes about 30 seconds longer to start. The stick is not read while running.': '启动约多花 30 秒，运行期间无需读取 U 盘。',
   Advantage: '主要优势',
   'Best for long-term use': '适合长期运行',
-  'Fastest to run': '运行速度最快',
+  'Saves a drive': '节省一块硬盘',
   'Internal drive': '内置磁盘',
   'Needs 1': '需 1 块',
   'Remove after install': '安装后可拔出',
