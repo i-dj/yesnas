@@ -21,7 +21,7 @@ import { usePhone } from '../lib/device'
 import { confirm } from '../lib/confirm'
 import { ago, soon } from '../lib/format'
 import { useLast, useMinute, usePoll } from '../lib/hooks'
-import { useHashTab } from '../lib/router'
+import { navigate, useHashTab } from '../lib/router'
 import { useStore } from '../lib/store'
 import { Timeline } from './tasks/Timeline'
 import { t } from '../lib/i18n'
@@ -186,7 +186,7 @@ export function Tasks() {
           )}
         </div>
         {tab === 'plan' && plans.length ? (
-          <DataTable columns={PLAN} rows={plans} rowKey={(j) => j.id} onRowClick={(j) => (location.hash = j.href)} gap="gap-x-4 lg:gap-x-8" />
+          <DataTable columns={PLAN} rows={plans} rowKey={(j) => j.id} onRowClick={(j) => navigate(j.href)} gap="gap-x-4 lg:gap-x-8" />
         ) : rows.length ? (
           <DataTable columns={columns} rows={rows} rowKey={(t) => String(t.id)} selected={(t) => t.id === selId} onRowClick={(t) => setSelId(t.id)} gap="gap-x-4 lg:gap-x-8" />
         ) : (

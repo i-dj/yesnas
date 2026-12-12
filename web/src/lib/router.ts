@@ -96,8 +96,38 @@ export function useRoute(): Route {
   return route
 }
 
-export const navigate = (hash: string) => {
-  window.location.hash = hash
+/**
+ * Go to an in-page address. Uses history instead of setting location.hash: Safari 27 sometimes reloads the whole page
+ * right after a hash change when the tab was opened from an address (not after a refresh), which flashes and drops all state.
+ */
+export function navigate(hash: string) {
+  move(hash, false)
+}
+
+/** Like navigate, but replaces the current history entry */
+export function replaceHash(hash: string) {
+  move(hash, true)
+}
+
+function move(hash: string, replace: boolean) {
+  if (!hash.startsWith('#')) hash = `#${hash}`
+  if (hash === window.location.hash) return
+  const oldURL = window.location.href
+  if (replace) history.replaceState(null, '', hash)
+  else history.pushState(null, '', hash)
+  window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href }))
+}
+
+/** Follow plain clicks on in-page links (href="#/...") with navigate; opening in a new tab or window is left to the browser */
+export function followLinks() {
+  window.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    const a = e.target instanceof Element ? e.target.closest('a') : null
+    const href = a?.getAttribute('href')
+    if (!a || !href?.startsWith('#/') || (a.target && a.target !== '_self') || a.hasAttribute('download')) return
+    e.preventDefault()
+    navigate(href)
+  })
 }
 
 /** In-page secondary tab, synced to the address bar ?tab= */

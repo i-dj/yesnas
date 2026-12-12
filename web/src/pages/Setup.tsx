@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { navigate } from '../lib/router'
 import { account, submit } from '../api/auth'
 import { rebootNow, sameZone, setupInfo, setupJob, startSetup, adoptSaved, wizard, type Choice, type Mode, type Saved, type SetupInfo, type SetupJob } from '../api/setup'
 import { nameError } from '../api/sharing'
@@ -144,7 +145,7 @@ function Welcome({ lost, found, ready, onFresh, onNext }: { lost: boolean; found
       const res = await fetch('/api/v1/auth', { signal: AbortSignal.timeout(4000) }).catch(() => null)
       if (!res?.ok) down = true
       else if (down) {
-        location.hash = '#/'
+        navigate('#/')
         return location.reload()
       }
     }
@@ -670,7 +671,7 @@ function RunPage({ choice, onRetry }: { choice: Choice | null; onRetry: () => vo
       const a = res?.ok ? await res.json().catch(() => null) : null
       if (!a) down = true
       else if (down && !a.wizard && !a.setup) {
-        location.hash = '#/'
+        navigate('#/')
         return location.reload()
       }
     }

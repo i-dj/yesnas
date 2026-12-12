@@ -6,7 +6,9 @@ import './index.css'
 import { loadAccount } from './api/auth'
 import App, { preload } from './App.tsx'
 import { restore } from './lib/snapshot'
+import { followLinks } from './lib/router'
 
+followLinks()
 // fetch login state and the current page's code at the same time, not one after the other
 void loadAccount()
 const page = preload().catch(() => {}) // on failure the page shows a notice

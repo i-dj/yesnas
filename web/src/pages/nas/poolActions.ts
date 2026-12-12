@@ -1,4 +1,5 @@
 import { loadHome } from '../../api/files'
+import { navigate } from '../../lib/router'
 import { disks } from '../../api/live'
 import { toast } from '../../lib/toast'
 import { manage } from '../../api/pools'
@@ -211,7 +212,7 @@ export function poolItems(p: Pool, busy: boolean, pick: (s: DiskPick) => void): 
       label: t`Manage snapshots`,
       icon: ICON.camera,
       disabled: p.fs !== 'btrfs',
-      onSelect: () => (location.hash = `#/nas?tab=snaps&pool=${encodeURIComponent(p.id)}`),
+      onSelect: () => navigate(`#/nas?tab=snaps&pool=${encodeURIComponent(p.id)}`),
     },
     item(t`Expand`, ICON.plus, () => pick({ pool: p, mode: 'expand' }), ['RAID 5', 'RAID 6'].includes(p.level) && p.array ? (p.degraded ? t`Degraded` : wait) : t`RAID 5/6 only`),
     item(t`Replace drive`, ICON.disk, () => pick({ pool: p, mode: 'replace' }), redundant),

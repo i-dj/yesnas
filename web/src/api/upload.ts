@@ -1,4 +1,5 @@
 import type { When } from './types'
+import { navigate } from '../lib/router'
 import { bytes } from '../lib/format'
 import { createStore, sleep } from '../lib/store'
 import { toast } from '../lib/toast'
@@ -213,7 +214,7 @@ export async function upload(dir: string, from: File[] | Picked | Promise<Picked
   const kept = r.files.some((x) => x.offset || x.done)
   toast(jobs.has(id) ? t`Added to the current upload` : kept ? t`Resuming where it left off` : t`Uploading ${what}`, {
     desc: t`You can switch pages, but keep this tab open`,
-    action: { label: t`View`, onClick: () => (location.hash = '#/tasks') },
+    action: { label: t`View`, onClick: () => navigate('#/tasks') },
   })
   const job: Job = jobs.get(id) ?? { paused: false, off: false, when: '', wait: '', gone: false, stop: () => {}, wake: () => {}, tail: Promise.resolve(), count: 0 }
   jobs.set(id, job)

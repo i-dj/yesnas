@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { navigate } from '../lib/router'
 import { disks, events } from '../api/live'
 import { loadHome } from '../api/files'
 import { useCan } from '../api/access'
@@ -41,12 +42,12 @@ export function useRemovableToasts() {
         if (e.level === 'ok')
           toast.ok(e.msg, {
             duration: STAY,
-            action: { label: t`Open`, onClick: () => (location.hash = openLink(e.msg)) },
+            action: { label: t`Open`, onClick: () => navigate(openLink(e.msg)) },
           })
         else if (e.level === 'info')
           toast.info(e.msg, {
             duration: STAY,
-            action: { label: t`Set up`, onClick: () => (location.hash = '#/nas') },
+            action: { label: t`Set up`, onClick: () => navigate('#/nas') },
           })
         else toast.warn(e.msg, { duration: STAY })
       }

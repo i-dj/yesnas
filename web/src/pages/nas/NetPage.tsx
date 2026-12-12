@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { navigate } from '../../lib/router'
 import { backups, inside } from '../../api/backups'
 import { backupOnly, isCloud, lastSpeeds, loadAccount, NET_KINDS, speedStep, speedTest, type NetMount, type Speed } from '../../api/mounts'
 import type { Volume } from '../../api/types'
@@ -97,7 +98,7 @@ export function NetPage({ m, v, items }: { m?: NetMount; v?: Volume; items: Menu
           </div>
           <div className="flex items-center gap-2">
             {on && !only && (
-              <Button size="sm" icon={ICON.folder} onClick={() => (location.hash = folderLink(at))}>
+              <Button size="sm" icon={ICON.folder} onClick={() => navigate(folderLink(at))}>
                 {t`Browse files`}
               </Button>
             )}

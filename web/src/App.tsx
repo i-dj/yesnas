@@ -17,7 +17,7 @@ import { TopNav } from './components/TopNav'
 import { isTouch } from './lib/device'
 import { lazyPage } from './lib/lazyPage'
 import { previews } from './lib/previews'
-import { currentRoute, useQueryParam, useRoute } from './lib/router'
+import { currentRoute, replaceHash, useQueryParam, useRoute } from './lib/router'
 import { useStore } from './lib/store'
 import { Login } from './pages/Login'
 import { LiveStorage } from './components/LiveStorage'
@@ -91,7 +91,7 @@ function Main() {
   const ok = allowed(acc, pageNeed(route, tab))
   const first = ['#/', '#/files', '#/nas', '#/apps', '#/vm', '#/terminal', '#/tasks'].find((h) => allowed(acc, hrefNeed(h)))
   useEffect(() => {
-    if (!ok && first && location.hash !== first) location.replace(first)
+    if (!ok && first && location.hash !== first) replaceHash(first)
   }, [ok, first])
   const Page = PAGES[route]
   return (

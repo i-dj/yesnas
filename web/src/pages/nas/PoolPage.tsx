@@ -77,7 +77,7 @@ export function PoolPage({ pool: p, pools, disks, items, onSpare }: { pool: Pool
           </div>
           <div className="flex items-center gap-2">
             {p.mount && (
-              <Button size="sm" icon={ICON.folder} onClick={() => (location.hash = folderLink(poolFolder(p)))}>
+              <Button size="sm" icon={ICON.folder} onClick={() => navigate(folderLink(poolFolder(p)))}>
                 {t`Browse files`}
               </Button>
             )}
