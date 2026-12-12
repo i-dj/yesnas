@@ -321,7 +321,7 @@ func (s *Service) list(ctx context.Context, dir string) ([]Entry, error) {
 
 // pick lists some paths, skipping those that no longer exist.
 func (s *Service) pick(ctx context.Context, paths []string) []Entry {
-	return soon(paths, s.marks(ctx).entry)
+	return soonPaths(paths, s.marks(ctx).entry)
 }
 
 // trash lists the trash: your own deletions; administrators see everything.
