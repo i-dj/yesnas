@@ -1,0 +1,14 @@
+import { useSyncExternalStore } from 'react'
+
+/** Devices operated by finger (phones, tablets) */
+export const isTouch = () => matchMedia('(pointer: coarse)').matches
+
+const small = matchMedia('(width < 48rem)')
+const watch = (on: () => void) => (small.addEventListener('change', on), () => small.removeEventListener('change', on))
+/** Phone-width screen: the page switches to the phone layout */
+export const usePhone = () => useSyncExternalStore(watch, () => small.matches)
+
+const notWide = matchMedia('(width < 64rem)')
+const watchWide = (on: () => void) => (notWide.addEventListener('change', on), () => notWide.removeEventListener('change', on))
+/** Screens narrower than a desktop (phones, tablets): the sidebar is collapsed */
+export const useNarrow = () => useSyncExternalStore(watchWide, () => notWide.matches)

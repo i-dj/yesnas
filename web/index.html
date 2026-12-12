@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/brand/logo.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/brand/logo-128.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <!-- Browser address bar and tab bar use the page background (Safari, mobile Chrome, installed web apps) -->
+    <meta name="theme-color" content="#000000" media="(max-width: 767px)" />
+    <meta name="theme-color" content="#0a0b0f" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <title>YesNAS</title>
+    <!-- First paint background: use the page color before the CSS loads, so a reload doesn't flash the browser's default gray -->
+    <style>
+      html, body { background: #0a0b0f; color: #edeef0; }
+      @media (width < 48rem) { html, body { background: #000; } }
+      html[data-theme='light'], html[data-theme='light'] body { background: #f5f5f7; color: #1d1d1f; }
+      @media (width < 48rem) { html[data-theme='light'], html[data-theme='light'] body { background: #f2f2f7; } }
+    </style>
+    <!-- Light theme: set it before the page is drawn, so it doesn't flash dark first -->
+    <script>
+      try {
+        var t = JSON.parse(localStorage.getItem('yesnas.ui') || '{}').theme
+        if (t === 'system') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+        if (t !== 'light') t = 'dark'
+        document.documentElement.dataset.theme = t
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

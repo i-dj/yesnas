@@ -1,0 +1,122 @@
+import { backups } from '../../api/backups'
+import { vms } from '../../api/vms'
+import type { ReactNode } from 'react'
+import { containers, host, metrics, offline, volumes } from '../../api/live'
+import { useRunning } from '../../api/tasks'
+import { usage } from '../../api/types'
+import { Amount } from '../../components/Amount'
+import { cn } from '../../lib/cn'
+import { disk, dur } from '../../lib/format'
+import { useSelect, useStore } from '../../lib/store'
+import { locale, t } from '../../lib/i18n'
+
+const NUM = 'mt-1.5 font-mono text-[20px] leading-tight font-light tracking-tight @min-[560px]:mt-2 @min-[560px]:text-[26px] @min-[860px]:text-[30px]'
+
+function greeting() {
+  const h = new Date().getHours()
+  if (h < 5) return t`It's late`
+  if (h < 11) return t`Good morning`
+  if (h < 13) return t`Hello`
+  if (h < 18) return t`Good afternoon`
+  return t`Good evening`
+}
+
+/** The server's time, in its own time zone; noted when it differs from this device's time zone */
+function ServerTime({ zone }: { zone: string }) {
+  const at = useSelect(metrics.live, (l) => l.length && Math.floor(l[l.length - 1].t / 60_000) * 60_000)
+  if (!at) return null
+  const text = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { ...o, timeZone: zone || 'UTC' }).format(at)
+  const full = { dateStyle: 'short', timeStyle: 'short' } as const
+  const same = text(full) === new Intl.DateTimeFormat(locale, full).format(at)
+  return (
+    <span>
+      {t`Server time`}{' '}
+      <span className="text-ink tabular-nums">
+        {text({ month: 'long', day: 'numeric' })} {text({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
+      </span>
+      {!same && ` ${(zone || 'UTC').split('/').pop()!.replace(/_/g, ' ')}`}
+    </span>
+  )
+}
+
+/** Top of the home page: greeting, overall status and running summary */
+export function Overview() {
+  const info = useStore(host)
+  const down = useStore(offline)
+  const vols = useStore(volumes)
+  const going = useRunning()
+  const ct = useSelect(containers, (l) => l && { on: l.filter((c) => c.state === 'running').length, all: l.length })
+
+  const vm = useSelect(vms, (l) => l && { on: l.filter((v) => v.state === 'running').length, all: l.length })
+
+  const bk = useStore(backups)
+  const failed = bk.filter((b) => b.dests.some((d) => d.state === 'fail')).length
+
+  // Capacity counts only local storage; nearly-full and offline alerts include network storage
+  const local = vols?.filter((v) => !v.network) ?? []
+  const free = local.reduce((a, v) => a + v.free, 0)
+  const total = local.reduce((a, v) => a + v.total, 0)
+  const full = vols?.filter((v) => usage(v) >= 0.9) ?? []
+  const lost = vols?.filter((v) => !v.online) ?? []
+  const issues = [...full.map((v) => t`${v.name} is low on space`), ...lost.map((v) => t`${v.name} is offline`)]
+  const status = down ? t`Disconnected. Reconnecting…` : !vols ? t`Connecting…` : issues.length ? t`${issues.join(t`, @clause`)}. Everything else looks good.` : t`Everything looks good.`
+
+  const stats: { label: string; href: string; value: ReactNode; unit: string; more?: string }[] = [
+    { label: t`Containers`, href: '#/apps', value: ct ? String(ct.on) : '—', unit: ct ? t`/ ${ct.all} running` : '' },
+    { label: t`Virtual machines`, href: '#/vm', value: vm?.all ? String(vm.on) : '—', unit: vm?.all ? t`/ ${vm.all} running` : t`None yet` },
+    { label: t`Backup`, href: '#/nas?tab=backup', value: bk.length ? String(bk.length) : '—', unit: !bk.length ? t`Not set up` : failed ? t`${failed} failed@count` : t('jobs', bk.length) },
+    { label: t`Background tasks`, href: '#/tasks', value: String(going), unit: t`running` },
+    { label: t`Storage`, href: '#/nas', value: vols ? <Amount text={disk(free)} /> : '—', unit: vols ? t`free` : '', more: t` · ${disk(total)} total` },
+  ]
+
+  return (
+    <>
+      {/* Greeting + status */}
+      <section aria-label={t`System status`} className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 pt-2 md:pt-9">
+        <div className="min-w-0">
+          <h1 className="text-[34px] md:text-[40px] leading-tight font-semibold tracking-tight">{greeting()}</h1>
+          <p className="mt-1.5 flex gap-2 text-[15px] text-sub md:text-[13px]">
+            <span aria-hidden="true" className="flex h-[1.5em] shrink-0 items-center pl-[3px]">
+              <span className={cn('size-2 rounded-full', down || issues.length ? 'bg-warn ring-[3px] ring-warn/20' : vols ? 'bg-ok' : 'bg-mute')} />
+            </span>
+            {status}
+          </p>
+        </div>
+        {info && (
+          <div className="flex gap-x-5 pb-1 text-[13px] text-sub">
+            <ServerTime zone={info.zone} />
+            <span className="max-md:hidden">
+              {t`Uptime`} <span className="text-ink tabular-nums">{dur(Date.now() - info.bootAt)}</span>
+            </span>
+          </div>
+        )}
+      </section>
+
+      {/* System details: always one row however narrow; when narrow, the unit goes under the number */}
+      <section aria-label={t`System details`} className="md:card @container mt-7 overflow-hidden md:mt-5">
+        <div className="flex justify-between whitespace-nowrap @min-[560px]:grid @min-[560px]:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.3fr)] @min-[560px]:px-0 @min-[860px]:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.6fr)]">
+          {stats.map((s) => (
+            <a
+              key={s.label}
+              href={s.href}
+              className={cn(
+                'block transition-colors max-md:active:opacity-50 md:flex-auto md:px-1.5 md:py-3',
+                s.href === '#/tasks' && 'max-md:hidden',
+                'hover:bg-hover @min-[560px]:px-[18px] @min-[560px]:py-5 @min-[860px]:px-[22px]',
+              )}
+            >
+              <div className="text-[11px] text-sub @min-[560px]:text-xs">{s.label}</div>
+              <div className={NUM}>
+                {s.value}
+                <span className="block font-sans text-[11px] leading-5 font-normal tracking-normal text-sub @min-[560px]:text-xs @min-[860px]:ml-1.5 @min-[860px]:inline @min-[860px]:text-[13px]">
+                  {s.unit}
+                  {s.unit && s.more && <span className="hidden @min-[560px]:inline">{s.more}</span>}
+                </span>
+              </div>
+            </a>
+          ))}
+        </div>
+      </section>
+    </>
+  )
+}

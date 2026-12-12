@@ -1,0 +1,57 @@
+import { useEffect } from 'react'
+import { disks, events } from '../api/live'
+import { loadHome } from '../api/files'
+import { useCan } from '../api/access'
+import { t } from '../lib/i18n'
+import { toast } from '../lib/toast'
+
+/** Toasts with a button stay a bit longer so there's time to click */
+const STAY = 10_000
+
+/** "Open" goes straight to this drive: finds the mounted external drive by the name in the toast; if not found, goes to Files */
+function openLink(msg: string) {
+  const pool = disks
+    .get()
+    ?.pools.filter((p) => p.mount && msg.includes(p.name))
+    .sort((a, b) => b.name.length - a.name.length)[0]
+  return pool ? `#/files?path=${encodeURIComponent(pool.mount).replaceAll('%2F', '/')}` : '#/files'
+}
+
+/** Show a toast when an external drive is plugged in or removed; only for people who manage storage, none for events from before the page opened */
+export function useRemovableToasts() {
+  // The events' source is already translated on the server to the page's language, same as t`External storage`
+  const allowed = useCan()('storage')
+  useEffect(() => {
+    if (!allowed) return
+    let last = -1 // The first events received are all old
+    const newest = (list: { id: number }[]) => list.reduce((n, e) => Math.max(n, e.id), 0)
+    const check = () => {
+      const list = events.get()
+      if (!list) return
+      if (last < 0) {
+        last = newest(list)
+        return
+      }
+      // The page first shows events saved last time; those added afterwards may have happened while the page was closed, so only notify about recent ones
+      const fresh = list.filter((e) => e.id > last && e.source === t`External storage` && Date.now() - e.t < 60_000).reverse()
+      last = Math.max(last, newest(list))
+      // "Files" lists the storages, which change along with plugging and unplugging
+      if (fresh.length) void loadHome()
+      for (const e of fresh) {
+        if (e.level === 'ok')
+          toast.ok(e.msg, {
+            duration: STAY,
+            action: { label: t`Open`, onClick: () => (location.hash = openLink(e.msg)) },
+          })
+        else if (e.level === 'info')
+          toast.info(e.msg, {
+            duration: STAY,
+            action: { label: t`Set up`, onClick: () => (location.hash = '#/nas') },
+          })
+        else toast.warn(e.msg, { duration: STAY })
+      }
+    }
+    check()
+    return events.subscribe(check)
+  }, [allowed])
+}

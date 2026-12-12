@@ -1,0 +1,32 @@
+import type { ReactNode } from 'react'
+import { Icon } from '../../components/Icon'
+
+/** List card, title and buttons on the first row, each item is an li */
+export function Group({ title, action, children }: { title: string; action: ReactNode; children: ReactNode }) {
+  return (
+    <section className="card min-w-0 overflow-hidden rounded-2xl">
+      <div className="flex h-12 items-center justify-between border-b border-edge pr-3 pl-5">
+        <h2 className="text-sm font-medium">{title}</h2>
+        {action}
+      </div>
+      <ul className="divide-y divide-edge">{children}</ul>
+    </section>
+  )
+}
+
+/** One row: icon, name and description, content on the right */
+export function Item({ icon, name, sub, children }: { icon: string; name: string; sub: string; children?: ReactNode }) {
+  return (
+    <li className="flex min-h-14 items-center gap-4 py-2 pr-3 pl-5">
+      <Icon d={icon} size={18} stroke={1.5} className="shrink-0 text-sub" />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm">{name}</div>
+        {sub && <div className="mt-0.5 text-xs break-all text-sub">{sub}</div>}
+      </div>
+      {children && <div className="flex max-w-[55%] shrink-0 items-center gap-1 text-[13px] text-sub tabular-nums">{children}</div>}
+    </li>
+  )
+}
+
+/** Dropdown without background color or border */
+export const PLAIN = 'max-w-full border-transparent! bg-transparent! px-2! text-sub! hover:bg-tint/[0.06]!'

@@ -1,0 +1,176 @@
+import { useState } from 'react'
+import { host } from '../../../api/live'
+import { checkRelease, installRelease, power, saveSystem, setBeta } from '../../../api/system'
+import { SettingRow, SettingsPanel } from '../../../components/Settings'
+import { Dialog } from '../../../components/overlay'
+import { Badge, Button, Toggle } from '../../../components/ui'
+import { confirm } from '../../../lib/confirm'
+import { ago, bytes } from '../../../lib/format'
+import { useStore } from '../../../lib/store'
+import type { Props } from './utils'
+import { t } from '../../../lib/i18n'
+
+export function Updates({ s }: Props) {
+  const os = useStore(host)?.os ?? ''
+  const u = s.updates
+  const r = s.release
+  const next = r.latest
+  const n = u.packages.length
+  const safe = u.packages.filter((p) => p.security).length
+  const [list, setList] = useState(false)
+  const [notes, setNotes] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [updating, setUpdating] = useState(false)
+  const last = Math.max(u.checkedAt, r.checkedAt)
+  const docker = u.packages.some((p) => /^(docker|containerd)/.test(p.name))
+
+  // Check two things at once: YesNAS itself and system packages
+  const check = async () => {
+    setChecking(true)
+    await Promise.all([saveSystem('check-update', {}, t`Check complete`), r.can && checkRelease()])
+    setChecking(false)
+  }
+  const install = async () => {
+    const ok = await confirm({ title: t`Install ${n} updates?`, desc: (docker ? t`Includes Docker, so all containers will restart briefly. ` : '') + t`Don't shut down while installing. You can follow progress in background tasks.`, confirmText: t`Install` })
+    if (ok) void saveSystem('upgrade', {}, t`Installing updates`, { updates: { ...u, running: true } })
+  }
+  const update = async () => {
+    if (!next) return
+    const ok = await confirm({
+      title: t`Update to YesNAS ${next.version}?`,
+      desc: t`Downloads ${bytes(next.size)}. YesNAS restarts when done; this page reconnects and refreshes in a few seconds. Containers, shares and files are not affected.`,
+      confirmText: t`Update`,
+    })
+    if (!ok) return
+    setUpdating(true)
+    if (!(await installRelease(r.build))) setUpdating(false) // On success, the whole page refreshes after the new version starts
+  }
+  const auto = (patch: Partial<typeof u>, what: string) => {
+    const next = { ...u, ...patch }
+    void saveSystem('auto-update', { check: next.auto, security: next.security }, what, { updates: next })
+  }
+
+  return (
+    <SettingsPanel id="sys-update" title={t`System update`}>
+      <SettingRow
+        title={
+          <span className="flex items-center gap-2">
+            YesNAS {r.version}
+            {next && <Badge tone={next.required ? 'warn' : 'info'}>{next.required ? t`Update required` : t`New version available`}</Badge>}
+          </span>
+        }
+        desc={
+          updating || r.installing ? (
+            t`Downloading and installing; this page refreshes when done`
+          ) : next && r.can && !r.keeps ? (
+            <span className="text-orange-300">{t`Running from memory; restarting goes back to the version on the USB drive`}</span>
+          ) : next ? (
+            t`Version ${next.version} · ${bytes(next.size)}`
+          ) : !r.can ? (
+            r.why
+          ) : r.error ? (
+            <span className="text-red-300">{r.error}</span>
+          ) : (
+            t`Up to date`
+          )
+        }
+      >
+        {next?.notes && (
+          <Button size="sm" onClick={() => setNotes(true)}>
+            {t`What's new`}
+          </Button>
+        )}
+        {next && r.can && (
+          <Button size="sm" variant="primary" loading={updating || r.installing} onClick={() => void update()}>
+            {updating || r.installing ? t`Updating` : t`Update`}
+          </Button>
+        )}
+      </SettingRow>
+      <SettingRow
+        title={
+          <span className="flex items-center gap-2">
+            {os || t`System packages`}
+            {!u.running && safe > 0 && <Badge tone="warn">{t`${safe} security patches`}</Badge>}
+          </span>
+        }
+        desc={
+          u.running
+            ? t`Installing updates. You can leave this page`
+            : u.reboot
+              ? t`Restart to finish updating`
+              : n
+                ? `${t`${n} updates available`} · ${
+                    n > 4
+                      ? t`${u.packages
+                          .slice(0, 4)
+                          .map((p) => p.name)
+                          .join(t`, `)}, and more`
+                      : u.packages.map((p) => p.name).join(t`, `)
+                  }`
+                : t`Up to date`
+        }
+      >
+        {n > 0 && (
+          <Button size="sm" onClick={() => setList(true)}>
+            {t`What's new`}
+          </Button>
+        )}
+        {u.reboot && !u.running && (
+          <Button size="sm" variant={n ? 'secondary' : 'primary'} onClick={() => void power('reboot')}>
+            {t`Restart now`}
+          </Button>
+        )}
+        {(n > 0 || u.running) && (
+          <Button size="sm" variant="primary" loading={u.running} onClick={() => void install()}>
+            {u.running ? t`Installing` : t`Install updates`}
+          </Button>
+        )}
+      </SettingRow>
+      <SettingRow title={t`Check for updates`} desc={last ? t`Last checked ${ago(last)}` : t`Not checked yet`}>
+        <Button size="sm" loading={checking} disabled={u.running || updating} onClick={() => void check()}>
+          {t`Check now`}
+        </Button>
+      </SettingRow>
+      <SettingRow title={t`Check for updates automatically`} desc={t`Notifies you when updates are available`}>
+        <Toggle on={u.auto} label={t`Check for updates automatically`} onChange={(v) => auto({ auto: v, security: v && u.security }, v ? t`Automatic update checks turned on` : t`Automatic update checks turned off`)} />
+      </SettingRow>
+      <SettingRow title={t`Install security patches automatically`} desc={t`Won't restart automatically`}>
+        <Toggle on={u.security} label={t`Install security patches automatically`} onChange={(v) => auto({ security: v, auto: v || u.auto }, v ? t`Automatic security patches turned on` : t`Automatic security patches turned off`)} />
+      </SettingRow>
+      {r.can && (
+        <SettingRow title={t`Get beta versions`} desc={t`Try new YesNAS features early. They may be less stable`}>
+          <Toggle on={r.beta} label={t`Get beta versions`} onChange={(v) => void setBeta(v)} />
+        </SettingRow>
+      )}
+
+      <Dialog open={notes} onClose={() => setNotes(false)} title={t`YesNAS ${next?.version ?? ''}`} desc={next?.publishedAt ? ago(Date.parse(next.publishedAt)) : undefined} footer={<Button variant="primary" onClick={() => setNotes(false)}>{t`Done`}</Button>}>
+        <ul className="space-y-2 text-sm leading-6">
+          {next?.notes
+            .split('\n')
+            .map((l) => l.replace(/^\s*[-*•·]\s*/, '').trim())
+            .filter(Boolean)
+            .map((l, i) => (
+              <li key={i} className="flex gap-2">
+                <span aria-hidden="true" className="mt-2.5 size-1 shrink-0 rounded-full bg-sub" />
+                {l}
+              </li>
+            ))}
+        </ul>
+      </Dialog>
+
+      <Dialog open={list} onClose={() => setList(false)} title={t`What's new`} desc={t`${n} packages`} footer={<Button variant="primary" onClick={() => setList(false)}>{t`Done`}</Button>}>
+        <ul className="divide-y divide-edge">
+          {u.packages.map((p) => (
+            <li key={p.name} className="py-2.5">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <span className="truncate">{p.name}</span>
+                {p.security && <Badge tone="warn">{t`Security`}</Badge>}
+              </div>
+              <div className="mt-0.5 truncate font-mono text-xs text-sub">{p.from ? `${p.from} → ${p.to}` : t`New ${p.to}`}</div>
+            </li>
+          ))}
+        </ul>
+      </Dialog>
+    </SettingsPanel>
+  )
+}

@@ -1,0 +1,628 @@
+package files
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"yesnas/internal/auth"
+	"yesnas/internal/httpx"
+	"yesnas/internal/settings"
+	"yesnas/internal/steady"
+	"yesnas/internal/tasks"
+)
+
+const (
+	upKey    = "uploads"
+	upSource = "Upload"
+	upBase   = "/api/v1/uploads"
+	keepPart = 7 * 24 * time.Hour // how long to keep unfinished uploads
+	quiet    = 5 * time.Second    // with no data for this long, it counts as paused
+	many     = 500                // when there are more files than this, progress is saved only once in a while
+)
+
+// piece is a file to upload; for one in a folder, the name carries the path, such as photos/2024/a.jpg. The unfinished content is in a hidden file in the target folder, and its size is the position to resume from next time.
+type piece struct {
+	Name     string `json:"name"`
+	Size     int64  `json:"size"`
+	Modified int64  `json:"modified"`
+	Done     bool   `json:"done"`
+
+	got  atomic.Int64
+	lock sync.Mutex // only one request writes at a time
+	kick atomic.Pointer[patient]
+}
+
+// batch is a group of files uploaded together, matching one background task.
+type batch struct {
+	ID    string   `json:"id"`
+	Dir   string   `json:"dir"`
+	Files []*piece `json:"files"`
+	At    int64    `json:"at"` // the last time data was received, in milliseconds
+	// what the uploaded folder is called in Dir: if one with the same name exists, a number is added so it does not mix with the original
+	Roots map[string]string `json:"roots,omitempty"`
+	By    string            `json:"by,omitempty"` // who uploaded it
+
+	gone  bool
+	err   string
+	last  int64 // bytes at the last count
+	speed float64
+}
+
+func (b *batch) part(i int) string {
+	return filepath.Join(b.Dir, ".yesnas-upload-"+b.ID+"-"+strconv.Itoa(i))
+}
+
+// folder returns the folder that name is in and the name without the path.
+func (b *batch) folder(name string) (string, string) {
+	top, rest, inside := strings.Cut(name, "/")
+	if !inside {
+		return b.Dir, name
+	}
+	to := filepath.Join(b.Dir, b.Roots[top], rest)
+	return filepath.Dir(to), filepath.Base(to)
+}
+
+// root reserves a non-conflicting place for an uploaded folder.
+func (b *batch) root(top string) error {
+	if b.Roots[top] != "" {
+		return nil
+	}
+	for {
+		to := vacant(filepath.Join(b.Dir, top))
+		err := os.Mkdir(to, 0o775)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return plain(err)
+		}
+		if b.Roots == nil {
+			b.Roots = map[string]string{}
+		}
+		b.Roots[top] = filepath.Base(to)
+		return nil
+	}
+}
+
+func checkPath(name string) error {
+	for _, x := range strings.Split(name, "/") {
+		if _, err := checkName(x); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func (b *batch) left() int {
+	n := 0
+	for _, p := range b.Files {
+		if !p.Done {
+			n++
+		}
+	}
+	return n
+}
+
+type uploads struct {
+	store *settings.Store
+	jobs  Jobs
+	done  func(ctx context.Context, path string)
+
+	mu    sync.Mutex // protects the fields below, and everything in each batch except got, lock and kick
+	list  []*batch
+	ended map[string]bool // just finished, waiting for the task list to confirm
+	dirty bool
+	saved time.Time
+	told  []tasks.Progress // what was reported last time; nil means nothing has been reported yet
+}
+
+func newUploads(p *settings.Store, j Jobs, done func(context.Context, string)) *uploads {
+	return &uploads{store: p, jobs: j, done: done, ended: map[string]bool{}}
+}
+
+func (u *uploads) load(ctx context.Context) error {
+	if err := u.store.Load(ctx, upKey, &u.list); err != nil {
+		return err
+	}
+	for _, b := range u.list {
+		for i, p := range b.Files {
+			// it stopped before progress was saved: the folder is newly created, and a file in it that already has the same size is done
+			if dir, name := b.folder(p.Name); !p.Done && dir != b.Dir && !exists(b.part(i)) {
+				st, err := os.Lstat(filepath.Join(dir, name))
+				p.Done = err == nil && st.Mode().IsRegular() && st.Size() == p.Size
+			}
+			p.got.Store(b.size(i))
+		}
+	}
+	return nil
+}
+
+// size is the number of bytes already received for file i.
+func (b *batch) size(i int) int64 {
+	if b.Files[i].Done {
+		return b.Files[i].Size
+	}
+	if st, err := os.Lstat(b.part(i)); err == nil && st.Mode().IsRegular() {
+		return st.Size()
+	}
+	return 0
+}
+
+// save must hold mu first.
+func (u *uploads) save() {
+	u.dirty, u.saved = false, time.Now()
+	if u.store == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := u.store.Save(ctx, upKey, u.list); err != nil {
+		slog.Error("save uploads", "err", err)
+		u.dirty = true
+	}
+}
+
+/* —— task list —— */
+
+func (u *uploads) run(ctx context.Context) {
+	u.report(time.Second)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+			u.report(time.Second)
+		}
+	}
+}
+
+func (u *uploads) report(every time.Duration) {
+	u.mu.Lock()
+	now := time.Now()
+	var old []*batch
+	before, files := len(u.list), 0
+	u.list = slices.DeleteFunc(u.list, func(b *batch) bool {
+		switch {
+		case b.left() == 0:
+			u.ended[b.ID] = true
+		case now.Sub(time.UnixMilli(b.At)) > keepPart:
+			b.gone = true
+			old = append(old, b)
+		default:
+			return false
+		}
+		u.dirty = true
+		return true
+	})
+	running := []tasks.Progress{}
+	for _, b := range u.list {
+		running = append(running, b.progress(now, every))
+		files += len(b.Files)
+	}
+	if u.dirty && (files <= many || len(u.list) != before || now.Sub(u.saved) > 10*time.Second) {
+		u.save()
+	}
+	ended := u.ended
+	u.ended = map[string]bool{}
+	still := u.told != nil && slices.Equal(u.told, running) // all are paused; no need to keep notifying the web page
+	u.told = running
+	u.mu.Unlock()
+	if still {
+		return
+	}
+	for _, b := range old {
+		b.clear()
+	}
+	u.jobs.Track(upSource, running, func(key string, _ int64) error {
+		if ended[key] {
+			return nil
+		}
+		return tasks.ErrGone
+	})
+}
+
+func (b *batch) progress(now time.Time, every time.Duration) tasks.Progress {
+	var got, total int64
+	top, _, folder := strings.Cut(b.Files[0].Name, "/")
+	together, pick := folder, false
+	for _, p := range b.Files {
+		got += p.got.Load()
+		total += p.Size
+		together = together && strings.HasPrefix(p.Name, top+"/")
+		pick = pick || !p.Done && strings.Contains(p.Name, "/")
+	}
+	if got != b.last {
+		b.At = now.UnixMilli()
+	}
+	rate := float64(max(0, got-b.last)) / every.Seconds()
+	if b.last = got; b.speed == 0 {
+		b.speed = rate
+	}
+	b.speed = b.speed*0.8 + rate*0.2
+	name := fmt.Sprintf("Upload %s", b.Files[0].Name)
+	if n := len(b.Files); together {
+		name = fmt.Sprintf("Upload %s (%d files)", top, n)
+	} else if n > 1 {
+		name = fmt.Sprintf("Upload %d files", n)
+	}
+	out := tasks.Progress{Key: b.ID, Ref: b.ID, By: b.By, Folder: pick, Name: name, Detail: fmt.Sprintf("Save to %s", b.Dir), Left: -1, Error: b.err}
+	if total > 0 {
+		out.Pct = float64(got) / float64(total) * 100
+	}
+	if out.Paused = now.Sub(time.UnixMilli(b.At)) > quiet; out.Paused {
+		b.speed = 0
+	} else if b.speed > 1 {
+		out.Speed = uint64(b.speed)
+		if left := float64(total-got) / b.speed; left < 7*86400 { // the value computed at the start or when about to drop is unreliable
+			out.Left = int64(left)
+		}
+	}
+	return out
+}
+
+// clear deletes the unfinished content and empty folders; files already uploaded are left alone.
+func (b *batch) clear() {
+	for i, p := range b.Files {
+		p.stop()
+		p.lock.Lock()
+		if !p.Done {
+			_ = os.Remove(b.part(i))
+		}
+		p.lock.Unlock()
+	}
+	for _, x := range b.Roots {
+		var dirs []string
+		_ = filepath.WalkDir(filepath.Join(b.Dir, x), func(p string, d fs.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				dirs = append(dirs, p)
+			}
+			return nil
+		})
+		for _, p := range slices.Backward(dirs) {
+			_ = syscall.Rmdir(p) // cannot delete it if it is not empty
+		}
+	}
+}
+
+/* —— API —— */
+
+type slot struct {
+	Index  int   `json:"index"` // -1 means it does not belong to this batch
+	Offset int64 `json:"offset"`
+	Done   bool  `json:"done"`
+}
+
+type wanted struct {
+	Batch string   `json:"batch"` // resume this batch; empty means decide automatically
+	Dir   string   `json:"dir"`
+	Files []*piece `json:"files"`
+	Dirs  []string `json:"dirs"` // empty folders; no file can carry them along
+	by    string
+}
+
+func (u *uploads) routes(mux *http.ServeMux) {
+	mux.HandleFunc("POST "+upBase, func(w http.ResponseWriter, r *http.Request) {
+		var in wanted
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<20)).Decode(&in) != nil || len(in.Files)+len(in.Dirs) == 0 || slices.Contains(in.Files, nil) {
+			httpx.Fail(w, http.StatusBadRequest, "Invalid request")
+			return
+		}
+		// the batch being resumed was already checked at the start
+		if err := auth.CheckPath(r.Context(), filepath.Clean(in.Dir), true); in.Batch == "" && err != nil {
+			httpx.Fail(w, http.StatusForbidden, err.Error())
+			return
+		}
+		in.by = auth.Name(r.Context())
+		id, slots, err := u.open(in)
+		if err != nil {
+			httpx.Fail(w, http.StatusConflict, err.Error())
+			return
+		}
+		httpx.JSON(w, map[string]any{"id": id, "files": slots})
+	})
+	mux.HandleFunc("GET "+upBase+"/{id}/{n}", func(w http.ResponseWriter, r *http.Request) {
+		if b, i := u.find(r); b == nil {
+			httpx.Fail(w, http.StatusNotFound, "Upload canceled")
+		} else {
+			b.Files[i].stop() // the old connection may have dropped without being noticed yet
+			b.Files[i].lock.Lock()
+			defer b.Files[i].lock.Unlock()
+			httpx.JSON(w, slot{Index: i, Offset: b.size(i), Done: b.Files[i].Done})
+		}
+	})
+	mux.HandleFunc("PUT "+upBase+"/{id}/{n}", u.put)
+	mux.HandleFunc("DELETE "+upBase+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+		u.mu.Lock()
+		i := slices.IndexFunc(u.list, func(b *batch) bool { return b.ID == r.PathValue("id") })
+		var b *batch
+		if i >= 0 {
+			b = u.list[i]
+			b.gone = true
+			u.list = slices.Delete(u.list, i, i+1)
+			u.save()
+		}
+		u.mu.Unlock()
+		if b != nil {
+			b.clear()
+		}
+		httpx.JSON(w, struct{}{})
+	})
+}
+
+// open starts a batch upload. If the selected files include some unfinished from last time, it resumes that batch, and files already uploaded need not be sent again.
+func (u *uploads) open(in wanted) (string, []slot, error) {
+	for _, p := range in.Files {
+		if err := checkPath(p.Name); err != nil {
+			return "", nil, err
+		}
+		if p.Size < 0 {
+			return "", nil, errors.New("Invalid request")
+		}
+		p.Done = false
+	}
+	for _, d := range in.Dirs {
+		if err := checkPath(d); err != nil {
+			return "", nil, err
+		}
+	}
+	// do not hold the lock waiting when a storage is stuck, or uploads to other places stop too
+	at := in.Dir
+	u.mu.Lock()
+	for _, x := range u.list {
+		if in.Batch != "" && x.ID == in.Batch {
+			at = x.Dir
+		}
+	}
+	u.mu.Unlock()
+	if err := steady.Answers(at); err != nil {
+		return "", nil, err
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	var b *batch
+	if in.Batch != "" {
+		i := slices.IndexFunc(u.list, func(b *batch) bool { return b.ID == in.Batch })
+		if i < 0 {
+			return "", nil, errors.New("This upload has already finished or been canceled")
+		}
+		b = u.list[i]
+	} else {
+		dir, err := absolute(in.Dir)
+		if err != nil {
+			return "", nil, err
+		}
+		if !writable(dir) {
+			return "", nil, fmt.Errorf("You don't have permission to write to %s", dir)
+		}
+		want := map[same]bool{}
+		for _, p := range in.Files {
+			want[p.same()] = true
+		}
+		for _, x := range u.list {
+			if x.Dir == dir && slices.ContainsFunc(x.Files, func(p *piece) bool { return !p.Done && want[p.same()] }) {
+				b = x
+				break
+			}
+		}
+		if b == nil {
+			b = &batch{ID: strings.ToLower(rand.Text()[:12]), Dir: dir, By: in.by}
+		}
+	}
+
+	have := map[same][]int{}
+	for i, p := range b.Files {
+		have[p.same()] = append(have[p.same()], i)
+	}
+	slots, used, fresh, need := []slot{}, 0, []*piece{}, int64(0)
+	for _, p := range in.Files {
+		l := have[p.same()]
+		if len(l) == 0 && in.Batch != "" {
+			slots = append(slots, slot{Index: -1})
+			continue
+		}
+		if len(l) == 0 {
+			i := len(b.Files) + len(fresh)
+			fresh = append(fresh, p)
+			need += p.Size
+			slots = append(slots, slot{Index: i})
+			continue
+		}
+		i := l[0]
+		have[p.same()] = l[1:]
+		used++
+		x := slot{Index: i, Offset: b.size(i), Done: b.Files[i].Done}
+		need += p.Size - x.Offset
+		slots = append(slots, x)
+	}
+	if used+len(fresh) == 0 && len(in.Files) > 0 {
+		return "", nil, errors.New("This isn't the file from the unfinished upload, or the file has changed")
+	}
+	if uint64(max(0, need)) > free(b.Dir) {
+		return "", nil, errors.New("Not enough space")
+	}
+	if in.Batch == "" {
+		for _, p := range fresh {
+			if top, _, inside := strings.Cut(p.Name, "/"); inside {
+				if err := b.root(top); err != nil {
+					return "", nil, err
+				}
+			}
+		}
+		for _, d := range in.Dirs {
+			top, _, _ := strings.Cut(d, "/")
+			if err := b.root(top); err != nil {
+				return "", nil, err
+			}
+			dir, _ := b.folder(d + "/x")
+			if err := os.MkdirAll(dir, 0o775); err != nil {
+				return "", nil, plain(err)
+			}
+		}
+	}
+	if len(b.Files)+len(fresh) == 0 { // only empty folders, already created
+		return "", slots, nil
+	}
+	if len(b.Files) == 0 {
+		u.list = append(u.list, b)
+	}
+	b.Files = append(b.Files, fresh...)
+	b.At, b.err = time.Now().UnixMilli(), ""
+	u.save()
+	return b.ID, slots, nil
+}
+
+// same recognizes the same file: name, size and modification time are all identical.
+type same struct {
+	name           string
+	size, modified int64
+}
+
+func (p *piece) same() same { return same{p.Name, p.Size, p.Modified} }
+
+func (u *uploads) find(r *http.Request) (*batch, int) {
+	n, err := strconv.Atoi(r.PathValue("n"))
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for _, b := range u.list {
+		if b.ID == r.PathValue("id") && err == nil && n >= 0 && n < len(b.Files) {
+			return b, n
+		}
+	}
+	return nil, 0
+}
+
+// put writes from offset onward. Data already received is kept even if the connection drops.
+// The web page decides what to do by status code: 412 wrong position and 408 connection interrupted can both be retried; anything else is a real failure.
+func (u *uploads) put(w http.ResponseWriter, r *http.Request) {
+	b, i := u.find(r)
+	if b == nil {
+		httpx.Fail(w, http.StatusNotFound, "Upload canceled")
+		return
+	}
+	p := b.Files[i]
+	body := &patient{from: r.Body, rc: http.NewResponseController(w), got: &p.got}
+	p.stop()
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	p.kick.Store(body)
+	defer p.kick.Store(nil)
+
+	u.mu.Lock()
+	gone, done := b.gone, p.Done
+	b.At = time.Now().UnixMilli()
+	u.mu.Unlock()
+	if gone {
+		httpx.Fail(w, http.StatusNotFound, "Upload canceled")
+		return
+	}
+	if done {
+		httpx.JSON(w, struct{}{})
+		return
+	}
+	offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
+	if err != nil || offset != b.size(i) {
+		httpx.Fail(w, http.StatusPreconditionFailed, "Invalid position")
+		return
+	}
+	p.got.Store(offset)
+	full, err := write(b.part(i), offset, p.Size, body)
+	if err == nil && full {
+		var to string
+		dir, name := b.folder(p.Name)
+		if dir != b.Dir {
+			err = plain(os.MkdirAll(dir, 0o775))
+		}
+		if err == nil {
+			to, err = place(b.part(i), dir, name)
+		}
+		if err == nil {
+			u.mu.Lock()
+			p.Done, u.dirty = true, true
+			b.err = ""
+			u.mu.Unlock()
+			p.got.Store(p.Size)
+			if dir == b.Dir { // files in a folder are not recorded one by one as recently used
+				u.done(r.Context(), to)
+			}
+			httpx.JSON(w, map[string]string{"path": to})
+			return
+		}
+	}
+	p.got.Store(b.size(i))
+	if err == nil || body.broken {
+		httpx.Fail(w, http.StatusRequestTimeout, "Connection lost")
+		return
+	}
+	u.mu.Lock()
+	b.err = fmt.Sprintf("%s: %s", p.Name, err.Error())
+	u.mu.Unlock()
+	httpx.Fail(w, http.StatusConflict, err.Error())
+}
+
+// write writes from offset up to size and returns whether it finished.
+func write(path string, offset, size int64, body io.Reader) (bool, error) {
+	f, err := steady.OpenFile(path, os.O_CREATE|os.O_WRONLY|syscall.O_NOFOLLOW, 0o664)
+	if err != nil {
+		return false, plain(err)
+	}
+	defer f.Close()
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return false, plain(err)
+	}
+	n, err := io.Copy(f, io.LimitReader(body, size-offset))
+	if err != nil {
+		return false, plain(err)
+	}
+	if offset+n < size {
+		return false, nil
+	}
+	_ = f.Chmod(0o664)
+	return true, plain(f.Close())
+}
+
+// patient pushes the deadline back before each read: large files can upload for a long time, and a dropped connection is given up after a minute.
+type patient struct {
+	from    io.Reader
+	rc      *http.ResponseController
+	got     *atomic.Int64
+	stopped atomic.Bool
+	broken  bool
+}
+
+func (p *patient) Read(b []byte) (int, error) {
+	_ = p.rc.SetReadDeadline(time.Now().Add(time.Minute))
+	if p.stopped.Load() {
+		p.broken = true
+		return 0, io.ErrUnexpectedEOF
+	}
+	n, err := p.from.Read(b)
+	p.got.Add(int64(n))
+	if err != nil && err != io.EOF {
+		p.broken = true
+	}
+	return n, err
+}
+
+// stop makes the old request writing this file end immediately, so a new one can continue writing.
+func (p *piece) stop() {
+	if old := p.kick.Load(); old != nil {
+		old.stopped.Store(true)
+		_ = old.rc.SetReadDeadline(time.Now())
+	}
+}

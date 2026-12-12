@@ -1,0 +1,68 @@
+#!/bin/bash
+# Publishes a release from the command line: hashes and uploads each file straight to R2, then saves the release.
+#
+#   scripts/release <app> <version> <build> [options] <platform>=<file> [<platform>=<file> ...]
+#
+#   <platform>=<file>      a file to upload, e.g. linux-amd64=bin/yesnas.tar.zst
+#   <platform>=@<ref>      no upload, just an address: image=@ghcr.io/i-dj/wanmory-server:1.2.0 or android=@https://…
+#   -c, --channel beta     default stable
+#   -n, --notes <file>     what's new, one item per line (or piped on stdin)
+#   -m, --min-build <n>    builds below n must update
+#
+# Server: RELEASE_SERVER or ~/.releases/server. Token: RELEASE_TOKEN or ~/.releases/token (made in the admin page).
+# Needs curl and jq.
+set -euo pipefail
+
+die() { echo "release: $*" >&2; exit 1; }
+[ $# -ge 4 ] || { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+command -v jq >/dev/null || die "needs jq"
+
+APP=$1 VERSION=$2 BUILD=$3; shift 3
+CHANNEL=stable NOTES='' MIN=0 SPECS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -c|--channel) CHANNEL=$2; shift 2 ;;
+    -n|--notes) NOTES=$(cat "$2"); shift 2 ;;
+    -m|--min-build) MIN=$2; shift 2 ;;
+    *=*) SPECS+=("$1"); shift ;;
+    *) die "unknown argument: $1" ;;
+  esac
+done
+[ ${#SPECS[@]} -gt 0 ] || die "no files"
+[ -z "$NOTES" ] && [ ! -t 0 ] && NOTES=$(cat)
+
+SERVER=${RELEASE_SERVER:-$(cat ~/.releases/server 2>/dev/null || true)}
+TOKEN=${RELEASE_TOKEN:-$(tr -d '[:space:]' < ~/.releases/token 2>/dev/null || true)}
+[ -n "$SERVER" ] || die "set RELEASE_SERVER or ~/.releases/server"
+[ -n "$TOKEN" ] || die "set RELEASE_TOKEN or ~/.releases/token"
+SERVER=${SERVER%/}
+
+api() { # path, json → response; prints the server's error and stops on failure
+  local out code
+  out=$(curl -sS -X POST "$SERVER$1" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @- -w '\n%{http_code}')
+  code=${out##*$'\n'}; out=${out%$'\n'*}
+  [ "$code" -lt 300 ] || die "$(jq -r '.error // empty' <<<"$out" 2>/dev/null || echo "$out") ($code)"
+  echo "$out"
+}
+hash() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+
+FILES='[]'
+for spec in "${SPECS[@]}"; do
+  platform=${spec%%=*} target=${spec#*=}
+  if [ "${target:0:1}" = @ ]; then
+    FILES=$(jq --arg p "$platform" --arg u "${target:1}" '. + [{platform:$p, url:$u}]' <<<"$FILES")
+    echo "$platform: ${target:1}"
+    continue
+  fi
+  [ -f "$target" ] || die "no such file: $target"
+  name=$(basename "$target")
+  echo "$platform: $name ($(( $(wc -c < "$target") / 1048576 )) MB)"
+  sum=$(hash "$target")
+  up=$(jq -n --arg a "$APP" --arg v "$VERSION" --arg n "$name" --argjson b "$BUILD" --arg c "$CHANNEL" '{app:$a, version:$v, name:$n, build:$b, channel:$c}' | api /v1/publish/upload)
+  curl -fS --progress-bar -X PUT -T "$target" "$(jq -r .uploadUrl <<<"$up")" >/dev/null || die "upload failed: $name"
+  FILES=$(jq --arg p "$platform" --arg k "$(jq -r .key <<<"$up")" --arg s "$sum" --arg n "$name" '. + [{platform:$p, key:$k, sha256:$s, name:$n}]' <<<"$FILES")
+done
+
+jq -n --arg a "$APP" --arg v "$VERSION" --argjson b "$BUILD" --arg c "$CHANNEL" --arg n "$NOTES" --argjson m "$MIN" --argjson f "$FILES" \
+  '{app:$a, version:$v, build:$b, channel:$c, notes:$n, minBuild:$m, files:$f}' | api /v1/publish >/dev/null
+echo "published $APP $VERSION ($BUILD) on $CHANNEL"

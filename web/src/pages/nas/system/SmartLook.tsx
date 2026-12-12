@@ -1,0 +1,154 @@
+import { useState } from 'react'
+import { ai, loadAi, saveAi, type Ai } from '../../../api/search'
+import { WHEN, whenAt, whenText } from '../../../components/TaskControls'
+import { SettingRow, SettingsPanel } from '../../../components/Settings'
+import { Select } from '../../../components/form'
+import { Dialog } from '../../../components/overlay'
+import { Button, Toggle } from '../../../components/ui'
+import { cn } from '../../../lib/cn'
+import { confirm } from '../../../lib/confirm'
+import { copyText } from '../../../lib/copy'
+import { useMinute, usePoll } from '../../../lib/hooks'
+import { useStore } from '../../../lib/store'
+import { locale, t } from '../../../lib/i18n'
+import { AdvisorRows } from './AdvisorRows'
+
+// need is the memory seen (MB): a machine with 8 GB has about 7 GB after subtracting the GPU's share
+const MODELS = [
+  { id: 'chinese-clip-vit-b-16', name: t`Light@scan`, need: 0, mem: t`Under 8 GB memory` },
+  { id: 'chinese-clip-vit-l-14', name: t`Balanced`, need: 6_000, mem: t`8 GB+ memory` },
+  { id: 'chinese-clip-vit-h-14', name: t`High accuracy`, need: 14_000, mem: t`16 GB+ memory` },
+]
+const gb = (mb: number) => (mb < 1000 ? `${mb} MB` : `${+(mb / 1000).toFixed(1)} GB`)
+const best = (a: Ai) => MODELS.findLast((m) => a.memory >= m.need)!.id
+
+/** Recognize text and content in images for search; can also be used by apps such as Wanmory */
+export function SmartLook() {
+  useMinute()
+  const a = useStore(ai)
+  const busy = !!a?.setup.busy
+  const [picking, setPicking] = useState(false)
+  const [pick, setPick] = useState('')
+  const [saving, setSaving] = useState(false)
+  usePoll(loadAi, busy ? 2000 : 5000, busy)
+  const size = (id: string) => gb(a?.models.find((m) => m.id === id)?.size_mb ?? 0)
+  const now = a?.models.find((m) => m.id === a.model)
+  const p = now?.downloaded ? null : now?.progress
+  const n = (x: number) => x.toLocaleString(locale)
+
+  const install = async () => {
+    setSaving(true)
+    if (await saveAi({ model: pick })) setPicking(false)
+    setSaving(false)
+  }
+  const change = async (model: string) => {
+    if (model !== a?.model && (await confirm({ title: t`Change model?`, desc: t`This downloads ${size(model)}. Afterward, all images are recognized again.`, confirmText: t`Change@replace` })))
+      void saveAi({ model }, t`Model changed`)
+  }
+  const state = () => {
+    if (!a) return ' '
+    if (busy) return `${a.setup.step} ${a.setup.pct}%`
+    if (a.state === 'none') return a.setup.error ? t`Installation failed: ${a.setup.error}` : t`Once installed, you can search for text and content in images`
+    if (a.state === 'stopped') return t`The recognition service isn't running`
+    if (a.state === 'starting') return t`Starting`
+    if (!now?.downloaded)
+      return p?.state === 'downloading' && p.total
+        ? t`Downloading model ${Math.floor((p.done / p.total) * 100)}%`
+        : p?.error
+          ? t`Model download failed. Retrying automatically`
+          : t`Preparing to download model`
+    if (a.off) return t`Paused`
+    if (a.left && a.hold) return t`${a.hold}, ${n(a.left)} left`
+    return a.left ? t`Recognizing, ${n(a.left)} left` : t`${n(a.done)} photos and videos recognized`
+  }
+  const address = a?.port ? `http://${location.hostname}:${a.port}` : ''
+
+  return (
+    <SettingsPanel id="sys-ai" title={t`Smart recognition`}>
+      <SettingRow title={t`Recognize images`} desc={state()}>
+        {a?.state === 'none' && !busy && (
+          <Button size="sm" onClick={() => (setPick(a.model || best(a)), setPicking(true))}>
+            {t`Install`}
+          </Button>
+        )}
+        {a?.state === 'stopped' && (
+          <Button size="sm" onClick={() => void saveAi({ start: true }, t`Started`)}>
+            {t`Start`}
+          </Button>
+        )}
+        {a?.state === 'on' && <Toggle on={!a.off} label={t`Recognize images`} onChange={(on) => void saveAi({ off: !on })} />}
+      </SettingRow>
+      {a?.state === 'on' && (
+        <>
+          <SettingRow title={t`Schedule`} desc={a.off ? t`Paused. Won't start automatically` : whenText(a.when)}>
+            <Select
+              size="sm"
+              label={t`Schedule`}
+              value={a.when}
+              onChange={(when) => void saveAi({ when, off: false })}
+              options={[...WHEN.map(({ id, name }) => ({ id, name })), ...(whenAt(a.when) ? [{ id: a.when, name: t`Custom` }] : [])]}
+              className="w-32"
+            />
+          </SettingRow>
+          <SettingRow title={t`Acceleration`} desc={a.hint ? <span className="text-orange-300">{a.hint}</span> : a.device || 'CPU'} />
+          <SettingRow title={t`Model@ai`} desc={t`Larger models are more accurate but use more memory`}>
+            <Select
+              size="sm"
+              label={t`Model@ai`}
+              value={a.model}
+              onChange={(m) => void change(m)}
+              options={MODELS.map((m) => ({ id: m.id, name: m.name, sub: m.mem, hint: size(m.id) }))}
+              className="w-32"
+            />
+          </SettingRow>
+          <SettingRow title={t`Serve to other apps`} desc={<span className="font-mono">{address}</span>}>
+            <Button size="sm" onClick={() => copyText(address, t`Address copied`)}>
+              {t`Copy address`}
+            </Button>
+            <Button size="sm" onClick={() => copyText(a.token, t`Token copied`, '')}>
+              {t`Copy token`}
+            </Button>
+          </SettingRow>
+        </>
+      )}
+      <AdvisorRows />
+      <Dialog
+        open={picking}
+        onClose={() => setPicking(false)}
+        size="sm"
+        title={t`Choose model`}
+        desc={t`Larger models are more accurate but use more memory. You can change this later.`}
+        footer={
+          <>
+            <Button onClick={() => setPicking(false)}>{t`Cancel`}</Button>
+            <Button variant="primary" loading={saving} onClick={() => void install()}>
+              {t`Download and install`}
+            </Button>
+          </>
+        }
+      >
+        <div role="radiogroup" aria-label={t`Model@ai`} className="space-y-1">
+          {a &&
+            MODELS.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={m.id === pick}
+                onClick={() => setPick(m.id)}
+                className={cn(
+                  'flex h-11 w-full items-center gap-2 rounded-md px-3 text-left text-sm transition-colors',
+                  m.id === pick ? 'bg-track text-ink' : 'text-sub hover:bg-tint/[0.04] hover:text-ink',
+                )}
+              >
+                {m.name}
+                <span className="text-xs text-mute">{m.mem}</span>
+                {m.id === best(a) && <span className="text-xs text-accent">{t`Recommended`}</span>}
+                <span className="ml-auto text-xs text-sub tabular-nums">{size(m.id)}</span>
+              </button>
+            ))}
+        </div>
+      </Dialog>
+    </SettingsPanel>
+  )
+}

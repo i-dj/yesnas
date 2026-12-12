@@ -1,0 +1,339 @@
+package pools
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"yesnas/internal/storage"
+)
+
+// Installing the system and choosing the run mode are used only on a USB-stick system.
+
+// ProgressFile is how much of the system copy is done (0-100); the web page's install progress is read from here.
+const ProgressFile = "/run/yesnas/setup-progress"
+
+// bootMenu is in the boot partition, and GRUB picks the default entry by it: 0 loads the system into memory, 1 runs directly from the drive.
+const bootMenu = "yesnas.cfg"
+
+var accountName = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,23}$`)
+
+var bootDefault = map[string]string{"memory": "0", "usb": "1", "disk": "1"}
+
+// medium is where the boot drive's files are; when everything is loaded into memory, it is the copy in memory.
+func medium() (string, error) {
+	for _, d := range []string{"/run/live/usb", "/run/live/medium"} {
+		if _, err := os.Stat(d + "/live/filesystem.squashfs"); err == nil {
+			return d, nil
+		}
+	}
+	return "", errors.New("Boot USB not found. Plug it in and try again.")
+}
+
+func writeSync(path string, data []byte) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Sync(), f.Close())
+}
+
+// runMode writes the run mode to the boot USB stick, effective at the next boot.
+func runMode(ctx context.Context, mode string) (err error) {
+	if mode != "memory" && mode != "usb" {
+		return errors.New("Unknown run mode")
+	}
+	dir, err := medium()
+	if err != nil {
+		return err
+	}
+	out, _ := exec.CommandContext(ctx, "findmnt", "-no", "FSTYPE", "--mountpoint", dir).Output()
+	if strings.TrimSpace(string(out)) != "vfat" {
+		return errors.New("The boot USB can't be written. Plug it in and try again.")
+	}
+	if err := run(ctx, "mount", "-o", "remount,rw", dir); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, run(context.WithoutCancel(ctx), "mount", "-o", "remount,ro", dir)) }()
+	return writeSync(filepath.Join(dir, bootMenu), []byte("set default="+bootDefault[mode]+"\n"))
+}
+
+// accountFile records what the account running the program should be called, and account.sh renames it accordingly at boot.
+const accountFile = "/etc/yesnas/account"
+
+// nameAccount gives the system account that runs the program the same name as the administrator; if the name is not suitable for a system account, it does not rename.
+func nameAccount(name string) error {
+	if _, err := os.Stat(persistTool); err != nil {
+		return errors.New("Only the USB system can rename its account")
+	}
+	name = strings.ToLower(name)
+	if !accountName.MatchString(name) {
+		return errors.New("This name can't be used for a system account")
+	}
+	return writeSync(accountFile, []byte(name+"\n"))
+}
+
+// part is the device name of the n-th partition of a drive, such as sda1, nvme0n1p1.
+func part(disk string, n int) string {
+	if c := disk[len(disk)-1]; c >= '0' && c <= '9' {
+		return fmt.Sprintf("/dev/%sp%d", disk, n)
+	}
+	return fmt.Sprintf("/dev/%s%d", disk, n)
+}
+
+// waitPart waits for the kernel to recognize the new partition.
+func waitPart(ctx context.Context, dev string) error {
+	for range 20 {
+		settle(ctx)
+		if _, err := os.Stat(dev); err == nil {
+			return nil
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return errors.New("The partitions weren't created. Restart and try again.")
+}
+
+func sfdisk(ctx context.Context, script string, args ...string) error {
+	cmd := exec.CommandContext(ctx, "sfdisk", args...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	cmd.Stdin = strings.NewReader(script)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		return fmt.Errorf("sfdisk: %s", lines[len(lines)-1])
+	}
+	return nil
+}
+
+// install wipes an internal drive and installs the system: boot partition, system partition, and the rest is a storage pool holding the account, settings and data.
+// The partitions are the same as on a USB stick, so the boot process and later upgrades are the same as on a USB-stick system.
+func (m *Manager) install(ctx context.Context, tree []block, disk, name string) (err error) {
+	_ = os.Remove(ProgressFile)
+	if _, err := os.Stat(persistTool); err != nil {
+		return errors.New("Only the USB system can be installed to a drive")
+	}
+	if storage.KeptPool() != "" {
+		return errors.New("The system is already saved on a pool")
+	}
+	if err := checkName(name, "btrfs"); err != nil {
+		return err
+	}
+	at := slices.IndexFunc(tree, func(b block) bool { return b.Kname == disk })
+	if at < 0 {
+		return errors.New("The selected drive wasn't found. Refresh and try again.")
+	}
+	d := tree[at]
+	if !d.Installable(tree) {
+		return errors.New("This drive is in use or too small for the system")
+	}
+	others := slices.DeleteFunc(slices.Clone(tree), func(b block) bool { return b.Kname == disk })
+	if err := taken(others, name, ""); err != nil {
+		return err
+	}
+	src, err := medium()
+	if err != nil {
+		return err
+	}
+	efi := src + "/live/BOOTX64.EFI"
+	if _, err := os.Stat(efi); err != nil {
+		return errors.New("The boot USB is missing its boot file. Write it again.")
+	}
+	if err := wipeWhole(ctx, d); err != nil {
+		return err
+	}
+	system := 4096
+	if d.Size < 32e9 {
+		system = 2048
+	}
+	script := fmt.Sprintf("label: gpt\nsize=64MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=EFI\nsize=%dMiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=YesNAS\ntype=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=Pool\n", system)
+	if err := sfdisk(ctx, script, "--wipe=always", "--wipe-partitions=always", "/dev/"+disk); err != nil {
+		return err
+	}
+	for n := 1; n <= 3; n++ {
+		if err := waitPart(ctx, part(disk, n)); err != nil {
+			return err
+		}
+	}
+	if err := run(ctx, "mkfs.fat", "-F", "32", "-n", "EFI", part(disk, 1)); err != nil {
+		return err
+	}
+	if err := run(ctx, "mkfs.fat", "-F", "32", "-n", "YesNAS", part(disk, 2)); err != nil {
+		return err
+	}
+	id, err := m.poolOn(ctx, part(disk, 3), name)
+	if err != nil {
+		return err
+	}
+
+	tmp, err := os.MkdirTemp("/run", "yesnas-install-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	mounted := func(dev string, do func() error) error {
+		if err := run(ctx, "mount", dev, tmp); err != nil {
+			return err
+		}
+		return errors.Join(do(), run(context.WithoutCancel(ctx), "umount", tmp))
+	}
+	if err := mounted(part(disk, 1), func() error {
+		if err := os.MkdirAll(tmp+"/EFI/BOOT", 0o755); err != nil {
+			return err
+		}
+		return copyFiles(map[string]string{efi: tmp + "/EFI/BOOT/BOOTX64.EFI"}, nil)
+	}); err != nil {
+		return err
+	}
+	return mounted(part(disk, 2), func() error {
+		if err := os.Mkdir(tmp+"/live", 0o755); err != nil {
+			return err
+		}
+		files := map[string]string{}
+		list, err := os.ReadDir(src + "/live")
+		if err != nil {
+			return err
+		}
+		for _, f := range list {
+			if f.Type().IsRegular() {
+				files[src+"/live/"+f.Name()] = tmp + "/live/" + f.Name()
+			}
+		}
+		if err := copyFiles(files, report); err != nil {
+			return err
+		}
+		if err := writeSync(filepath.Join(tmp, bootMenu), []byte("set default="+bootDefault["disk"]+"\n")); err != nil {
+			return err
+		}
+		// the settings go in this drive's own config.ini; the one on the USB stick is left alone
+		return persist(ctx, id, "--config", tmp+"/config.ini")
+	})
+}
+
+// erase wipes a drive that is not in use, whether or not it has a storage pool; confirmed in the wizard.
+func erase(ctx context.Context, tree []block, disk string) error {
+	at := slices.IndexFunc(tree, func(b block) bool { return b.Kname == disk })
+	if at < 0 {
+		return errors.New("The selected drive wasn't found. Refresh and try again.")
+	}
+	if storage.KeptPool() != "" || !tree[at].Unused(tree) {
+		return errors.New("This drive is in use and can't be erased")
+	}
+	return wipeWhole(ctx, tree[at])
+}
+
+// wipeWhole wipes a whole drive and waits for the system to recognize that it is empty.
+func wipeWhole(ctx context.Context, d block) error {
+	// an extended partition is only 1 KB and has no content
+	parts := slices.DeleteFunc(slices.Clone(d.Children), func(b block) bool { return b.Size < 1<<20 })
+	if err := wipe(ctx, d, parts...); err != nil {
+		return err
+	}
+	_ = run(ctx, "blockdev", "--rereadpt", "/dev/"+d.Kname)
+	refresh(ctx, "/dev/"+d.Kname)
+	return nil
+}
+
+// poolOn creates a Btrfs storage pool on a partition and mounts it.
+func (m *Manager) poolOn(ctx context.Context, dev, name string) (string, error) {
+	id, err := newUUID()
+	if err != nil {
+		return "", err
+	}
+	if err := run(ctx, "wipefs", "--all", dev); err != nil {
+		return "", err
+	}
+	cmd := spec{name: name, level: "Single drive", fs: "btrfs"}.mkfs(id, dev)
+	if err := run(ctx, cmd[0], cmd[1:]...); err != nil {
+		return "", err
+	}
+	refresh(ctx, dev)
+	dir, err := m.mount(ctx, &target{uuid: id, label: name, fs: "btrfs"})
+	if err != nil {
+		return "", err
+	}
+	m.made = id
+	return id, os.Chown(dir, m.UID, m.GID)
+}
+
+// stick makes the boot USB stick's unused space into a storage pool.
+func (m *Manager) stick(ctx context.Context, tree []block, name string) error {
+	if err := errors.Join(checkName(name, "btrfs"), taken(tree, name, "")); err != nil {
+		return err
+	}
+	d, ok := storage.BootDisk(tree)
+	if !ok || d.Spare() == 0 {
+		return errors.New("The USB drive doesn't have enough free space")
+	}
+	n := len(d.Children) + 1
+	// the USB stick is in use, so the kernel will not reread the whole partition table; just make it recognize the newly added one
+	if err := sfdisk(ctx, ",,L\n", "--append", "--no-reread", "--force", "/dev/"+d.Kname); err != nil {
+		return err
+	}
+	_ = run(ctx, "partx", "--add", "--nr", fmt.Sprint(n), "/dev/"+d.Kname)
+	dev := part(d.Kname, n)
+	if err := waitPart(ctx, dev); err != nil {
+		return err
+	}
+	_, err := m.poolOn(ctx, dev, name)
+	return err
+}
+
+// report writes progress for the web page to see.
+func report(pct float64) {
+	_ = os.WriteFile(ProgressFile, fmt.Appendf(nil, "%.0f", pct), 0o644)
+}
+
+// copyFiles copies files and writes them to disk; step receives the overall percentage, and may be nil.
+func copyFiles(files map[string]string, step func(float64)) error {
+	var total, done int64
+	for from := range files {
+		i, err := os.Stat(from)
+		if err != nil {
+			return err
+		}
+		total += i.Size()
+	}
+	one := func(from, to string) (err error) {
+		in, err := os.Open(from)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.Create(to)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, out.Close()) }()
+		for {
+			n, err := io.CopyN(out, in, 16<<20)
+			done += n
+			if err != nil && err != io.EOF {
+				return err
+			}
+			// write each piece to disk, so progress is real
+			if e := out.Sync(); e != nil {
+				return e
+			}
+			if step != nil && total > 0 {
+				step(float64(done) * 100 / float64(total))
+			}
+			if err == io.EOF {
+				return nil
+			}
+		}
+	}
+	for from, to := range files {
+		if err := one(from, to); err != nil {
+			return err
+		}
+	}
+	return nil
+}

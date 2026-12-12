@@ -1,0 +1,414 @@
+import { Place } from '../../api/place'
+import { useEffect, useState } from 'react'
+import { change, engine, loadEngine, loadSpace, space } from '../../api/docker'
+import { containers } from '../../api/live'
+import { loadSharing, sharing } from '../../api/sharing'
+import { request } from '../../lib/http'
+import { Segmented, Select } from '../../components/form'
+import { ICON } from '../../components/icons'
+import { Menu } from '../../components/overlay'
+import { PathPicker } from '../../components/PathPicker'
+import { SettingRow, SettingsPanel } from '../../components/Settings'
+import { Button, Callout, EmptyState, Spinner, Toggle } from '../../components/ui'
+import { isCidr, overlaps } from '../../lib/cidr'
+import { cn } from '../../lib/cn'
+import { confirm, prompt } from '../../lib/confirm'
+import { bytes } from '../../lib/format'
+import { useStore } from '../../lib/store'
+import { t } from '../../lib/i18n'
+import { pruneImages } from '../apps/Images'
+import { Setup } from './Setup'
+
+type Daemon = { mirrors: string[]; logDriver: string; logMax: string; subnet: string; ipv6: boolean; liveRestore: boolean }
+type Prefs = { off: string[]; prune: boolean; pruneEvery: 'daily' | 'weekly' | 'monthly' }
+type View = Prefs & { dir: string; apps: string; daemon: Daemon; setup: string; root: string; driver: string; cgroup: string; lost: string }
+type Props = { s: View; save: (p: Partial<Prefs>) => Promise<boolean>; apply: (d: Partial<Daemon>, what: string) => Promise<boolean>; move: (dir: string) => void }
+
+/** Container service settings: changes take effect immediately, no "Save" button */
+export function ContainerSettings() {
+  const [s, setS] = useState<View | null | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const vols = useStore(sharing)?.volumes ?? []
+  const docker = useStore(engine)
+  const cts = useStore(containers) ?? []
+  const load = () => request<View>('/api/v1/docker/settings').then(setS, () => setS(null))
+  useEffect(() => {
+    void load()
+    void loadEngine()
+    void loadSpace()
+    void loadSharing()
+  }, [])
+  if (s === null) return <EmptyState title={t`Docker isn't responding`} />
+  if (!s)
+    return (
+      <div className="flex justify-center py-24 text-sub">
+        <Spinner />
+      </div>
+    )
+
+  const send = async (path: string, body: unknown, done: string) => {
+    const v = await change<View>('POST', path, body, done)
+    if (v) setS(v)
+    else void load()
+    return !!v
+  }
+  const { daemon, dir: _p, apps: _a, setup: _, root: _r, driver: _d, cgroup: _c, lost: _l, ...prefs } = s
+  const save = (p: Partial<Prefs>) => {
+    setS({ ...s, ...p })
+    return send('docker/settings', { ...prefs, ...p }, t`Saved`)
+  }
+  const apply = async (d: Partial<Daemon>, what: string) => {
+    // The image server can be hot-reloaded; the rest need a Docker restart
+    const restart = Object.keys(d).some((k) => k !== 'mirrors')
+    if (
+      restart &&
+      !(await confirm({ title: t`Change ${what}?`, desc: t`Docker needs to restart. All containers will stop for up to a minute, then resume automatically.`, confirmText: t`Change and restart` }))
+    )
+      return false
+    setBusy(true)
+    const ok = await send('docker/daemon', { ...daemon, ...d }, t`${what} changed`)
+    setBusy(false)
+    return ok
+  }
+  const move = async (dir: string) => {
+    const to = dir ? `${dir.replace(/\/+$/, '').replace(/\/docker$/, '')}/docker` : t`Default location`
+    const ok = await confirm({
+      title: dir ? t`Change the Docker folder to ${to}?` : t`Reset the Docker folder to the default?`,
+      desc: t`App data and images will be stored here. Docker will restart. Existing containers and images stay in the old location and won't be shown, so you'll need to reinstall them.`,
+      confirmText: t`Change and restart`,
+      danger: true,
+    })
+    if (!ok) return
+    setBusy(true)
+    await send('docker/place', { dir, move: [] }, t`Docker folder changed`)
+    setBusy(false)
+    void loadEngine()
+  }
+  const props = { s, save, apply, move }
+  return (
+    <div className="space-y-8">
+      <Setup command={s.setup} />
+      {s.lost && (
+        <Callout tone="bad" title={t`Can't find the Docker folder`} action={<Button size="sm" onClick={() => setPicking(true)}>{t`Choose again`}</Button>}>
+          {t`${s.lost.replace(/\/\.engine$/, '')} is missing, so Docker didn't start. The storage pool may be unmounted or deleted.`}
+        </Callout>
+      )}
+      <div className={cn('grid grid-cols-1 gap-y-8 transition-opacity', busy && 'pointer-events-none opacity-45')} aria-busy={busy}>
+        <PathPicker
+          vols={vols}
+          open={picking}
+          value={s.dir}
+          title={t`Docker folder`}
+          note={t`App data and images go in a docker folder inside the folder you choose.`}
+          onClose={() => setPicking(false)}
+          onPick={(dir) => void move(dir)}
+        />
+        <SettingsPanel title="Docker">
+          <SettingRow title={t`Version`}>
+            <span className="text-sm text-sub tabular-nums">{docker ? `${docker.version}${docker.compose ? ` · Compose ${docker.compose}` : ''}` : '—'}</span>
+          </SettingRow>
+          <SettingRow title={t`Containers`}>
+            <span className="text-sm text-sub tabular-nums">{t`${cts.filter((c) => c.state === 'running').length} of ${cts.length} running`}</span>
+          </SettingRow>
+          <SettingRow title={t`Storage driver`}>
+            <span className="font-mono text-[13px] text-sub">{`${s.driver} · cgroup v${s.cgroup}`}</span>
+          </SettingRow>
+          <SettingRow
+            title={t`Docker folder`}
+            desc={
+              <span className="font-mono" title={s.apps}>
+                <Place path={s.apps} />
+              </span>
+            }
+          >
+            {s.dir && (
+              <Button size="sm" variant="ghost" onClick={() => void move('')}>
+                {t`Reset to default`}
+              </Button>
+            )}
+            <Button size="sm" disabled={!!s.setup} onClick={() => setPicking(true)}>
+              {t`Change`}
+            </Button>
+          </SettingRow>
+          <Storage {...props} />
+          <Defaults {...props} />
+        </SettingsPanel>
+        <Registries {...props} />
+      </div>
+    </div>
+  )
+}
+
+/** Cannot be changed when the root component is not up to date */
+const Off = ({ when, children }: { when: boolean; children: React.ReactNode }) => (
+  <div className={cn('flex items-center gap-2', when && 'pointer-events-none opacity-45')} inert={when}>
+    {children}
+  </div>
+)
+
+type Speed = number | string | null
+
+/** Common image servers: the first three are fast in China, the last is Google's and also works overseas */
+const COMMON = ['https://docker.m.daocloud.io', 'https://docker.1ms.run', 'https://docker.xuanyuan.me', 'https://mirror.gcr.io']
+
+function Registries({ s, save, apply }: Props) {
+  const [speed, setSpeed] = useState<Record<string, Speed>>({})
+  const on = s.daemon.mirrors
+  const all = [...on.map((url) => ({ url, on: true })), ...s.off.filter((u) => !on.includes(u)).map((url) => ({ url, on: false }))]
+  const locked = !!s.setup
+  const put = async (mirrors: string[], off: string[]) => {
+    if (mirrors.join() !== on.join() && !(await apply({ mirrors }, t`Registry mirrors`))) return
+    if (off.join() !== s.off.join()) await save({ off })
+  }
+  const test = async (url: string) => {
+    setSpeed((m) => ({ ...m, [url]: null }))
+    const r = await request<{ ms: number }>('/api/v1/docker/mirror-test', 'POST', { url }).then(
+      (x) => x.ms,
+      (e: Error) => e.message,
+    )
+    setSpeed((m) => ({ ...m, [url]: r }))
+  }
+  const edit = async (old?: string) => {
+    const v = await prompt({
+      title: old ? t`Edit registry mirror` : t`Add registry mirror`,
+      label: t`Address`,
+      value: old ?? 'https://',
+      confirmText: old ? t`Save` : t`Add`,
+      validate: (x) =>
+        !/^https?:\/\/[\w.-]+(:\d+)?(\/.*)?$/.test(x.trim())
+          ? t`Must start with http:// or https://`
+          : all.some((m) => m.url !== old && m.url === x.trim().replace(/\/+$/, ''))
+            ? t`This address is already in the list`
+            : '',
+    })
+    if (!v) return
+    const url = v.trim().replace(/\/+$/, '')
+    void test(url)
+    if (!old) return put([...on, url], s.off)
+    return put(
+      on.map((x) => (x === old ? url : x)),
+      s.off.map((x) => (x === old ? url : x)),
+    )
+  }
+
+  return (
+    <SettingsPanel title={t`Registry mirrors`}>
+      <SettingRow title={t`Pull order`} desc={on.length ? t`Tried from top to bottom. Docker Hub is used if none can be reached` : t`None turned on. Images are pulled straight from Docker Hub`}>
+        <Button size="sm" disabled={!all.length} onClick={() => all.forEach((m) => void test(m.url))}>
+          {t`Test speed`}
+        </Button>
+        <Button size="sm" icon={ICON.plus} disabled={locked} onClick={() => void edit()}>
+          {t`Add`}
+        </Button>
+      </SettingRow>
+      {all.map((m, i) => {
+        const sp = speed[m.url]
+        return (
+          <SettingRow
+            key={m.url}
+            title={<span className={cn('font-mono text-[13px] font-normal', !m.on && 'text-sub')}>{m.url.replace(/^https?:\/\//, '')}</span>}
+            desc={<Latency sp={sp} idle={m.on ? t`#${i + 1}` : t`Disabled`} />}
+          >
+            <Off when={locked}>
+              <Toggle
+                on={m.on}
+                label={t`Enable ${m.url}`}
+                onChange={(v) =>
+                  void (v
+                    ? put(
+                        [...on, m.url],
+                        s.off.filter((x) => x !== m.url),
+                      )
+                    : put(
+                        on.filter((x) => x !== m.url),
+                        [...s.off.filter((x) => x !== m.url), m.url],
+                      ))
+                }
+              />
+            </Off>
+            <Menu
+              label={t`More actions for ${m.url}`}
+              items={[
+                { label: t`Test speed`, icon: ICON.bolt, onSelect: () => void test(m.url) },
+                { label: t`Edit`, icon: ICON.edit, disabled: locked, onSelect: () => void edit(m.url) },
+                { label: t`Move up`, icon: ICON.up, disabled: locked || !m.on || i === 0, onSelect: () => void put(swap(on, i, i - 1), s.off) },
+                { label: t`Move down`, icon: ICON.down, disabled: locked || !m.on || i >= on.length - 1, onSelect: () => void put(swap(on, i, i + 1), s.off) },
+                { divider: true },
+                {
+                  label: t`Delete`,
+                  icon: ICON.trash,
+                  danger: true,
+                  disabled: locked && m.on,
+                  onSelect: () =>
+                    void put(
+                      on.filter((x) => x !== m.url),
+                      s.off.filter((x) => x !== m.url),
+                    ),
+                },
+              ]}
+            />
+          </SettingRow>
+        )
+      })}
+      {/* Common addresses not yet added; click to add */}
+      {!locked && COMMON.some((u) => !all.some((m) => m.url === u)) && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-edge px-5 py-3">
+          <span className="mr-1 text-xs text-sub">{t`Popular`}</span>
+          {COMMON.filter((u) => !all.some((m) => m.url === u)).map((u) => (
+            <button
+              key={u}
+              type="button"
+              onClick={() => (void test(u), void put([...on, u], s.off))}
+              className="rounded-md bg-tint/[0.06] px-2.5 py-1 font-mono text-xs text-ink-2 transition-colors hover:bg-white/10 hover:text-ink"
+            >
+              + {u.replace(/^https?:\/\//, '')}
+            </button>
+          ))}
+        </div>
+      )}
+    </SettingsPanel>
+  )
+}
+
+/** Speed test result; idle when never tested */
+function Latency({ sp, idle }: { sp: Speed | undefined; idle: string }) {
+  if (sp === null)
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <Spinner size={11} />
+        {t`Testing…@speed`}
+      </span>
+    )
+  if (typeof sp === 'string') return <span className="text-red-300">{sp}</span>
+  if (sp != null) return <span className={sp < 500 ? 'text-ok' : 'text-orange-300'}>{t`${sp} ms latency`}</span>
+  return <>{idle}</>
+}
+
+const swap = (list: string[], a: number, b: number) => {
+  const out = [...list]
+  ;[out[a], out[b]] = [out[b], out[a]]
+  return out
+}
+
+function Storage({ s, save }: Props) {
+  const used = useStore(space)
+  const docker = useStore(engine)
+  const cts = useStore(containers) ?? []
+  const idle = (docker?.images ?? []).filter((i) => !cts.some((c) => c.imageId === i.id)).reduce((a, i) => a + i.size, 0)
+  const usage = [
+    { label: t`Images`, n: used?.images ?? 0, cls: 'bg-accent' },
+    { label: t`Containers`, n: used?.containers ?? 0, cls: 'bg-[#8b7cf6]' },
+    { label: t`Named volumes`, n: Object.values(used?.volumes ?? {}).reduce((a, n) => a + n, 0), cls: 'bg-ok' },
+  ]
+  const total = usage.reduce((a, u) => a + u.n, 0)
+  return (
+    <>
+      <SettingRow title={t`Space used`} desc={used ? t`${bytes(total)} total` : t`Calculating…`}>
+        <Button size="sm" disabled={!idle} onClick={() => void pruneImages(idle).then(loadSpace)}>
+          {idle ? t`Clean up images` : t`Nothing to clean up`}
+        </Button>
+      </SettingRow>
+      <div className="flex min-h-[60px] flex-col justify-center border-t border-edge px-5 py-3">
+        <div className="flex h-1.5 overflow-hidden rounded-full bg-track">
+          {total > 0 && usage.map((u) => <span key={u.label} style={{ width: `${(u.n / total) * 100}%` }} className={cn('h-full border-r-2 border-card last:border-r-0', u.cls)} />)}
+        </div>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-sub">
+          {usage.map((u) => (
+            <span key={u.label} className="flex items-center gap-1.5">
+              <span className={cn('size-2 rounded-sm', u.cls)} />
+              {u.label}
+              <span className="font-mono text-ink-2">{used ? bytes(u.n) : '—'}</span>
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="border-t border-edge">
+        <SettingRow title={t`Clean up images automatically`} desc={t`Named volumes may hold important data and are never cleaned up`}>
+          <Toggle on={s.prune} label={t`Clean up images automatically`} onChange={(prune) => void save({ prune })} />
+        </SettingRow>
+        <SettingRow title={t`Cleanup frequency`} desc={t`Runs at 3:30 AM`}>
+          <Select<Prefs['pruneEvery']>
+            size="sm"
+            label={t`Cleanup frequency`}
+            value={s.pruneEvery}
+            disabled={!s.prune}
+            onChange={(pruneEvery) => void save({ pruneEvery })}
+            className="w-32"
+            options={[
+              { id: 'daily', name: t`Daily` },
+              { id: 'weekly', name: t`Weekly (Sun)` },
+              { id: 'monthly', name: t`Monthly (1st)` },
+            ]}
+          />
+        </SettingRow>
+      </div>
+    </>
+  )
+}
+
+const SIZES = ['10m', '50m', '100m', '500m']
+
+function Defaults({ s, apply }: Props) {
+  const d = s.daemon
+  const locked = !!s.setup
+  const docker = useStore(engine)
+  const bridge = docker?.networks.find((n) => n.name === 'bridge')?.subnet ?? ''
+  const file = d.logDriver !== 'journald'
+  const editSubnet = async () => {
+    const v = await prompt({
+      title: t`Default subnet`,
+      label: t`Subnet`,
+      value: d.subnet || bridge,
+      confirmText: t`Save`,
+      validate: (x) => {
+        const c = x.trim()
+        if (!isCidr(c)) return t`For example, 172.17.0.0/16`
+        const clash = [...(docker?.ifaces ?? []), ...(docker?.networks ?? []).filter((n) => n.name !== 'bridge')].find((n) => isCidr(n.subnet) && overlaps(n.subnet, c))
+        return clash ? t`Overlaps with ${clash.name} (${clash.subnet})` : ''
+      },
+    })
+    if (v) await apply({ subnet: v.trim() }, t`Default subnet`)
+  }
+  return (
+    <>
+      <SettingRow
+        title={t`Log storage`}
+        desc={!file ? t`Written to the system log and rotated with it` : d.logMax ? t`One file per container, up to ${parseInt(d.logMax)} MB` : t`One file per container, no size limit`}
+      >
+        <Off when={locked}>
+          {file && (
+            <Select
+              size="sm"
+              label={t`Log size limit per container`}
+              value={d.logMax}
+              onChange={(logMax) => void apply({ logMax }, t`Log size limit`)}
+              className="w-28"
+              options={[{ id: '', name: t`No limit` }, ...[...new Set([...SIZES, ...(d.logMax ? [d.logMax] : [])])].map((v) => ({ id: v, name: `${parseInt(v)} MB` }))]}
+            />
+          )}
+          <Segmented
+            size="sm"
+            label={t`Log storage`}
+            value={file ? 'json-file' : 'journald'}
+            onChange={(logDriver) => void apply({ logDriver, logMax: '' }, t`Log storage`)}
+            options={[
+              { id: 'journald', name: t`System log` },
+              { id: 'json-file', name: t`File` },
+            ]}
+          />
+        </Off>
+      </SettingRow>
+      <SettingRow title={t`Default subnet`} desc={<span className="font-mono">{d.subnet || bridge || t`Chosen by Docker`}</span>}>
+        <Button size="sm" disabled={locked} onClick={() => void editSubnet()}>
+          {t`Change`}
+        </Button>
+      </SettingRow>
+      <SettingRow title="IPv6" desc={t`Give containers IPv6 addresses`}>
+        <Off when={locked}>
+          <Toggle on={d.ipv6} label="IPv6" onChange={(ipv6) => void apply({ ipv6 }, t`IPv6 settings`)} />
+        </Off>
+      </SettingRow>
+    </>
+  )
+}

@@ -1,0 +1,24 @@
+import type { When } from './types'
+import { attempt, request } from '../lib/http'
+import { createStore } from '../lib/store'
+import type { Entry } from './files'
+
+/** text is the matched text in the file with surrounding context */
+export type Hit = { path: string; name: string; dir: boolean; size: number; modified: number; text?: string }
+export const entryOf = (h: Hit): Entry => ({ path: h.path, name: h.name, dir: h.dir, size: h.size, items: -1, modified: h.modified, shared: false, starred: false })
+
+export const findFiles = (q: string) => request<{ names: Hit[]; texts: Hit[] }>(`/api/v1/search?q=${encodeURIComponent(q)}`)
+/** Search by image; waiting means the model is still loading */
+export const findLook = (q: string) => request<{ items: Hit[]; waiting: boolean }>(`/api/v1/search/look?q=${encodeURIComponent(q)}`)
+
+type Progress = { state: string; done: number; total: number; error: string }
+export type AiModel = { id: string; size_mb: number; downloaded: boolean; progress: Progress | null }
+export type Ai = { state: 'none' | 'stopped' | 'starting' | 'on'; setup: { busy: boolean; pct: number; step: string; error: string }; /** What it computes with */ device: string; /** What to do if the graphics driver isn't installed properly */ hint: string; model: string; off: boolean; when: When; /** Why nothing is being recognized now */ hold: string; models: AiModel[]; port: number; token: string; memory: number; done: number; left: number; files: number }
+
+export const ai = createStore<Ai | null>(null)
+export const loadAi = () => request<Ai>('/api/v1/search/ai').then(ai.set, () => {})
+export async function saveAi(body: { model?: string; off?: boolean; when?: When; start?: boolean }, done = '') {
+  const ok = !!(await attempt(request('/api/v1/search/ai', 'POST', body), done))
+  await loadAi()
+  return ok
+}

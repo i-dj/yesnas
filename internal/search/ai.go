@@ -1,0 +1,411 @@
+package search
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"mime/multipart"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"yesnas/internal/httpx"
+	"yesnas/internal/i18n"
+	"yesnas/internal/tasks"
+)
+
+const (
+	key     = "ai"
+	threads = 4 // do not use all CPU when recognizing on CPU
+)
+
+// prefs are the settings of the recognition service. Other apps (such as Wanmory) can use it too, with a token.
+type prefs struct {
+	Model string `json:"model"`
+	Token string `json:"token"`
+	Off   bool   `json:"off"`  // pause recognition
+	When  string `json:"when"` // when to recognize: empty means any time, or night, idle
+	Port  uint16 `json:"port"` // port of the recognition service on this machine, 0 if not installed
+}
+
+// fetched is the download progress.
+type fetched struct {
+	State string `json:"state"` // anything other than downloading means not downloading
+	Done  int64  `json:"done"`
+	Total int64  `json:"total"`
+	Error string `json:"error"`
+}
+
+type model struct {
+	ID         string   `json:"id"`
+	Kind       string   `json:"kind"`
+	Label      string   `json:"label"`
+	Size       int      `json:"size_mb"`
+	Downloaded bool     `json:"downloaded"`
+	Loaded     bool     `json:"loaded"`
+	Progress   *fetched `json:"progress"`
+}
+
+var (
+	errAway = errors.New("The recognition service isn't running")
+	errWait = errors.New("Loading the model…")
+)
+
+func (s *Service) prefs() prefs {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ai
+}
+
+// port is the port of the recognition service on this machine, 0 if not running.
+func (s *Service) port() uint16 {
+	return s.prefs().Port
+}
+
+func (s *Service) ask(ctx context.Context, method, path, kind string, body io.Reader, out any) error {
+	port := s.port()
+	if port == 0 {
+		return errAway
+	}
+	req, err := http.NewRequestWithContext(ctx, method, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.prefs().Token)
+	if kind != "" {
+		req.Header.Set("Content-Type", kind)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return errors.Join(errAway, err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusServiceUnavailable {
+		return errWait
+	}
+	if res.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 300))
+		return fmt.Errorf("Recognition service: %d %s", res.StatusCode, b)
+	}
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(res.Body).Decode(out)
+}
+
+type answer struct {
+	Clip struct{ Embedding []float32 }
+	Text struct{ Embedding []float32 } `json:"clip.text"`
+	OCR  struct{ Text string }
+}
+
+func (s *Service) predict(ctx context.Context, pic []byte, jobs map[string]any) (a answer, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	want, _ := json.Marshal(jobs)
+	_ = w.WriteField("tasks", string(want))
+	if pic != nil {
+		f, _ := w.CreateFormFile("image", "a.jpg")
+		_, _ = f.Write(pic)
+	}
+	_ = w.Close()
+	return a, s.ask(ctx, http.MethodPost, "/predict", w.FormDataContentType(), &b, &a)
+}
+
+func (s *Service) models(ctx context.Context) ([]model, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var out struct{ Catalog []model }
+	err := s.ask(ctx, http.MethodGet, "/models", "", nil, &out)
+	return slices.DeleteFunc(out.Catalog, func(m model) bool { return m.Kind != "clip" }), err
+}
+
+// ready checks whether the model is usable; if not downloaded, starts the download.
+func (s *Service) ready(ctx context.Context) (model, bool) {
+	p := s.prefs()
+	list, err := s.models(ctx)
+	i := slices.IndexFunc(list, func(m model) bool { return m.ID == p.Model })
+	if err != nil || i < 0 {
+		return model{}, false
+	}
+	m := list[i]
+	if !m.Downloaded && (m.Progress == nil || m.Progress.State != "downloading" && time.Since(s.fetched) > 5*time.Minute) {
+		s.fetched = time.Now()
+		if err := s.ask(ctx, http.MethodPost, "/models/"+m.ID+"/download", "", nil, nil); err != nil {
+			slog.Warn("search model", "err", err)
+		}
+	}
+	return m, m.Downloaded
+}
+
+// looking recognizes images one by one in the background, waiting first when memory is low.
+func (s *Service) looking(ctx context.Context) {
+	for wait := 20 * time.Second; pause(ctx, wait); {
+		wait = 20 * time.Second
+		if s.prefs().Model == "" {
+			continue
+		}
+		if s.prefs().Off {
+			wait = 2 * time.Second // start soon after "continue" is clicked
+			continue
+		}
+		m, ok := s.ready(ctx)
+		if !ok {
+			continue
+		}
+		if s.hold() != "" {
+			wait = 5 * time.Second
+			continue
+		}
+		need := 900
+		if !m.Loaded {
+			need += m.Size * 5 / 4
+		}
+		if spare() < need {
+			continue
+		}
+		// do not send again if the thread count is already this: the recognition service unloads the model when it receives settings
+		var cfg struct{ Threads int }
+		if err := s.ask(ctx, http.MethodGet, "/config", "", nil, &cfg); err != nil || cfg.Threads != threads {
+			_ = s.ask(ctx, http.MethodPut, "/config", "application/json", strings.NewReader(fmt.Sprintf(`{"threads":%d}`, threads)), nil)
+		}
+		tried := map[string]bool{} // those that did not succeed this round
+		for ctx.Err() == nil && s.hold() == "" && spare() > 500 && len(tried) < 50 {
+			path, mtime, err := s.next(ctx, toLook, tried)
+			if errors.Is(err, sql.ErrNoRows) {
+				break
+			}
+			if err != nil {
+				slog.Warn("search look", "err", err)
+				break
+			}
+			text, vec, err := s.look(ctx, path)
+			if errors.Is(err, errWait) {
+				if !pause(ctx, 3*time.Second) {
+					return
+				}
+				if _, ok := s.ready(ctx); !ok {
+					break
+				}
+				continue
+			}
+			if errors.Is(err, errAway) || ctx.Err() != nil {
+				break
+			}
+			if err != nil { // an image that cannot be opened now will not open later either
+				slog.Info("search look", "path", path, "err", err)
+				tried[path] = true
+			}
+			if err := s.done(ctx, path, mtime, 0, text, vec); err != nil {
+				slog.Warn("search look", "err", err)
+				break
+			}
+		}
+	}
+}
+
+func (s *Service) look(ctx context.Context, path string) (string, []byte, error) {
+	if pdfExt.MatchString(path) {
+		text, err := s.scans(ctx, path)
+		return text, nil, err
+	}
+	pic, err := s.files.Picture(ctx, path)
+	if err != nil {
+		return "", nil, err
+	}
+	jobs := map[string]any{"clip": map[string]string{"model": s.prefs().Model}}
+	if imageExt.MatchString(path) {
+		jobs["ocr"] = struct{}{}
+	}
+	a, err := s.predict(ctx, pic, jobs)
+	if err != nil {
+		return "", nil, err
+	}
+	return a.OCR.Text, pack(a.Clip.Embedding), nil
+}
+
+// scans recognizes the text in scanned PDFs and appends it to the existing text.
+func (s *Service) scans(ctx context.Context, path string) (string, error) {
+	dir, err := os.MkdirTemp("", "yesnas-pdf-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	doc, err := readPDF(ctx, path, dir)
+	if err != nil {
+		return "", err
+	}
+	text := doc.Text
+	pages, _ := filepath.Glob(filepath.Join(dir, "*.jpg"))
+	for _, p := range pages {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return "", err
+		}
+		a, err := s.predict(ctx, b, map[string]any{"ocr": struct{}{}})
+		if err != nil {
+			return "", err
+		}
+		text += "\n" + a.OCR.Text
+	}
+	return text, nil
+}
+
+// spare is the memory available now, in MB.
+func spare() int {
+	b, _ := os.ReadFile("/proc/meminfo")
+	for l := range strings.Lines(string(b)) {
+		var kb int
+		if n, _ := fmt.Sscanf(l, "MemAvailable: %d kB", &kb); n == 1 {
+			return kb / 1024
+		}
+	}
+	return 0
+}
+
+// The models must be visible before downloading too.
+var catalog = []model{
+	{ID: "chinese-clip-vit-b-16", Size: 750},
+	{ID: "chinese-clip-vit-l-14", Size: 1630},
+	{ID: "chinese-clip-vit-h-14", Size: 3900},
+}
+
+func (s *Service) status(w http.ResponseWriter, r *http.Request) {
+	p := s.prefs()
+	out := struct {
+		State  string     `json:"state"`  // none stopped starting on
+		Setup  setupState `json:"setup"`  // install progress
+		Device string     `json:"device"` // what it computes with, e.g. "Intel GPU · OpenVINO"
+		Hint   string     `json:"hint"`   // what to do when the GPU driver is not set up properly
+		Model  string     `json:"model"`
+		Off    bool       `json:"off"`
+		When   string     `json:"when"`
+		Hold   string     `json:"hold"` // why nothing is being recognized now
+		Models []model    `json:"models"`
+		Port   uint16     `json:"port"`
+		Token  string     `json:"token"`
+		Memory int        `json:"memory"` // memory of this machine, MB
+		Done   int        `json:"done"`
+		Left   int        `json:"left"`
+		Files  int        `json:"files"`
+	}{State: "none", Model: p.Model, Off: p.Off, When: p.When, Hold: s.hold(), Models: catalog, Memory: total()}
+	s.mu.Lock()
+	out.Setup = s.inst
+	s.mu.Unlock()
+	if s.installed() {
+		out.State, out.Port, out.Token = "stopped", p.Port, p.Token
+		if running(r.Context()) {
+			out.State = "starting"
+			if list, err := s.models(r.Context()); err == nil {
+				out.State, out.Models = "on", list
+				var h struct{ Device string }
+				if s.ask(r.Context(), http.MethodGet, "/health", "", nil, &h) == nil {
+					out.Device = h.Device
+				}
+				out.Hint = detect().Hint
+			}
+		}
+	}
+	out.Setup.Step, out.Setup.Error = i18n.R(r, out.Setup.Step), i18n.R(r, out.Setup.Error)
+	out.Device, out.Hint, out.Hold = i18n.R(r, out.Device), i18n.R(r, out.Hint), i18n.R(r, out.Hold)
+	err := s.db.QueryRowContext(r.Context(), `SELECT count(*) FILTER (WHERE vec IS NOT NULL), count(*) FILTER (WHERE todo = 2), count(*) FILTER (WHERE NOT dir) FROM search`).Scan(&out.Done, &out.Left, &out.Files)
+	if err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, "Couldn't read the search index")
+		return
+	}
+	httpx.JSON(w, out)
+}
+
+// setup installs the recognition service, changes the model, pauses and resumes, or changes when to recognize.
+func (s *Service) setup(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Model *string
+		Off   *bool
+		When  *string
+		Start bool // restart the recognition service
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&b); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "Invalid request")
+		return
+	}
+	if b.Model != nil && !slices.ContainsFunc(catalog, func(m model) bool { return m.ID == *b.Model }) {
+		httpx.Fail(w, http.StatusBadRequest, "Unknown model")
+		return
+	}
+	if b.When != nil && !tasks.ValidWhen(*b.When) {
+		httpx.Fail(w, http.StatusBadRequest, "Unknown option")
+		return
+	}
+	s.mu.Lock()
+	old, p := s.ai, s.ai
+	s.mu.Unlock()
+	p.Token = cmp.Or(p.Token, strings.ToLower(rand.Text()))
+	if b.Model != nil {
+		p.Model, p.Off = *b.Model, false
+	}
+	if b.Off != nil {
+		p.Off = *b.Off
+	}
+	if b.When != nil {
+		p.When = *b.When
+	}
+	s.mu.Lock()
+	busy := s.inst.Busy
+	s.mu.Unlock()
+	setup := !s.installed() && b.Model != nil
+	if setup && busy {
+		httpx.Fail(w, http.StatusConflict, "Installing…")
+		return
+	}
+	if b.Start && s.installed() {
+		if err := s.restart(r.Context()); err != nil {
+			httpx.Fail(w, http.StatusConflict, err.Error())
+			return
+		}
+	}
+	if err := s.store.Save(r.Context(), key, p); err != nil {
+		httpx.Fail(w, http.StatusInternalServerError, "Couldn't save")
+		return
+	}
+	s.mu.Lock()
+	s.ai = p
+	clear(s.asked)
+	if setup {
+		s.inst = setupState{Busy: true, Pct: 1, Step: "Starting installation"}
+	}
+	s.mu.Unlock()
+	if setup {
+		go s.install(p)
+	}
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
+	if old.Model != "" && old.Model != p.Model { // vectors from different models cannot be compared
+		if _, err := s.db.ExecContext(r.Context(), `UPDATE search SET todo = 2, vec = NULL WHERE vec IS NOT NULL`); err != nil {
+			httpx.Fail(w, http.StatusInternalServerError, "Couldn't save")
+			return
+		}
+		s.dirty()
+	}
+	httpx.JSON(w, struct{}{})
+}
+
+func total() int {
+	b, _ := os.ReadFile("/proc/meminfo")
+	var kb int
+	_, _ = fmt.Sscanf(string(b), "MemTotal: %d kB", &kb)
+	return kb / 1024
+}

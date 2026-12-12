@@ -1,0 +1,17 @@
+#!/bin/sh
+# Work out the next version number without changing any file. Usage: deploy/bump patch|minor|major
+#   patch for fixes 1.0.0 → 1.0.1; minor for new features → 1.1.0; major for big changes → 2.0.0
+set -eu
+cd "$(dirname "$0")/.."
+cur=$(tr -d '[:space:]' < VERSION)
+echo "$cur" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "'$cur' in VERSION is not a version number like 1.2.3" >&2; exit 1; }
+IFS=. read -r major minor patch <<EOF
+$cur
+EOF
+case "${1:-}" in
+    patch) patch=$((patch + 1)) ;;
+    minor) minor=$((minor + 1)); patch=0 ;;
+    major) major=$((major + 1)); minor=0; patch=0 ;;
+    *) echo "Use BUMP=patch (fixes), minor (new features) or major (big changes) to say how much changed" >&2; exit 1 ;;
+esac
+echo "$major.$minor.$patch"
