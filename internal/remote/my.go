@@ -175,7 +175,8 @@ func (m *My) run(ctx context.Context) {
 			if err != nil {
 				slog.Debug("report to my", "err", err)
 				fails++
-				next = min(time.Minute<<min(fails-1, 4), 10*time.Minute)
+				// right after the network comes up DNS or routes may lag behind, so start retrying quickly
+				next = min(5*time.Second<<min(fails-1, 7), 10*time.Minute)
 			} else {
 				fails, sent = 0, !r.Off
 			}
@@ -184,6 +185,8 @@ func (m *My) run(ctx context.Context) {
 		wait := 30 * time.Second
 		if !ready {
 			wait = 3 * time.Second
+		} else if left := time.Until(due); fails > 0 && left < wait {
+			wait = max(left, time.Second)
 		}
 		select {
 		case <-ctx.Done():

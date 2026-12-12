@@ -482,7 +482,7 @@ function AccountPage({ fixed, warn, onBack, onDone }: { fixed?: string; warn: st
   const set = (fn: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => (fn(e.target.value), setErr(''))
   return (
     <Panel
-      title={t`Create admin account`}
+      title={t`Create admin`}
       desc={warn ? <span className="text-orange-300">{warn}</span> : t`Used to sign in to YesNAS and SSH.`}
       narrow
       foot={<Foot onBack={onBack} onNext={() => form.current?.requestSubmit()} next={t`Finish`} off={!name.trim() || !pass || !again} busy={busy} />}

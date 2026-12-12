@@ -263,7 +263,7 @@ export default {
   'Too long, showing the beginning only': '内容太长，只显示前面的部分',
   'Password must be at least {0} characters': '密码至少 {0} 位',
   "Passwords don't match": '两次输入的密码不一样',
-  'Create admin account': '创建管理员',
+  'Create admin': '创建管理员',
   "First time here? Set up the account you'll sign in with.": '第一次使用，请设置以后登录用的账号。',
   'Running in temporary mode. Choose to keep the system when you create a pool, or this account is lost on restart.': '现在是临时模式，建存储池时选择保存系统，账号才会留下来。',
   'Sign in to open the WebDAV folder.': '登录后打开 WebDAV 文件夹。',

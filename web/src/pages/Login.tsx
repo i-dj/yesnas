@@ -68,7 +68,7 @@ export function Login({ setup, fixed, temporary, recover }: { setup: boolean; fi
     )
   return (
     <Page
-      title={setup ? t`Create admin account` : t`Sign in`}
+      title={setup ? t`Create admin` : t`Sign in`}
       desc={
         setup ? (
           <>
