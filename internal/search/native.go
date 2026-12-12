@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"yesnas/internal/gpu"
 )
 
 const (
@@ -26,28 +28,13 @@ const (
 
 var basePkgs = []string{"fastapi>=0.115", "uvicorn>=0.32", "python-multipart>=0.0.18", "numpy>=2.0", "opencv-python-headless>=4.10", "pillow>=11", "tokenizers>=0.20", "rapidocr>=3.0"}
 
-// gpu is this machine's GPU, the ONNX Runtime to install, and what to do when the driver is not set up.
-type gpu struct {
+// runtime is the ONNX Runtime to install for this machine's graphics card, and what to do when its driver is not set up.
+type runtime struct {
 	Pkg  string
 	Hint string
 }
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
-
-// vendors are GPU vendor IDs, such as 0x8086 (Intel).
-func vendors() map[string]bool {
-	out := map[string]bool{}
-	devs, _ := filepath.Glob("/sys/bus/pci/devices/*")
-	for _, d := range devs {
-		class, _ := os.ReadFile(d + "/class")
-		if !strings.HasPrefix(strings.TrimSpace(string(class)), "0x03") {
-			continue
-		}
-		v, _ := os.ReadFile(d + "/vendor")
-		out[strings.TrimSpace(string(v))] = true
-	}
-	return out
-}
 
 // member is whether the user running YesNAS is in this group (by /etc/group, so a just-added membership counts).
 func member(group string) bool {
@@ -63,39 +50,33 @@ func member(group string) bool {
 	return slices.Contains(ids, g.Gid)
 }
 
-func detect() gpu {
-	v := vendors()
+func detect() runtime {
+	v := gpu.Vendors()
 	name := "dj"
 	if u, err := user.Current(); err == nil {
 		name = u.Username
 	}
 	switch {
-	case v["0x10de"]:
-		if _, err := exec.LookPath("nvidia-smi"); err != nil {
-			return gpu{"onnxruntime", "An NVIDIA graphics card was found. Install its driver, then reinstall the recognition service to use GPU acceleration."}
+	case v[gpu.NVIDIA]:
+		if !gpu.Ready("nvidia") {
+			return runtime{"onnxruntime", "An NVIDIA graphics card was found. Download its driver to recognize with it"}
 		}
-		return gpu{"onnxruntime-gpu[cuda,cudnn]", ""}
-	case v["0x1002"] && exists("/dev/kfd") && exists("/opt/rocm"):
+		return runtime{"onnxruntime-gpu[cuda,cudnn]", ""}
+	case v[gpu.AMD] && exists("/dev/kfd") && exists("/opt/rocm"):
 		if !member("render") {
-			return gpu{"onnxruntime-migraphx", fmt.Sprintf("Add %[1]s to the render group to use the AMD graphics card: sudo usermod -aG render,video %[2]s", name, name)}
+			return runtime{"onnxruntime-migraphx", fmt.Sprintf("Add %[1]s to the render group to use the AMD graphics card: sudo usermod -aG render,video %[2]s", name, name)}
 		}
-		return gpu{"onnxruntime-migraphx", ""}
-	case v["0x8086"]:
-		if l, _ := filepath.Glob("/dev/dri/renderD*"); len(l) == 0 {
-			break
+		return runtime{"onnxruntime-migraphx", ""}
+	case gpu.Card() == "intel":
+		if !gpu.Ready("intel") {
+			return runtime{"onnxruntime", "Download the Intel graphics driver to recognize with the graphics card"}
 		}
-		if !exists("/etc/OpenCL/vendors/intel.icd") {
-			return gpu{"onnxruntime-openvino", "Install the graphics driver to use Intel GPU acceleration: sudo apt install intel-opencl-icd"}
-		}
-		if !member("render") {
-			return gpu{"onnxruntime-openvino", fmt.Sprintf("Add %[1]s to the render group to use the Intel graphics card: sudo usermod -aG render %[2]s", name, name)}
-		}
-		return gpu{"onnxruntime-openvino", ""}
+		return runtime{"onnxruntime-openvino", ""}
 	}
-	if v["0x1002"] {
-		return gpu{"onnxruntime", "An AMD graphics card was found. Install ROCm, then reinstall the recognition service to use GPU acceleration."}
+	if v[gpu.AMD] {
+		return runtime{"onnxruntime", "An AMD graphics card was found. Install ROCm, then reinstall the recognition service to use GPU acceleration."}
 	}
-	return gpu{Pkg: "onnxruntime"}
+	return runtime{Pkg: "onnxruntime"}
 }
 
 // home is the recognition service's folder: virtual environment and models are here; delete it and everything is clean.
@@ -283,7 +264,7 @@ func (s *Service) installNow(ctx context.Context, p prefs) error {
 		return fmt.Errorf("Couldn't start the recognition service: %s", out)
 	}
 	s.mu.Lock()
-	s.ai.Port = p.Port
+	s.ai.Port, s.ai.Pkg = p.Port, g.Pkg
 	p = s.ai
 	s.mu.Unlock()
 	return s.store.Save(ctx, key, p)

@@ -13,10 +13,35 @@ export const findLook = (q: string) => request<{ items: Hit[]; waiting: boolean 
 
 type Progress = { state: string; done: number; total: number; error: string }
 export type AiModel = { id: string; size_mb: number; downloaded: boolean; progress: Progress | null }
-export type Ai = { state: 'none' | 'stopped' | 'starting' | 'on'; setup: { busy: boolean; pct: number; step: string; error: string }; /** What it computes with */ device: string; /** What to do if the graphics driver isn't installed properly */ hint: string; model: string; off: boolean; when: When; /** Why nothing is being recognized now */ hold: string; models: AiModel[]; port: number; token: string; memory: number; done: number; left: number; files: number }
+export type Ai = {
+  state: 'none' | 'stopped' | 'starting' | 'on'
+  setup: { busy: boolean; pct: number; step: string; error: string }
+  /** What it computes with */ device: string
+  /** What to do if the graphics driver isn't installed properly */ hint: string
+  driver: Driver | null
+  model: string
+  off: boolean
+  when: When
+  /** Why nothing is being recognized now */ hold: string
+  models: AiModel[]
+  port: number
+  token: string
+  memory: number
+  done: number
+  left: number
+  files: number
+}
+
+/** Graphics card driver that can be downloaded for recognition; kept is false on a USB-stick system that isn't saved */
+export type Driver = { card: 'nvidia' | 'intel'; size: number; kept: boolean; busy: boolean; pct: number; step: string; error: string; done: boolean; restart: boolean }
 
 export const ai = createStore<Ai | null>(null)
 export const loadAi = () => request<Ai>('/api/v1/search/ai').then(ai.set, () => {})
+export async function installDriver() {
+  const ok = !!(await attempt(request('/api/v1/system/gpu', 'POST', {})))
+  await loadAi()
+  return ok
+}
 export async function saveAi(body: { model?: string; off?: boolean; when?: When; start?: boolean }, done = '') {
   const ok = !!(await attempt(request('/api/v1/search/ai', 'POST', body), done))
   await loadAi()

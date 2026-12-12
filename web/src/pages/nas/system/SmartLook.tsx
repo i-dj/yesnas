@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { ai, loadAi, saveAi, type Ai } from '../../../api/search'
+import { ai, installDriver, loadAi, saveAi, type Ai } from '../../../api/search'
+import { power } from '../../../api/system'
 import { WHEN, whenAt, whenText } from '../../../components/TaskControls'
 import { SettingRow, SettingsPanel } from '../../../components/Settings'
 import { Select } from '../../../components/form'
@@ -30,7 +31,8 @@ export function SmartLook() {
   const [picking, setPicking] = useState(false)
   const [pick, setPick] = useState('')
   const [saving, setSaving] = useState(false)
-  usePoll(loadAi, busy ? 2000 : 5000, busy)
+  const d = a?.driver
+  usePoll(loadAi, busy || d?.busy ? 2000 : 5000, busy || !!d?.busy)
   const size = (id: string) => gb(a?.models.find((m) => m.id === id)?.size_mb ?? 0)
   const now = a?.models.find((m) => m.id === a.model)
   const p = now?.downloaded ? null : now?.progress
@@ -62,6 +64,19 @@ export function SmartLook() {
     return a.left ? t`Recognizing, ${n(a.left)} left` : t`${n(a.done)} photos and videos recognized`
   }
   const address = a?.port ? `http://${location.hostname}:${a.port}` : ''
+  const card = d?.card === 'nvidia' ? 'NVIDIA' : 'Intel'
+  const getDriver = async () => {
+    if (d && (await confirm({ title: t`Download the ${card} graphics driver?`, desc: t`About ${gb(d.size)}. Once installed, recognition switches to the graphics card.`, confirmText: t`Download` })))
+      void installDriver()
+  }
+  const accel = () => {
+    if (d?.busy) return `${d.step} ${d.pct}%`
+    if (d?.restart) return <span className="text-orange-300">{t`Driver installed. Restart to use the graphics card`}</span>
+    if (d?.error) return <span className="text-red-300">{t`Driver installation failed: ${d.error}`}</span>
+    if (d && !d.kept) return <span className="text-orange-300">{t`Save the system to a storage pool to download the graphics driver`}</span>
+    if (a?.hint) return <span className="text-orange-300">{a.hint}</span>
+    return a?.device || 'CPU'
+  }
 
   return (
     <SettingsPanel id="sys-ai" title={t`Smart recognition`}>
@@ -90,7 +105,18 @@ export function SmartLook() {
               className="w-32"
             />
           </SettingRow>
-          <SettingRow title={t`Acceleration`} desc={a.hint ? <span className="text-orange-300">{a.hint}</span> : a.device || 'CPU'} />
+          <SettingRow title={t`Acceleration`} desc={accel()}>
+            {d && d.kept && !d.busy && !d.restart && (
+              <Button size="sm" onClick={() => void getDriver()}>
+                {t`Download driver`}
+              </Button>
+            )}
+            {d?.restart && (
+              <Button size="sm" onClick={() => void power('reboot')}>
+                {t`Restart`}
+              </Button>
+            )}
+          </SettingRow>
           <SettingRow title={t`Model@ai`} desc={t`Larger models are more accurate but use more memory`}>
             <Select
               size="sm"

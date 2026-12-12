@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"yesnas/internal/admin"
+	"yesnas/internal/gpu"
 	"yesnas/internal/httpx"
 	"yesnas/internal/led"
 	"yesnas/internal/netfs"
@@ -196,6 +197,22 @@ func serve() error {
 			return
 		}
 		httpx.JSON(w, out)
+	})
+	// graphics card driver: installing takes minutes, so it runs in the background and the web side asks for progress
+	driver := &gpu.Installer{UID: uid}
+	mux.HandleFunc("POST /gpu/{action}", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("action") {
+		case "install":
+			if err := driver.Start(); err != nil {
+				httpx.Fail(w, http.StatusConflict, err.Error())
+				return
+			}
+		case "progress":
+		default:
+			httpx.Fail(w, http.StatusNotFound, "Unknown action")
+			return
+		}
+		httpx.JSON(w, driver.Progress())
 	})
 	mux.HandleFunc("POST /update", func(w http.ResponseWriter, r *http.Request) {
 		var req update.Signed

@@ -36,6 +36,7 @@ type prefs struct {
 	Off   bool   `json:"off"`  // pause recognition
 	When  string `json:"when"` // when to recognize: empty means any time, or night, idle
 	Port  uint16 `json:"port"` // port of the recognition service on this machine, 0 if not installed
+	Pkg   string `json:"pkg"`  // the ONNX Runtime installed, so a newly installed graphics driver can be put to use
 }
 
 // fetched is the download progress.
@@ -285,21 +286,22 @@ var catalog = []model{
 func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 	p := s.prefs()
 	out := struct {
-		State  string     `json:"state"`  // none stopped starting on
-		Setup  setupState `json:"setup"`  // install progress
-		Device string     `json:"device"` // what it computes with, e.g. "Intel GPU · OpenVINO"
-		Hint   string     `json:"hint"`   // what to do when the GPU driver is not set up properly
-		Model  string     `json:"model"`
-		Off    bool       `json:"off"`
-		When   string     `json:"when"`
-		Hold   string     `json:"hold"` // why nothing is being recognized now
-		Models []model    `json:"models"`
-		Port   uint16     `json:"port"`
-		Token  string     `json:"token"`
-		Memory int        `json:"memory"` // memory of this machine, MB
-		Done   int        `json:"done"`
-		Left   int        `json:"left"`
-		Files  int        `json:"files"`
+		State  string      `json:"state"`  // none stopped starting on
+		Setup  setupState  `json:"setup"`  // install progress
+		Device string      `json:"device"` // what it computes with, e.g. "Intel GPU · OpenVINO"
+		Hint   string      `json:"hint"`   // what to do when the GPU driver is not set up properly
+		Driver *driverView `json:"driver"` // the graphics card driver that can be installed here; null when not needed
+		Model  string      `json:"model"`
+		Off    bool        `json:"off"`
+		When   string      `json:"when"`
+		Hold   string      `json:"hold"` // why nothing is being recognized now
+		Models []model     `json:"models"`
+		Port   uint16      `json:"port"`
+		Token  string      `json:"token"`
+		Memory int         `json:"memory"` // memory of this machine, MB
+		Done   int         `json:"done"`
+		Left   int         `json:"left"`
+		Files  int         `json:"files"`
 	}{State: "none", Model: p.Model, Off: p.Off, When: p.When, Hold: s.hold(), Models: catalog, Memory: total()}
 	s.mu.Lock()
 	out.Setup = s.inst
@@ -315,6 +317,7 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 					out.Device = h.Device
 				}
 				out.Hint = detect().Hint
+				out.Driver = s.driver(r)
 			}
 		}
 	}

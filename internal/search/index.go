@@ -419,4 +419,6 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+base+"/look", s.similar)
 	mux.HandleFunc("GET "+base+"/ai", s.status)
 	mux.HandleFunc("POST "+base+"/ai", s.setup)
+	// installing a system driver is a system matter, not a files one
+	mux.HandleFunc("POST /api/v1/system/gpu", s.installDriver)
 }
