@@ -151,11 +151,11 @@ func freePort() uint16 {
 
 // writeUnit writes the systemd user service. Right after joining the render group, the already running systemd does not have the group yet, so sg is used to bring it in.
 func (s *Service) writeUnit(ctx context.Context, p prefs) error {
-	code := filepath.Join(filepath.Dir(s.exe), "ml")
-	if !exists(filepath.Join(code, "wanmory_ml")) {
-		return fmt.Errorf("Couldn't find the recognition service program: %s", code)
+	code := codeDir()
+	if _, err := putCode(); err != nil {
+		return fmt.Errorf("Couldn't write the recognition service program: %s", err)
 	}
-	run := venvPython() + " -m wanmory_ml"
+	run := venvPython() + " -m yesnas_ai"
 	if g, err := user.LookupGroup("render"); err == nil && member("render") {
 		have, _ := os.Getgroups()
 		gid, _ := strconv.Atoi(g.Gid)
@@ -169,10 +169,10 @@ Description=%s
 
 [Service]
 WorkingDirectory=%s
-Environment=WANMORY_ML_HOST=127.0.0.1
-Environment=WANMORY_ML_PORT=%d
-Environment=WANMORY_ML_TOKEN=%s
-Environment=WANMORY_MODEL_DIR=%s
+Environment=YESNAS_AI_HOST=127.0.0.1
+Environment=YESNAS_AI_PORT=%d
+Environment=YESNAS_AI_TOKEN=%s
+Environment=YESNAS_AI_MODEL_DIR=%s
 ExecStart=%s
 SyslogIdentifier=yesnas-ai
 Restart=always
@@ -289,7 +289,7 @@ func (s *Service) movePort(ctx context.Context) {
 	}
 	// other devices could connect before; change it to local use only
 	old, _ := os.ReadFile(unitFile())
-	if p.Port >= first && strings.Contains(string(old), "WANMORY_ML_HOST=") {
+	if p.Port >= first && strings.Contains(string(old), "YESNAS_AI_HOST=") {
 		return
 	}
 	if p.Port < first {

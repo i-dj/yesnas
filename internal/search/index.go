@@ -96,6 +96,7 @@ func (s *Service) Changed() {
 }
 
 func (s *Service) Run(ctx context.Context) error {
+	s.updateCode(ctx)
 	s.movePort(ctx)
 	go s.looking(ctx)
 	go s.report(ctx)

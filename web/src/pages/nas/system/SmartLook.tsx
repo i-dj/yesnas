@@ -23,7 +23,7 @@ const MODELS = [
 const gb = (mb: number) => (mb < 1000 ? `${mb} MB` : `${+(mb / 1000).toFixed(1)} GB`)
 const best = (a: Ai) => MODELS.findLast((m) => a.memory >= m.need)!.id
 
-/** Recognize text and content in images for search; can also be used by apps such as Wanmory */
+/** Recognize text and content in images for search; can also be used by other apps */
 export function SmartLook() {
   useMinute()
   const a = useStore(ai)

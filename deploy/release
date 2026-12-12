@@ -4,7 +4,7 @@
 #   scripts/release <app> <version> <build> [options] <platform>=<file> [<platform>=<file> ...]
 #
 #   <platform>=<file>      a file to upload, e.g. linux-amd64=bin/yesnas.tar.zst
-#   <platform>=@<ref>      no upload, just an address: image=@ghcr.io/i-dj/wanmory-server:1.2.0 or android=@https://…
+#   <platform>=@<ref>      no upload, just an address: image=@ghcr.io/example/app:1.2.0 or android=@https://…
 #   -c, --channel beta     default stable
 #   -n, --notes <file>     what's new, one item per line (or piped on stdin)
 #   -m, --min-build <n>    builds below n must update

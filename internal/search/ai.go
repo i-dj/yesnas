@@ -29,7 +29,7 @@ const (
 	threads = 4 // do not use all CPU when recognizing on CPU
 )
 
-// prefs are the settings of the recognition service. Other apps (such as Wanmory) can use it too, with a token.
+// prefs are the settings of the recognition service. Other apps can use it too, with a token.
 type prefs struct {
 	Model string `json:"model"`
 	Token string `json:"token"`

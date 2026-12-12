@@ -1,6 +1,6 @@
 """Download and caching of model files.
 
-Models are not kept in the code repo or the image; on first use they are downloaded from the official address into the cache directory (WANMORY_MODEL_DIR, default ~/.cache/wanmory/models)
+Models are not kept in the code repo or the image; on first use they are downloaded from the official address into the cache directory (YESNAS_AI_MODEL_DIR, default ~/.cache/yesnas-ai/models)
 and used directly afterwards. You can also click Download in the web settings first (see /models/{id}/download in app.py); the download progress is in progress().
 Downloads are written to a temporary file first and moved into place only after a complete download and successful extraction, so an interruption leaves no broken file.
 """
@@ -23,11 +23,11 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-MODEL_DIR = Path(os.environ.get("WANMORY_MODEL_DIR", Path.home() / ".cache" / "wanmory" / "models"))
+MODEL_DIR = Path(os.environ.get("YESNAS_AI_MODEL_DIR", Path.home() / ".cache" / "yesnas-ai" / "models"))
 
-# With WANMORY_AUTO_DOWNLOAD=0 (the built-in AI service in Docker), a model that is not downloaded is not downloaded automatically; the answer is "not downloaded yet",
+# With YESNAS_AI_AUTO_DOWNLOAD=0 (the built-in AI service in Docker), a model that is not downloaded is not downloaded automatically; the answer is "not downloaded yet",
 # and the user must click download in the album settings (models are hundreds of MB to several GB and must not be downloaded silently)
-AUTO_DOWNLOAD = os.environ.get("WANMORY_AUTO_DOWNLOAD", "1") != "0"
+AUTO_DOWNLOAD = os.environ.get("YESNAS_AI_AUTO_DOWNLOAD", "1") != "0"
 
 
 class ModelMissing(Exception):
@@ -209,9 +209,9 @@ def _download(url: str, dest: Path, on_progress: Callable[[int, int], None], sta
 # and meta.json lists the other files with their sizes and SHA-256.
 # It is downloaded from ONNX_REPO on Hugging Face (<model>/meta.json, then the files one by one).
 # huggingface.co and the China mirror hf-mirror.com are chosen automatically: both are tried at once, and the faster of those reachable is used (see endpoint()).
-# WANMORY_ONNX_URL can point to another address (<address>/<model>/<file>), for example one on your own LAN
-ONNX_REPO = os.environ.get("WANMORY_ONNX_REPO", "i-dj/chinese-clip-onnx")
-ONNX_URL = os.environ.get("WANMORY_ONNX_URL", "").rstrip("/")
+# YESNAS_AI_ONNX_URL can point to another address (<address>/<model>/<file>), for example one on your own LAN
+ONNX_REPO = os.environ.get("YESNAS_AI_ONNX_REPO", "i-dj/chinese-clip-onnx")
+ONNX_URL = os.environ.get("YESNAS_AI_ONNX_URL", "").rstrip("/")
 HF_ENDPOINTS = ("https://huggingface.co", "https://hf-mirror.com")
 PROBE_BYTES = 256 << 10  # how much to download from each source when measuring speed
 _endpoint_cache: tuple[float, str] | None = None
@@ -311,7 +311,7 @@ def has_hf(name: str) -> bool:
 
 
 def onnx_model(name: str, download: bool = AUTO_DOWNLOAD) -> Path:
-    """Return the directory of the ONNX build, downloading it from WANMORY_ONNX_URL if missing"""
+    """Return the directory of the ONNX build, downloading it from YESNAS_AI_ONNX_URL if missing"""
     target = onnx_dir(name)
     with _download_locks[name]:
         if has_onnx(name):

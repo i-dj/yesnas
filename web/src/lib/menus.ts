@@ -61,7 +61,7 @@ export const MENUS: MenuItem[] = [
   { title: t`Notifications`, at: t`System`, href: sys('notify'), more: `telegram bark notifications push email wechat do not disturb alerts ${MENU_WORDS.Notifications}` },
   { title: t`System update`, at: t`System`, href: sys('update'), more: `update upgrade security patch version ${MENU_WORDS['System update']}` },
   { title: t`Power management`, at: t`System`, href: sys('power'), more: `ups power outage drive sleep spindown auto power on ${MENU_WORDS['Power management']}` },
-  { title: t`Smart recognition`, at: t`System`, href: sys('ai'), more: `ai ocr wanmory recognition image search models pause night idle ${MENU_WORDS['Smart recognition']}` },
+  { title: t`Smart recognition`, at: t`System`, href: sys('ai'), more: `ai ocr recognition image search models pause night idle ${MENU_WORDS['Smart recognition']}` },
   { title: t`AI analysis`, at: t`Smart recognition`, href: sys('ai'), more: `claude glm gemini deepseek openai ollama qwen llm api key ${MENU_WORDS['AI analysis']}` },
   { title: t`System report`, at: t`Logs`, href: '#/logs?report=1', more: `ai weekly report summary health ${MENU_WORDS['System report']}` },
   { title: t`Images`, at: t`Containers`, href: '#/apps?tab=images', more: `docker image images prune ${MENU_WORDS.Images}` },

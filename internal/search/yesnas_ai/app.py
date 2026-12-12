@@ -15,7 +15,7 @@ and no local directory is read: the AI service is often on another machine (a Ma
                  for example {"face": {"model": "antelopev2", "min_score": 0.5}, "clip": {}, "ocr": {}}.
                  No image is sent when only text vectors are computed: {"clip.text": {"texts": ["sunset at the beach", "birthday cake"]}}
 
-When the environment variable WANMORY_ML_TOKEN is set, every request except /health must carry Authorization: Bearer <token>.
+When the environment variable YESNAS_AI_TOKEN is set, every request except /health must carry Authorization: Bearer <token>.
 """
 
 from __future__ import annotations
@@ -47,13 +47,13 @@ from .face import FaceModel
 
 log = logging.getLogger(__name__)
 
-TOKEN = os.environ.get("WANMORY_ML_TOKEN", "")
-DEFAULT_FACE_MODEL = os.environ.get("WANMORY_FACE_MODEL", "antelopev2")
-DEFAULT_CLIP_MODEL = os.environ.get("WANMORY_CLIP_MODEL", "chinese-clip-vit-h-14")
+TOKEN = os.environ.get("YESNAS_AI_TOKEN", "")
+DEFAULT_FACE_MODEL = os.environ.get("YESNAS_AI_FACE_MODEL", "antelopev2")
+DEFAULT_CLIP_MODEL = os.environ.get("YESNAS_AI_CLIP_MODEL", "chinese-clip-vit-h-14")
 MAX_TEXTS = 256
 MAX_IMAGE_BYTES = 30 << 20
 
-app = FastAPI(title="Wanmory AI", version=__version__)
+app = FastAPI(title="YesNAS recognition", version=__version__)
 
 _face_models: dict[str, FaceModel] = {}
 _face_lock = threading.Lock()

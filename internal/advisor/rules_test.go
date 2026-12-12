@@ -11,7 +11,7 @@ func TestRules(t *testing.T) {
 		"pools":      []map[string]any{{"name": "Pool 1", "size": "4000 GB", "free": "3940 GB", "degraded": false}},
 		"disks":      []map[string]any{{"bay": 1, "health_score": 99}, {"bay": 2, "health_score": 98}},
 		"backups":    []map[string]any{{"name": "Backup test", "recent_runs": 16, "recent_failures": 0}},
-		"containers": []map[string]any{{"name": "wanmory-mdns-1", "state": "restarting", "restarts": 7, "reason": "network card not found"}, {"name": "ok", "state": "running", "restarts": 9}, {"name": "x", "state": "exited", "exit_code": 0}},
+		"containers": []map[string]any{{"name": "photos-mdns-1", "state": "restarting", "restarts": 7, "reason": "network card not found"}, {"name": "ok", "state": "running", "restarts": 9}, {"name": "x", "state": "exited", "exit_code": 0}},
 		"problems":   []map[string]any{{"level": "error", "source": "Remote access", "message": "Tailscale account signed out", "times": 2, "last": "12-07 10:00"}, {"level": "error", "source": "Containers", "message": "Install failed (details)", "times": 1}},
 	}
 	w := rules(facts, 1)

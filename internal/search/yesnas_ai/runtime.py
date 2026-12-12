@@ -135,9 +135,9 @@ def small_memory() -> bool:
 
 
 def unload_after() -> int:
-    """Seconds of idleness after which a model is unloaded to free memory; it is loaded again when next needed (a few seconds). WANMORY_UNLOAD_AFTER can change it, 0 means never unload.
+    """Seconds of idleness after which a model is unloaded to free memory; it is loaded again when next needed (a few seconds). YESNAS_AI_UNLOAD_AFTER can change it, 0 means never unload.
     By default 5 minutes on machines with little memory and 30 minutes on larger ones"""
-    env = os.environ.get("WANMORY_UNLOAD_AFTER")
+    env = os.environ.get("YESNAS_AI_UNLOAD_AFTER")
     if env is not None:
         try:
             return max(0, int(env))
