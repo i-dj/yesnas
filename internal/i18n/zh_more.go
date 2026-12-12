@@ -3,6 +3,13 @@ package i18n
 // Chinese for messages assembled from pieces, added after the switch to English source.
 func init() {
 	m := map[string]string{
+		"The saved system is used from the next restart":                        "重启后使用之前保存的系统",
+		"Erased the old saved system":                                           "已删除之前保存的旧系统",
+		"Starting from the saved system. Restarting":                            "使用之前保存的系统，正在重启",
+		"Runs from memory after the next restart":                               "下次重启后从内存运行",
+		"Runs from the USB stick after the next restart":                        "下次重启后从 U 盘运行",
+		"Only the USB system can change how it runs":                            "只有 U 盘系统可以更改运行方式",
+		"This saved system wasn't found":                                        "没有找到这个保存的系统",
 		"%s found errors in its last scrub. See Storage pools for details.":     "%s 上次检查发现错误，去存储池看详情。",
 		"An old array or LVM on the drive is still in use: %s":                  "硬盘上的旧阵列或 LVM 还在使用：%s",
 		"The drive may still be in use. Stop the containers using it first: %s": "硬盘可能还在使用，请先停止用到它的容器：%s",

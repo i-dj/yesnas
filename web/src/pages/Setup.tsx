@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { account, submit } from '../api/auth'
-import { rebootNow, sameZone, setupInfo, setupJob, startSetup, wizard, type Choice, type Mode, type SetupInfo, type SetupJob } from '../api/setup'
+import { rebootNow, sameZone, setupInfo, setupJob, startSetup, adoptSaved, wizard, type Choice, type Mode, type Saved, type SetupInfo, type SetupJob } from '../api/setup'
 import { nameError } from '../api/sharing'
 import { Checkbox } from '../components/form'
 import { ConfirmHost } from '../components/ConfirmHost'
@@ -8,7 +8,7 @@ import { Spinner } from '../components/ui'
 import { Wave } from '../components/Wave'
 import { cn } from '../lib/cn'
 import { confirm } from '../lib/confirm'
-import { disk as size } from '../lib/format'
+import { disk as size, ymdhm } from '../lib/format'
 import { applyPrefs, cachedPrefs, isEn, t, type Lang } from '../lib/i18n'
 import { useStore } from '../lib/store'
 import { fieldCls, Label, Message } from './Login'
@@ -37,6 +37,7 @@ export function Setup() {
   const [info, setInfo] = useState<SetupInfo | null>(null)
   const [choice, setChoice] = useState<Choice | null>(kept?.choice ?? null) // null means try it first, nothing saved
   const [mode, setMode] = useState<Mode | null>(kept?.mode ?? null)
+  const [fresh, setFresh] = useState(kept?.choice?.fresh ?? false) // chose to erase the systems saved earlier
   useEffect(() => wizard.set('open'), [])
   // wait for the server to read the drives; read again on returning to the choice page
   const choosing = step === 'mode' || step === 'place'
@@ -76,7 +77,7 @@ export function Setup() {
           {step !== 'run' && <LangSwitch onBefore={() => sessionStorage.setItem(RESUME, JSON.stringify({ step, mode, choice }))} />}
         </div>
       </header>
-      {step === 'welcome' && <Welcome lost={me?.storage === 'unavailable'} onNext={() => setStep('mode')} />}
+      {step === 'welcome' && <Welcome lost={me?.storage === 'unavailable'} found={info && !fresh ? info.found : []} ready={!!info} onFresh={() => setFresh(true)} onNext={() => setStep('mode')} />}
       {step === 'mode' && (
         <ModePage
           info={info}
@@ -88,7 +89,7 @@ export function Setup() {
         />
       )}
       {step === 'place' && mode && info && (
-        <PlacePage key={mode} info={info} mode={mode} onBack={() => setStep('mode')} onNext={(c) => (setChoice(c), setStep(account.get()?.name ? 'run' : 'account'))} />
+        <PlacePage key={mode} info={info} mode={mode} onBack={() => setStep('mode')} onNext={(c) => (setChoice({ ...c, fresh }), setStep(account.get()?.name ? 'run' : 'account'))} />
       )}
       {step === 'account' && (
         <AccountPage fixed={me?.admin_name} warn={choice ? '' : t`Nothing is saved. You will set up again after a restart.`} onBack={() => setStep(choice ? 'place' : 'mode')} onDone={finish} />
@@ -122,7 +123,68 @@ function LangSwitch({ onBefore }: { onBefore: () => void }) {
 
 /* ——— 1. Welcome ——— */
 
-function Welcome({ lost, onNext }: { lost: boolean; onNext: () => void }) {
+function Welcome({ lost, found, ready, onFresh, onNext }: { lost: boolean; found: Saved[]; ready: boolean; onFresh: () => void; onNext: () => void }) {
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+  const [since, setSince] = useState(0)
+  const use = async (pool: string) => {
+    setBusy(pool)
+    setErr('')
+    try {
+      await adoptSaved(pool)
+    } catch (e) {
+      setBusy('')
+      return setErr((e as Error).message)
+    }
+    setSince(Date.now())
+    // wait for it to go down first, then for the saved system to come up with its own accounts
+    let down = false
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 2500))
+      const res = await fetch('/api/v1/auth', { signal: AbortSignal.timeout(4000) }).catch(() => null)
+      if (!res?.ok) down = true
+      else if (down) {
+        location.hash = '#/'
+        return location.reload()
+      }
+    }
+  }
+  const fresh = async () => {
+    const names = found.map((f) => f.name).join(t`, `)
+    const ok = await confirm({
+      title: t`Start fresh?`,
+      desc: t`The system saved on ${names} is erased when setup runs, including its accounts, settings and app data. Files in shared folders are kept.`,
+      confirmText: t`Start fresh`,
+      danger: true,
+    })
+    if (ok) (onFresh(), onNext())
+  }
+  if (since) return <Restarting since={since} unplug={false} />
+  if (found.length)
+    return (
+      <div className="relative flex flex-1 flex-col items-center px-6 pt-[clamp(8px,9vh,110px)] text-center">
+        <img src="/brand/logo.svg" alt="" className="relative size-16 animate-rise" />
+        <h1 className="mt-8 animate-rise text-[clamp(30px,5vw,42px)] leading-tight font-semibold tracking-tight [animation-delay:120ms]">{t`Found a saved system`}</h1>
+        <p className="mt-3 max-w-md animate-rise text-[15px] leading-6 text-sub [animation-delay:240ms]">{t`Use it to pick up where you left off. If it no longer works, start fresh.`}</p>
+        <ul className="mt-8 w-full max-w-md animate-rise divide-y divide-line rounded-2xl border border-line text-left [animation-delay:300ms]">
+          {found.map((f) => (
+            <li key={f.pool} className="flex items-center justify-between gap-4 px-5 py-4">
+              <div className="min-w-0">
+                <div className="truncate text-[15px] text-ink">{f.name}</div>
+                {f.used > 0 && <div className="mt-0.5 text-[13px] text-mute">{t`Last used ${ymdhm(f.used * 1000)}`}</div>}
+              </div>
+              <Big onClick={() => void use(f.pool)} busy={busy === f.pool} off={!!busy && busy !== f.pool}>
+                {t`Use it`}
+              </Big>
+            </li>
+          ))}
+        </ul>
+        {err && <p className="mt-4 max-w-md text-[13px] text-red-300">{err}</p>}
+        <div className="mt-8 animate-rise [animation-delay:360ms]">
+          <Plain onClick={() => void fresh()}>{t`Start fresh`}</Plain>
+        </div>
+      </div>
+    )
   return (
     <div className="relative flex flex-1 flex-col items-center px-6 pt-[clamp(8px,9vh,110px)] text-center">
       <div className="relative animate-rise">
@@ -137,8 +199,9 @@ function Welcome({ lost, onNext }: { lost: boolean; onNext: () => void }) {
       <button
         type="button"
         autoFocus
+        disabled={!ready}
         onClick={onNext}
-        className="mt-10 h-12 animate-rise rounded-full bg-accent px-10 text-[15px] font-medium text-white shadow-[0_0_48px_-6px_rgba(76,141,255,0.65)] transition hover:bg-[#5d99ff] hover:shadow-[0_0_64px_-6px_rgba(76,141,255,0.9)] focus-visible:outline-offset-4 [animation-delay:360ms]"
+        className="mt-10 h-12 animate-rise disabled:opacity-40 rounded-full bg-accent px-10 text-[15px] font-medium text-white shadow-[0_0_48px_-6px_rgba(76,141,255,0.65)] transition hover:bg-[#5d99ff] hover:shadow-[0_0_64px_-6px_rgba(76,141,255,0.9)] focus-visible:outline-offset-4 [animation-delay:360ms]"
       >
         {t`Get started`}
       </button>
@@ -530,6 +593,7 @@ function AccountPage({ fixed, warn, onBack, onDone }: { fixed?: string; warn: st
 /* ——— 4. Progress and restart ——— */
 
 const DOING: Record<string, string> = {
+  clean: t`Erasing the old system`,
   prepare: t`Preparing the drive`,
   copy: t`Copying the system`,
   save: t`Saving your account and settings`,
@@ -537,7 +601,7 @@ const DOING: Record<string, string> = {
   pool: t`Creating the storage pool`,
 }
 /** Roughly how much of the whole each step takes */
-const WEIGHT: Record<string, number> = { prepare: 10, copy: 65, save: 25, mode: 5, pool: 35 }
+const WEIGHT: Record<string, number> = { clean: 5, prepare: 10, copy: 65, save: 25, mode: 5, pool: 35 }
 
 function RunPage({ choice, onRetry }: { choice: Choice | null; onRetry: () => void }) {
   const [job, setJob] = useState<SetupJob | null>(null)

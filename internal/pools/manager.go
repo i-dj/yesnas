@@ -110,6 +110,10 @@ func (m *Manager) do(ctx context.Context, action string, r Request) (string, err
 		return "Created pool " + r.Name + " in the free space of the USB stick", m.stick(ctx, tree, r.Name)
 	case "runmode":
 		return "Run mode saved", runMode(ctx, r.Mode)
+	case "adopt":
+		return "The saved system is used from the next restart", persist(ctx, "--adopt", r.Pool)
+	case "forget":
+		return "Erased the old saved system", persist(ctx, "--forget", r.Pool)
 	case "test":
 		return "Started testing drive " + disk, m.test(ctx, tree, disk, r.Full)
 	case "wipe":

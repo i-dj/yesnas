@@ -1,7 +1,8 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { useEdit } from '../../../api/access'
 import { cpuTemp, heat, HEAT, host, metrics } from '../../../api/live'
 import { remote } from '../../../api/remote'
+import { runMode, setRunMode, type Mode, type RunMode } from '../../../api/setup'
 import { sharing } from '../../../api/sharing'
 import { power, saveSystem } from '../../../api/system'
 import { Icon } from '../../../components/Icon'
@@ -12,6 +13,7 @@ import { Button, IconButton, Toggle } from '../../../components/ui'
 import { confirm, prompt } from '../../../lib/confirm'
 import { attempt, request } from '../../../lib/http'
 import { copyText } from '../../../lib/copy'
+import { toast } from '../../../lib/toast'
 import { ago, bytes, dur } from '../../../lib/format'
 import { useMinute, usePoll } from '../../../lib/hooks'
 import { cn } from '../../../lib/cn'
@@ -177,6 +179,7 @@ export function General({ s }: Props) {
           {t`Change`}
         </Button>
       </SettingRow>
+      <RunModeRow />
       <PersonalRow />
     </SettingsPanel>
   )
@@ -185,6 +188,54 @@ export function General({ s }: Props) {
       {panel}
       <Processes />
     </div>
+  )
+}
+
+const MODE_NAME: Record<Mode, string> = { memory: t`Memory`, usb: t`USB stick`, disk: t`Internal drive@system` }
+const MODE_DESC: Record<Mode, string> = {
+  memory: t`Loaded into memory at startup. Fastest to run; the stick is not read while running.`,
+  usb: t`Runs from the USB stick. Uses the least memory.`,
+  disk: t`Installed on an internal drive.`,
+}
+
+/** How the USB system runs; memory and USB stick can be switched, taking effect after a restart */
+function RunModeRow() {
+  const [m, setM] = useState<RunMode | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    runMode().then(setM, () => setM(null))
+  }, [])
+  if (!m?.now) return null
+  const change = async (mode: Mode) => {
+    if (busy || mode === m.next) return
+    setBusy(true)
+    try {
+      setM(await setRunMode(mode))
+      toast.ok(t`Takes effect after a restart`)
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const later = m.next && m.next !== m.now
+  return (
+    <SettingRow title={t`Run mode@system`} desc={later ? <span className="text-orange-300">{t`Changes to ${MODE_NAME[m.next as Mode]} after a restart`}</span> : MODE_DESC[m.now]}>
+      {m.now === 'disk' ? (
+        <span className="text-[13px] text-sub">{MODE_NAME.disk}</span>
+      ) : (
+        <Segmented
+          size="sm"
+          label={t`Run mode@system`}
+          value={m.next || m.now}
+          onChange={(v) => void change(v as Mode)}
+          options={[
+            { id: 'memory', name: MODE_NAME.memory },
+            { id: 'usb', name: MODE_NAME.usb },
+          ]}
+        />
+      )}
+    </SettingRow>
   )
 }
 

@@ -52,7 +52,17 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		s.info(w, r)
 	})
 	// everything else is for administrators only
+	// a new USB stick found a system saved earlier: start from it. Before any account exists, like the wizard itself
+	mux.HandleFunc("POST /api/v1/auth/wizard/use", func(w http.ResponseWriter, r *http.Request) {
+		if !s.open() || !s.fresh(r.Context()) {
+			httpx.Fail(w, http.StatusForbidden, "Already set up")
+			return
+		}
+		s.use(w, r)
+	})
 	mux.HandleFunc("GET /api/v1/setup/info", s.info)
+	mux.HandleFunc("GET /api/v1/setup/runmode", func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, runModeNow(r.Context())) })
+	mux.HandleFunc("POST /api/v1/setup/runmode", s.setRunMode)
 	mux.HandleFunc("GET /api/v1/setup", s.status)
 	mux.HandleFunc("POST /api/v1/setup", s.start)
 }
@@ -92,7 +102,8 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request) {
 		USB   bool           `json:"usb"`   // booted from a USB stick, which is still plugged in
 		Spare uint64         `json:"spare"` // unused space on the USB stick
 		Mem   uint64         `json:"mem"`
-	}{Disks: []disk{}, Pools: []storage.Pool{}, Parts: []storage.Disk{}, USB: usb, Mem: memory()}
+		Found []savedView    `json:"found"` // systems saved earlier, found at boot
+	}{Disks: []disk{}, Pools: []storage.Pool{}, Parts: []storage.Disk{}, USB: usb, Mem: memory(), Found: []savedView{}}
 	if usb {
 		out.Spare = boot.Spare()
 	}
@@ -117,7 +128,148 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	for _, f := range foundSystems() {
+		v := savedView{Pool: f.pool, Used: f.used, Name: f.pool[:8]}
+		if i := slices.IndexFunc(now.Pools, func(p storage.Pool) bool { return p.ID == f.pool }); i >= 0 {
+			v.Name = now.Pools[i].Name
+		}
+		out.Found = append(out.Found, v)
+	}
 	httpx.JSON(w, out)
+}
+
+// foundFile lists the systems saved on pools that a new USB stick found at boot: "uuid directory last-used"
+const foundFile = "/run/live/yesnas-found"
+
+type saved struct {
+	pool string
+	used int64 // Unix seconds
+}
+
+type savedView struct {
+	Pool string `json:"pool"`
+	Name string `json:"name"`
+	Used int64  `json:"used"`
+}
+
+func foundSystems() []saved {
+	b, _ := os.ReadFile(foundFile)
+	var out []saved
+	for line := range strings.Lines(string(b)) {
+		f := strings.Fields(line)
+		if len(f) < 2 || len(f[0]) < 8 {
+			continue
+		}
+		x := saved{pool: f[0]}
+		if len(f) > 2 {
+			x.used, _ = strconv.ParseInt(f[2], 10, 64)
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+// use starts from a saved system that was found: write it to the boot USB stick and restart.
+func (s *Service) use(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Pool string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "Invalid request")
+		return
+	}
+	if !slices.ContainsFunc(foundSystems(), func(f saved) bool { return f.pool == in.Pool }) {
+		httpx.Fail(w, http.StatusNotFound, "This saved system wasn't found")
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	if !storage.HelperReady(ctx) {
+		httpx.Fail(w, http.StatusServiceUnavailable, "The storage component isn't running. Try again shortly.")
+		return
+	}
+	var out struct{ Message string }
+	b, _ := json.Marshal(map[string]string{"pool": in.Pool})
+	if err := s.ask(ctx, "adopt", b, &out); err != nil {
+		httpx.Fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	s.rec.Record(events.Info, source, "Starting from the saved system. Restarting")
+	if _, err := storage.CallHelper(ctx, "system/reboot", []byte("{}")); err != nil {
+		httpx.Fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	httpx.JSON(w, map[string]bool{"ok": true})
+}
+
+// runModeView is how the USB-stick system runs now and from the next restart: memory, usb or disk (installed on an internal drive). Empty elsewhere.
+type runModeView struct {
+	Now  string `json:"now"`
+	Next string `json:"next"`
+}
+
+// bootMenu on the boot drive picks the GRUB entry: default=0 loads the system into memory, default=1 runs from the drive.
+const bootMenu = "yesnas.cfg"
+
+func runModeNow(ctx context.Context) (out runModeView) {
+	if _, err := os.Stat("/run/live/yesnas-storage-status"); err != nil {
+		return out
+	}
+	cmdline, _ := os.ReadFile("/proc/cmdline")
+	out.Now = "disk"
+	if slices.Contains(strings.Fields(string(cmdline)), "toram") {
+		out.Now = "memory"
+	} else if tree, err := storage.ReadBlocks(ctx); err == nil {
+		if _, usb := storage.BootDisk(tree); usb {
+			out.Now = "usb"
+		}
+	}
+	out.Next = out.Now
+	if out.Now == "disk" {
+		return out
+	}
+	// with toram the USB stick itself is at /run/live/usb; /run/live/medium is then a copy in memory
+	for _, dir := range []string{"/run/live/usb", "/run/live/medium"} {
+		b, err := os.ReadFile(dir + "/" + bootMenu)
+		if err != nil {
+			continue
+		}
+		switch {
+		case strings.Contains(string(b), "default=0"):
+			out.Next = "memory"
+		case strings.Contains(string(b), "default=1"):
+			out.Next = "usb"
+		}
+		break
+	}
+	return out
+}
+
+// setRunMode switches between running from memory and from the USB stick; it takes effect after a restart.
+func (s *Service) setRunMode(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Mode string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil || in.Mode != "memory" && in.Mode != "usb" {
+		httpx.Fail(w, http.StatusBadRequest, "Invalid request")
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	if now := runModeNow(ctx); now.Now != "memory" && now.Now != "usb" {
+		httpx.Fail(w, http.StatusConflict, "Only the USB system can change how it runs")
+		return
+	}
+	if !storage.HelperReady(ctx) {
+		httpx.Fail(w, http.StatusServiceUnavailable, "The storage component isn't running. Try again shortly.")
+		return
+	}
+	b, _ := json.Marshal(map[string]string{"mode": in.Mode})
+	var out struct{ Message string }
+	if err := s.ask(ctx, "runmode", b, &out); err != nil {
+		httpx.Fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	msg := "Runs from memory after the next restart"
+	if in.Mode == "usb" {
+		msg = "Runs from the USB stick after the next restart"
+	}
+	s.rec.Record(events.Info, source, msg)
+	httpx.JSON(w, runModeNow(ctx))
 }
 
 func memory() uint64 {
@@ -140,6 +292,7 @@ type choice struct {
 	Name  string   `json:"name"` // the new storage pool
 	Level string   `json:"level"`
 	Disks []string `json:"disks"`
+	Fresh bool     `json:"fresh"` // erase the systems saved earlier first
 }
 
 func (c choice) check() error {
@@ -160,13 +313,17 @@ func (c choice) check() error {
 
 // The steps to do one by one; the web page shows them by name.
 func (c choice) steps() []string {
+	var out []string
+	if c.Fresh && len(foundSystems()) > 0 {
+		out = []string{"clean"}
+	}
 	switch {
 	case c.Mode == "disk":
-		return []string{"prepare", "copy", "save"}
+		return append(out, "prepare", "copy", "save")
 	case c.Where == "pool":
-		return []string{"mode", "save"}
+		return append(out, "mode", "save")
 	}
-	return []string{"mode", "pool", "save"}
+	return append(out, "mode", "pool", "save")
 }
 
 type job struct {
@@ -194,9 +351,10 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 	if out.Mode == "disk" && !out.Done && out.Error == "" {
 		// the root component installs the system in one go; watch how much it has copied
 		if b, err := os.ReadFile(pools.ProgressFile); err == nil {
+			copying := slices.Index(out.Steps, "copy")
 			pct, _ := strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
-			if out.Step, out.Pct = 1, pct; pct >= 100 {
-				out.Step, out.Pct = 2, 0
+			if out.Step, out.Pct = copying, pct; pct >= 100 {
+				out.Step, out.Pct = copying+1, 0
 			}
 		}
 	}
@@ -272,7 +430,16 @@ func (s *Service) do(ctx context.Context, c choice) error {
 		}
 		return pools.Unique(tree, c.Name, disk)
 	}
+	if c.Fresh {
+		s.at("clean")
+		for _, f := range foundSystems() {
+			if _, err := call("forget", map[string]any{"pool": f.pool}); err != nil {
+				return err
+			}
+		}
+	}
 	if c.Mode == "disk" {
+		s.at("prepare")
 		_, err := call("install", map[string]any{"disks": []string{c.Disk}, "name": unique(c.Disk)})
 		return err
 	}
