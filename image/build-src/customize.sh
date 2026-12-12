@@ -82,7 +82,15 @@ mkdir -p "$R/etc/systemd/system-generators"
 ln -sfn /dev/null "$R/etc/systemd/system-generators/systemd-ssh-generator"
 rm -f "$R"/etc/ssh/ssh_host_*_key "$R"/etc/ssh/ssh_host_*_key.pub
 inroot systemctl mask getty@tty1.service
-inroot systemctl disable console-setup.service wpa_supplicant.service systemd-networkd-wait-online.service 2>/dev/null || true
+inroot systemctl disable console-setup.service wpa_supplicant.service 2>/dev/null || true
+# Enabling systemd-networkd also enables waiting for the network, which by default waits up to 2 minutes
+# for every port, cables or not; Docker and so YesNAS start after it. One port with an address is enough.
+mkdir -p "$R/etc/systemd/system/systemd-networkd-wait-online.service.d"
+printf '[Service]\nExecStart=\nExecStart=/usr/lib/systemd/systemd-networkd-wait-online --any --timeout=20\n' \
+    >"$R/etc/systemd/system/systemd-networkd-wait-online.service.d/yesnas.conf"
+# Startup progress is on the console screen; systemd's own lines would print over it
+mkdir -p "$R/etc/systemd/system.conf.d"
+printf '[Manager]\nShowStatus=error\n' >"$R/etc/systemd/system.conf.d/yesnas.conf"
 inroot systemctl enable usb-network.service yesnas-wifi.service yesnas-console.service yesnas-ssh.service \
     yesnas-system.service yesnas-docker-storage.service \
     yesnas-account.service yesnas-database.service yesnas-helper.service yesnas-usb.service yesnas-boot-update.service yesnas-ethernet.service \

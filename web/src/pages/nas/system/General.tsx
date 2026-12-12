@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import { useEdit } from '../../../api/access'
 import { cpuTemp, heat, HEAT, host, metrics } from '../../../api/live'
 import { remote } from '../../../api/remote'
-import { driveJob, rebootNow, runMode, setRunMode, setupInfo, toDrive, type Mode, type RunMode, type SetupInfo, type SetupJob } from '../../../api/setup'
+import { driveJob, rebootNow, runMode, setupInfo, toDrive, type Mode, type RunMode, type SetupInfo, type SetupJob } from '../../../api/setup'
 import { sharing } from '../../../api/sharing'
 import { power, saveSystem } from '../../../api/system'
 import { Icon } from '../../../components/Icon'
@@ -200,48 +200,21 @@ const MODE_DESC: Record<Mode, string> = {
   disk: t`Installed on an internal drive.`,
 }
 
-/** How the USB system runs; memory and USB stick can be switched, taking effect after a restart */
+/** How the system runs, shown only. Running from memory or the USB stick, it can be installed on an internal drive; that can't be undone */
 function RunModeRow() {
   const [m, setM] = useState<RunMode | null>(null)
-  const [busy, setBusy] = useState(false)
   const [install, setInstall] = useState(false)
   useEffect(() => {
     runMode().then(setM, () => setM(null))
   }, [])
   if (!m?.now) return null
-  const change = async (mode: Mode) => {
-    if (busy || mode === m.next) return
-    setBusy(true)
-    try {
-      setM(await setRunMode(mode))
-      toast.ok(t`Takes effect after a restart`)
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  const later = m.next && m.next !== m.now
   return (
-    <SettingRow title={t`Run mode@system`} desc={later ? <span className="text-orange-300">{t`Changes to ${MODE_NAME[m.next as Mode]} after a restart`}</span> : MODE_DESC[m.now]}>
-      {m.now === 'disk' ? (
-        <span className="text-[13px] text-sub">{MODE_NAME.disk}</span>
-      ) : (
-        <>
-          <Segmented
-            size="sm"
-            label={t`Run mode@system`}
-            value={m.next || m.now}
-            onChange={(v) => void change(v as Mode)}
-            options={[
-              { id: 'memory', name: MODE_NAME.memory },
-              { id: 'usb', name: MODE_NAME.usb },
-            ]}
-          />
-          <Button size="sm" onClick={() => setInstall(true)}>
-            {t`Install to internal drive…`}
-          </Button>
-        </>
+    <SettingRow title={t`Run mode@system`} desc={MODE_DESC[m.now]}>
+      <span className="text-[13px] text-sub">{MODE_NAME[m.now]}</span>
+      {m.now !== 'disk' && (
+        <Button size="sm" onClick={() => setInstall(true)}>
+          {t`Install to internal drive…`}
+        </Button>
       )}
       {install && <InstallDrive kept={m.kept} onClose={() => setInstall(false)} />}
     </SettingRow>
@@ -321,8 +294,8 @@ function InstallDrive({ kept, onClose }: { kept: boolean; onClose: () => void })
       title={t`Install to internal drive`}
       desc={
         kept
-          ? t`Makes the drive start the system, so the USB stick is no longer needed. Your accounts, settings and data stay where they are.`
-          : t`Installs the system on the drive and keeps your accounts, settings and data there.`
+          ? t`Makes the drive start the system, so the USB stick is no longer needed. Your accounts, settings and data stay where they are. Once installed, it can't go back to running from the USB stick or memory.`
+          : t`Installs the system on the drive and keeps your accounts, settings and data there. Once installed, it can't go back to running from the USB stick or memory.`
       }
       footer={
         running ? undefined : info && list.length === 0 ? (

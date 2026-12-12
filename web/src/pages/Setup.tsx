@@ -231,7 +231,7 @@ const MODES: { id: Mode; art: ReactNode; name: string; tag: string; good: string
     mem: t`Low`,
     bay: t`Needs 1`,
     stick: t`Remove after install`,
-    note: t`Erases the drive you choose. The remaining space can store data.`,
+    note: t`Erases the drive you choose. The remaining space can store data. Once installed, it can't go back to running from memory.`,
   },
   {
     id: 'memory',
@@ -250,23 +250,6 @@ const MODES: { id: Mode; art: ReactNode; name: string; tag: string; good: string
     stick: t`Keep plugged in`,
     note: t`Takes about 30 seconds longer to start. The stick is not read while running.`,
   },
-  {
-    id: 'usb',
-    art: (
-      <>
-        <path d="M16 17V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v11" />
-        <rect x="12" y="17" width="24" height="27" rx="5" />
-        <path d="M21 9.5v2.5M27 9.5v2.5M24 36v2" />
-      </>
-    ),
-    name: t`USB stick`,
-    tag: t`Least memory`,
-    good: t`Low memory, no drive`,
-    mem: t`Low`,
-    bay: t`None`,
-    stick: t`Keep plugged in`,
-    note: t`Long-term use wears the stick, and a loose connection may stop the system.`,
-  },
 ]
 
 function ModePage({
@@ -284,29 +267,43 @@ function ModePage({
   onNext: () => void
   onSkip: () => void
 }) {
-  const best: Mode = !info || info.disks.some((d) => d.install) ? 'disk' : info.mem >= 4e9 ? 'memory' : 'usb'
+  // too little memory to load the system into: the memory choice runs from the USB stick instead
+  const low = !!info && info.mem < 4e9
+  const drives = !info || info.disks.some((d) => d.install)
+  const shown = drives ? MODES : MODES.filter((m) => m.id !== 'disk')
+  const pick = (m: Mode) => onMode(m === 'memory' && low ? 'usb' : m)
+  const best: Mode = drives ? 'disk' : 'memory'
+  const chosen = mode === 'usb' ? 'memory' : mode
   useEffect(() => {
-    if (info && !mode && info.usb) onMode(best)
-  }, [info, mode, best, onMode])
-  const off = (m: Mode) => (!info ? '' : !info.usb ? t`Boot USB stick not found` : m === 'disk' && !info.disks.some((d) => d.install) ? t`No internal drive available` : '')
+    if (info && !mode && info.usb) onMode(best === 'memory' && low ? 'usb' : best)
+  }, [info, mode, best, low, onMode])
+  const off = () => (info && !info.usb ? t`Boot USB stick not found` : '')
   return (
     <Panel
       title={t`Where should the system run?`}
       wide
-      foot={<Foot onBack={onBack} onNext={onNext} next={t`Continue`} off={!mode || !info || !!off(mode)} extra={<Plain onClick={onSkip}>{t`Try without saving`}</Plain>} />}
+      foot={<Foot onBack={onBack} onNext={onNext} next={t`Continue`} off={!mode || !info || !!off()} extra={<Plain onClick={onSkip}>{t`Try without saving`}</Plain>} />}
     >
-      <div role="radiogroup" aria-label={t`Run mode`} className="relative grid gap-3 sm:grid-cols-3 sm:gap-0 sm:rounded-3xl sm:bg-card sm:ring-1 sm:ring-edge sm:ring-inset">
+      <div
+        role="radiogroup"
+        aria-label={t`Run mode`}
+        className={cn('relative grid gap-3 sm:gap-0 sm:rounded-3xl sm:bg-card sm:ring-1 sm:ring-edge sm:ring-inset', shown.length > 1 ? 'sm:grid-cols-2' : 'mx-auto w-full sm:max-w-md')}
+      >
         {/* the selection frame, slides over when the choice changes */}
-        {mode && !off(mode) && (
+        {chosen && !off() && (
           <span
             aria-hidden
-            className="absolute inset-y-0 left-0 hidden w-1/3 rounded-3xl sm:block bg-accent/[0.06] ring-2 ring-accent transition-transform duration-500 ease-soft ring-inset"
-            style={{ transform: `translateX(${MODES.findIndex((m) => m.id === mode) * 100}%)` }}
+            className={cn(
+              'absolute inset-y-0 left-0 hidden rounded-3xl sm:block bg-accent/[0.06] ring-2 ring-accent transition-transform duration-500 ease-soft ring-inset',
+              shown.length > 1 ? 'w-1/2' : 'w-full',
+            )}
+            style={{ transform: `translateX(${shown.findIndex((m) => m.id === chosen) * 100}%)` }}
           />
         )}
-        {MODES.map((m) => {
-          const no = off(m.id)
-          const on = m.id === mode && !no
+        {shown.map((m) => {
+          const no = off()
+          const on = m.id === chosen && !no
+          const usb = m.id === 'memory' && low
           return (
             <button
               key={m.id}
@@ -314,7 +311,7 @@ function ModePage({
               role="radio"
               aria-checked={on}
               disabled={!!no}
-              onClick={() => onMode(m.id)}
+              onClick={() => pick(m.id)}
               className={cn(
                 // one card per row with the icon on the left on phones; three columns side by side on wide screens
                 'group relative grid grid-cols-[40px_1fr] items-start gap-x-4 rounded-2xl bg-card px-5 py-4 text-left ring-inset sm:flex sm:flex-col sm:items-stretch sm:justify-start sm:rounded-3xl sm:bg-transparent sm:px-8 sm:pt-[clamp(20px,4vh,36px)] sm:pb-[clamp(16px,3.5vh,32px)] sm:text-center',
@@ -335,13 +332,15 @@ function ModePage({
                 {m.art}
               </svg>
               <span className="block text-[17px] font-semibold tracking-tight sm:mt-5 sm:text-[21px]">{m.name}</span>
-              <span className={cn('mt-1 block text-[13px]', m.id === best && !no ? 'text-accent' : 'text-sub')}>{no || (m.id === best ? t`Recommended` : m.tag)}</span>
+              <span className={cn('mt-1 block text-[13px]', m.id === best && !no ? 'text-accent' : 'text-sub')}>
+                {no || (usb ? t`Runs from the USB stick` : m.id === best ? t`Recommended` : m.tag)}
+              </span>
               <span className="mt-6 hidden sm:block">
                 {[
                   [t`Advantage`, m.good],
                   [t`Memory use`, m.mem],
                   [t`Internal drive`, m.bay],
-                  [t`Boot USB stick`, m.stick],
+                  [t`Boot USB stick`, usb ? t`Keep plugged in` : m.stick],
                 ].map(([k, v], i) => (
                   <span key={i} className="flex h-[clamp(32px,5vh,40px)] items-center justify-between border-t border-tint/[0.06] text-[13px]">
                     <span className="text-sub">{k}</span>
@@ -349,7 +348,9 @@ function ModePage({
                   </span>
                 ))}
               </span>
-              <span className="mt-2 block text-left text-[12px] leading-5 text-sub sm:mt-0 sm:border-t sm:border-tint/[0.06] sm:pt-4">{m.note}</span>
+              <span className="mt-2 block text-left text-[12px] leading-5 text-sub sm:mt-0 sm:border-t sm:border-tint/[0.06] sm:pt-4">
+                {usb ? t`Too little memory to load the system into, so it runs from the USB stick. A loose connection may stop the system.` : m.note}
+              </span>
             </button>
           )
         })}

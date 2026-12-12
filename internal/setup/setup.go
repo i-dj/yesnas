@@ -64,7 +64,6 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/v1/setup/info", s.info)
 	mux.HandleFunc("GET /api/v1/setup/runmode", func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, runModeNow(r.Context())) })
-	mux.HandleFunc("POST /api/v1/setup/runmode", s.setRunMode)
 	mux.HandleFunc("GET /api/v1/setup/drive", s.driveStatus)
 	mux.HandleFunc("POST /api/v1/setup/drive", s.toDrive)
 	mux.HandleFunc("GET /api/v1/setup", s.status)
@@ -219,12 +218,18 @@ func runModeNow(ctx context.Context) (out runModeView) {
 	}
 	cmdline, _ := os.ReadFile("/proc/cmdline")
 	out.Now, out.Kept = "disk", storage.KeptPool() != ""
-	if slices.Contains(strings.Fields(string(cmdline)), "toram") {
+	// the drive started from carries the boot partition whether it is the USB stick or an installed internal drive
+	var boot storage.Block
+	found := false
+	if tree, err := storage.ReadBlocks(ctx); err == nil {
+		boot, found = storage.BootDisk(tree)
+	}
+	switch {
+	case found && boot.Tran != "usb":
+	case slices.Contains(strings.Fields(string(cmdline)), "toram"):
 		out.Now = "memory"
-	} else if tree, err := storage.ReadBlocks(ctx); err == nil {
-		if _, usb := storage.BootDisk(tree); usb {
-			out.Now = "usb"
-		}
+	case found:
+		out.Now = "usb"
 	}
 	out.Next = out.Now
 	if out.Now == "disk" {
@@ -245,36 +250,6 @@ func runModeNow(ctx context.Context) (out runModeView) {
 		break
 	}
 	return out
-}
-
-// setRunMode switches between running from memory and from the USB stick; it takes effect after a restart.
-func (s *Service) setRunMode(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Mode string }
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil || in.Mode != "memory" && in.Mode != "usb" {
-		httpx.Fail(w, http.StatusBadRequest, "Invalid request")
-		return
-	}
-	ctx := context.WithoutCancel(r.Context())
-	if now := runModeNow(ctx); now.Now != "memory" && now.Now != "usb" {
-		httpx.Fail(w, http.StatusConflict, "Only the USB system can change how it runs")
-		return
-	}
-	if !storage.HelperReady(ctx) {
-		httpx.Fail(w, http.StatusServiceUnavailable, "The storage component isn't running. Try again shortly.")
-		return
-	}
-	b, _ := json.Marshal(map[string]string{"mode": in.Mode})
-	var out struct{ Message string }
-	if err := s.ask(ctx, "runmode", b, &out); err != nil {
-		httpx.Fail(w, http.StatusConflict, err.Error())
-		return
-	}
-	msg := "Runs from memory after the next restart"
-	if in.Mode == "usb" {
-		msg = "Runs from the USB stick after the next restart"
-	}
-	s.rec.Record(events.Info, source, msg)
-	httpx.JSON(w, runModeNow(ctx))
 }
 
 func memory() uint64 {

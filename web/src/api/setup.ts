@@ -25,7 +25,6 @@ export const adoptSaved = (pool: string) => request('/api/v1/auth/wizard/use', '
 /** How the USB system runs now and from the next restart; empty when it isn't the USB system */
 export type RunMode = { now: '' | Mode; next: '' | Mode; kept: boolean }
 export const runMode = () => request<RunMode>('/api/v1/setup/runmode')
-export const setRunMode = (mode: Mode) => request<RunMode>('/api/v1/setup/runmode', 'POST', { mode })
 /** Install the running USB system on an internal drive so it starts without the stick; rest makes a storage pool in the space left */
 export const toDrive = (disk: string, name: string, rest: boolean) => request('/api/v1/setup/drive', 'POST', { disk, name, rest })
 export const driveJob = () => request<SetupJob>('/api/v1/setup/drive')
