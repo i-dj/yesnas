@@ -3,6 +3,7 @@ package i18n
 // Chinese for messages assembled from pieces, added after the switch to English source.
 func init() {
 	m := map[string]string{
+		"Waiting for %s GB of free memory":                                             "等待空出 %s GB 内存",
 		"An NVIDIA graphics card was found. Download its driver to recognize with it":  "检测到 NVIDIA 显卡，下载驱动后可用显卡识别",
 		"Download the Intel graphics driver to recognize with the graphics card":       "下载 Intel 显卡驱动后可用显卡识别",
 		"No graphics card that needs a driver was found":                               "没有找到需要安装驱动的显卡",

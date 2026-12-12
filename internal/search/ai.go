@@ -175,8 +175,10 @@ func (s *Service) looking(ctx context.Context) {
 			need += m.Size * 5 / 4
 		}
 		if spare() < need {
+			s.waitMemory(need)
 			continue
 		}
+		s.waitMemory(0)
 		// do not send again if the thread count is already this: the recognition service unloads the model when it receives settings
 		var cfg struct{ Threads int }
 		if err := s.ask(ctx, http.MethodGet, "/config", "", nil, &cfg); err != nil || cfg.Threads != threads {
@@ -265,6 +267,13 @@ func (s *Service) scans(ctx context.Context, path string) (string, error) {
 }
 
 // spare is the memory available now, in MB.
+// waitMemory records how much free memory recognition is waiting for, so settings can say why nothing happens.
+func (s *Service) waitMemory(mb int) {
+	s.mu.Lock()
+	s.short = mb
+	s.mu.Unlock()
+}
+
 func spare() int {
 	b, _ := os.ReadFile("/proc/meminfo")
 	for l := range strings.Lines(string(b)) {
@@ -320,6 +329,12 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 				out.Driver = s.driver(r)
 			}
 		}
+	}
+	s.mu.Lock()
+	short := s.short
+	s.mu.Unlock()
+	if out.Hold == "" && short > 0 && out.State == "on" {
+		out.Hold = fmt.Sprintf("Waiting for %.1f GB of free memory", float64(short)/1024)
 	}
 	out.Setup.Step, out.Setup.Error = i18n.R(r, out.Setup.Step), i18n.R(r, out.Setup.Error)
 	out.Device, out.Hint, out.Hold = i18n.R(r, out.Device), i18n.R(r, out.Hint), i18n.R(r, out.Hold)

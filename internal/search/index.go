@@ -77,6 +77,7 @@ type Service struct {
 	vecs  []vector
 	stale bool
 	asked map[string][]float32 // vectors of searched words
+	short int                  // free memory (MB) recognition is waiting for; 0 when not waiting for memory
 }
 
 func New(ctx context.Context, db *sql.DB, store *settings.Store, f Files, d Docker, t Tasks, self func(string) bool) (*Service, error) {
