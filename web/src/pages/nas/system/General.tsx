@@ -2,25 +2,27 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import { useEdit } from '../../../api/access'
 import { cpuTemp, heat, HEAT, host, metrics } from '../../../api/live'
 import { remote } from '../../../api/remote'
-import { runMode, setRunMode, type Mode, type RunMode } from '../../../api/setup'
+import { driveJob, rebootNow, runMode, setRunMode, setupInfo, toDrive, type Mode, type RunMode, type SetupInfo, type SetupJob } from '../../../api/setup'
 import { sharing } from '../../../api/sharing'
 import { power, saveSystem } from '../../../api/system'
 import { Icon } from '../../../components/Icon'
 import { ICON } from '../../../components/icons'
 import { SettingRow, SettingsPanel } from '../../../components/Settings'
-import { Segmented, Select } from '../../../components/form'
-import { Button, IconButton, Toggle } from '../../../components/ui'
+import { Checkbox, Field, Segmented, Select } from '../../../components/form'
+import { Dialog } from '../../../components/overlay'
+import { Button, Callout, DialogActions, IconButton, Toggle } from '../../../components/ui'
 import { confirm, prompt } from '../../../lib/confirm'
 import { attempt, request } from '../../../lib/http'
 import { copyText } from '../../../lib/copy'
 import { toast } from '../../../lib/toast'
-import { ago, bytes, dur } from '../../../lib/format'
+import { ago, bytes, disk as size, dur } from '../../../lib/format'
 import { useMinute, usePoll } from '../../../lib/hooks'
 import { cn } from '../../../lib/cn'
 import { useStore } from '../../../lib/store'
 import { locale, t } from '../../../lib/i18n'
 import { timeZones } from '../../../lib/timezones'
 import { nfsAddress, smbAddress } from '../Access'
+import { byBay, modelOf } from '../poolUtils'
 import { PersonalRow } from './Personal'
 import { mono, type Props } from './utils'
 
@@ -202,6 +204,7 @@ const MODE_DESC: Record<Mode, string> = {
 function RunModeRow() {
   const [m, setM] = useState<RunMode | null>(null)
   const [busy, setBusy] = useState(false)
+  const [install, setInstall] = useState(false)
   useEffect(() => {
     runMode().then(setM, () => setM(null))
   }, [])
@@ -224,18 +227,143 @@ function RunModeRow() {
       {m.now === 'disk' ? (
         <span className="text-[13px] text-sub">{MODE_NAME.disk}</span>
       ) : (
-        <Segmented
-          size="sm"
-          label={t`Run mode@system`}
-          value={m.next || m.now}
-          onChange={(v) => void change(v as Mode)}
-          options={[
-            { id: 'memory', name: MODE_NAME.memory },
-            { id: 'usb', name: MODE_NAME.usb },
-          ]}
-        />
+        <>
+          <Segmented
+            size="sm"
+            label={t`Run mode@system`}
+            value={m.next || m.now}
+            onChange={(v) => void change(v as Mode)}
+            options={[
+              { id: 'memory', name: MODE_NAME.memory },
+              { id: 'usb', name: MODE_NAME.usb },
+            ]}
+          />
+          <Button size="sm" onClick={() => setInstall(true)}>
+            {t`Install to internal drive…`}
+          </Button>
+        </>
       )}
+      {install && <InstallDrive kept={m.kept} onClose={() => setInstall(false)} />}
     </SettingRow>
+  )
+}
+
+const STEP: Record<string, string> = { prepare: t`Preparing the drive`, copy: t`Copying the system`, save: t`Saving your account and settings` }
+
+/** Make an internal drive the boot drive: pick an unused drive, erase it, copy the system, then restart without the USB stick */
+function InstallDrive({ kept, onClose }: { kept: boolean; onClose: () => void }) {
+  const [info, setInfo] = useState<SetupInfo | null>(null)
+  const [disk, setDisk] = useState('')
+  const [rest, setRest] = useState(true)
+  const [job, setJob] = useState<SetupJob | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    setupInfo().then(
+      (x) => {
+        setInfo(x)
+        const list = x.disks.filter((d) => d.install).sort(byBay)
+        setDisk((list.find((d) => d.empty) ?? list[0])?.id ?? '')
+      },
+      (e: Error) => setErr(e.message),
+    )
+  }, [])
+  const running = !!job && !job.done && !job.error
+  usePoll(async () => {
+    if (!running) return
+    const j = await driveJob().catch(() => null)
+    if (j?.steps.length) setJob(j)
+  }, 1000)
+  const list = (info?.disks ?? []).filter((d) => d.install).sort(byBay)
+  const picked = list.find((d) => d.id === disk)
+  const start = async () => {
+    if (!picked) return
+    setErr('')
+    try {
+      await toDrive(picked.id, t`System Drive`, kept ? rest : true)
+      setJob({ mode: 'disk', steps: ['prepare', 'copy', 'save'], step: 0, pct: 0, done: false })
+    } catch (e) {
+      setErr((e as Error).message)
+    }
+  }
+  const restart = async () => {
+    try {
+      await rebootNow()
+      toast.ok(t`Restarting. Unplug the USB stick once the screen goes dark`)
+      onClose()
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+  const failed = job?.error || err
+  const pct = job?.done ? 100 : job ? ((job.step + job.pct / 100) / job.steps.length) * 100 : 0
+
+  if (job?.done)
+    return (
+      <Dialog
+        open
+        onClose={onClose}
+        title={t`Installed on the internal drive`}
+        desc={t`Restart, then unplug the USB stick. YesNAS will start from the drive.`}
+        footer={
+          <>
+            <Button onClick={onClose}>{t`Later`}</Button>
+            <Button variant="primary" onClick={() => void restart()}>
+              {t`Restart now`}
+            </Button>
+          </>
+        }
+      />
+    )
+  return (
+    <Dialog
+      open
+      onClose={running ? () => {} : onClose}
+      title={t`Install to internal drive`}
+      desc={
+        kept
+          ? t`Makes the drive start the system, so the USB stick is no longer needed. Your accounts, settings and data stay where they are.`
+          : t`Installs the system on the drive and keeps your accounts, settings and data there.`
+      }
+      footer={
+        running ? undefined : info && list.length === 0 ? (
+          <Button onClick={onClose}>{t`Close`}</Button>
+        ) : (
+          <DialogActions onCancel={onClose} disabled={!picked} variant="danger" onClick={start}>
+            {t`Erase and install`}
+          </DialogActions>
+        )
+      }
+    >
+      {running ? (
+        <div className="py-2">
+          <div className="flex items-baseline justify-between text-[13px]">
+            <span className="text-sub">{STEP[job.steps[job.step]]}</span>
+            <span className="text-ink tabular-nums">{Math.floor(pct)}%</span>
+          </div>
+          <div role="progressbar" aria-valuenow={Math.floor(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={t`Install progress`} className="mt-2 h-1 overflow-hidden rounded-full bg-track">
+            <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${pct}%` }} />
+          </div>
+          <p className="mt-3 text-[12px] text-mute">{t`Don't turn off or unplug the USB stick`}</p>
+        </div>
+      ) : !info && !err ? null : list.length === 0 ? (
+        <Callout tone="warn" title={t`No drive can be used`}>
+          {t`Plug in an unused drive. The system takes about 4 GB.`}
+        </Callout>
+      ) : (
+        <div className="space-y-5">
+          <Field label={t`Drive`}>{(id) => <Select id={id} value={disk} onChange={setDisk} options={list.map((d) => ({ id: d.id, name: d.bay, sub: modelOf(d), hint: size(d.size) }))} />}</Field>
+          {kept && (
+            <Checkbox checked={rest} onChange={setRest}>
+              {t`Make a storage pool in the space left on the drive`}
+            </Checkbox>
+          )}
+          <Callout tone="warn" title={t`Everything on this drive will be erased`}>
+            {picked && !picked.empty ? (picked.old?.what ? t`${picked.old.what}, will be erased` : t`Not empty, will be erased`) : t`This can't be undone.`}
+          </Callout>
+        </div>
+      )}
+      {failed && <p className="mt-4 text-[13px] text-red-300">{failed}</p>}
+    </Dialog>
   )
 }
 

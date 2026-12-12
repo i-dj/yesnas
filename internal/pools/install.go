@@ -115,16 +115,32 @@ func sfdisk(ctx context.Context, script string, args ...string) error {
 
 // install wipes an internal drive and installs the system: boot partition, system partition, and the rest is a storage pool holding the account, settings and data.
 // The partitions are the same as on a USB stick, so the boot process and later upgrades are the same as on a USB-stick system.
-func (m *Manager) install(ctx context.Context, tree []block, disk, name string) (err error) {
+func (m *Manager) install(ctx context.Context, tree []block, disk, name string) error {
+	return m.installOn(ctx, tree, disk, name, false, true)
+}
+
+// bootDrive makes an internal drive the boot drive of a system already saved on a pool, so it starts without the USB stick.
+// The saved system stays where it is; rest makes a storage pool in the space left on the drive.
+func (m *Manager) bootDrive(ctx context.Context, tree []block, disk, name string, rest bool) error {
+	return m.installOn(ctx, tree, disk, name, true, rest)
+}
+
+// installOn does both: kept means the system is already saved on a pool and the new drive only boots it; otherwise the changes since this boot are saved to the new pool on the drive.
+func (m *Manager) installOn(ctx context.Context, tree []block, disk, name string, kept, rest bool) (err error) {
 	_ = os.Remove(ProgressFile)
 	if _, err := os.Stat(persistTool); err != nil {
 		return errors.New("Only the USB system can be installed to a drive")
 	}
-	if storage.KeptPool() != "" {
+	if !kept && storage.KeptPool() != "" {
 		return errors.New("The system is already saved on a pool")
 	}
-	if err := checkName(name, "btrfs"); err != nil {
-		return err
+	if kept && storage.KeptPool() == "" {
+		return errors.New("The system isn't saved on a pool yet")
+	}
+	if rest {
+		if err := checkName(name, "btrfs"); err != nil {
+			return err
+		}
 	}
 	at := slices.IndexFunc(tree, func(b block) bool { return b.Kname == disk })
 	if at < 0 {
@@ -135,8 +151,10 @@ func (m *Manager) install(ctx context.Context, tree []block, disk, name string) 
 		return errors.New("This drive is in use or too small for the system")
 	}
 	others := slices.DeleteFunc(slices.Clone(tree), func(b block) bool { return b.Kname == disk })
-	if err := taken(others, name, ""); err != nil {
-		return err
+	if rest {
+		if err := taken(others, name, ""); err != nil {
+			return err
+		}
 	}
 	src, err := medium()
 	if err != nil {
@@ -153,11 +171,16 @@ func (m *Manager) install(ctx context.Context, tree []block, disk, name string) 
 	if d.Size < 32e9 {
 		system = 2048
 	}
-	script := fmt.Sprintf("label: gpt\nsize=64MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=EFI\nsize=%dMiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=YesNAS\ntype=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=Pool\n", system)
+	script := fmt.Sprintf("label: gpt\nsize=64MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=EFI\nsize=%dMiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=YesNAS\n", system)
+	parts := 2
+	if rest {
+		script += "type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=Pool\n"
+		parts = 3
+	}
 	if err := sfdisk(ctx, script, "--wipe=always", "--wipe-partitions=always", "/dev/"+disk); err != nil {
 		return err
 	}
-	for n := 1; n <= 3; n++ {
+	for n := 1; n <= parts; n++ {
 		if err := waitPart(ctx, part(disk, n)); err != nil {
 			return err
 		}
@@ -168,9 +191,11 @@ func (m *Manager) install(ctx context.Context, tree []block, disk, name string) 
 	if err := run(ctx, "mkfs.fat", "-F", "32", "-n", "YesNAS", part(disk, 2)); err != nil {
 		return err
 	}
-	id, err := m.poolOn(ctx, part(disk, 3), name)
-	if err != nil {
-		return err
+	id := ""
+	if rest {
+		if id, err = m.poolOn(ctx, part(disk, 3), name); err != nil {
+			return err
+		}
 	}
 
 	tmp, err := os.MkdirTemp("/run", "yesnas-install-")
@@ -213,6 +238,9 @@ func (m *Manager) install(ctx context.Context, tree []block, disk, name string) 
 			return err
 		}
 		// the settings go in this drive's own config.ini; the one on the USB stick is left alone
+		if kept {
+			return persist(ctx, "--boot-config", tmp+"/config.ini")
+		}
 		return persist(ctx, id, "--config", tmp+"/config.ini")
 	})
 }

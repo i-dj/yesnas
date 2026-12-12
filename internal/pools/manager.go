@@ -28,6 +28,7 @@ type Request struct {
 	// After creating, save the USB-stick system to this storage pool (useful only in temporary mode of a USB-stick system)
 	System bool   `json:"system"`
 	Mode   string `json:"mode"` // run from memory or from the USB stick, see runMode
+	Rest   bool   `json:"rest"` // bootdrive: make a storage pool in the space left on the drive
 }
 
 type Result struct {
@@ -106,6 +107,8 @@ func (m *Manager) do(ctx context.Context, action string, r Request) (string, err
 		return "Erased drive " + disk, erase(ctx, tree, disk)
 	case "install":
 		return "Installed the system on drive " + disk, m.install(ctx, tree, disk, r.Name)
+	case "bootdrive":
+		return "Made drive " + disk + " the boot drive", m.bootDrive(ctx, tree, disk, r.Name, r.Rest)
 	case "stick":
 		return "Created pool " + r.Name + " in the free space of the USB stick", m.stick(ctx, tree, r.Name)
 	case "runmode":

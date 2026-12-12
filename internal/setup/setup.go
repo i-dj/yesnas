@@ -2,6 +2,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,8 +33,9 @@ type Service struct {
 	rec   Recorder
 	ask   func(ctx context.Context, action string, body []byte, out any) error
 
-	mu  sync.Mutex
-	job *job
+	mu    sync.Mutex
+	job   *job
+	drive *job // installing to an internal drive from the settings, apart from the first-run wizard
 }
 
 func New(fresh func(context.Context) bool, live func() string, disks *storage.Service, rec Recorder) *Service {
@@ -63,6 +65,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/setup/info", s.info)
 	mux.HandleFunc("GET /api/v1/setup/runmode", func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, runModeNow(r.Context())) })
 	mux.HandleFunc("POST /api/v1/setup/runmode", s.setRunMode)
+	mux.HandleFunc("GET /api/v1/setup/drive", s.driveStatus)
+	mux.HandleFunc("POST /api/v1/setup/drive", s.toDrive)
 	mux.HandleFunc("GET /api/v1/setup", s.status)
 	mux.HandleFunc("POST /api/v1/setup", s.start)
 }
@@ -203,6 +207,7 @@ func (s *Service) use(w http.ResponseWriter, r *http.Request) {
 type runModeView struct {
 	Now  string `json:"now"`
 	Next string `json:"next"`
+	Kept bool   `json:"kept"` // the system is saved on a pool
 }
 
 // bootMenu on the boot drive picks the GRUB entry: default=0 loads the system into memory, default=1 runs from the drive.
@@ -213,7 +218,7 @@ func runModeNow(ctx context.Context) (out runModeView) {
 		return out
 	}
 	cmdline, _ := os.ReadFile("/proc/cmdline")
-	out.Now = "disk"
+	out.Now, out.Kept = "disk", storage.KeptPool() != ""
 	if slices.Contains(strings.Fields(string(cmdline)), "toram") {
 		out.Now = "memory"
 	} else if tree, err := storage.ReadBlocks(ctx); err == nil {
@@ -348,17 +353,98 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Error = i18n.T(i18n.Lang(r), out.Error)
-	if out.Mode == "disk" && !out.Done && out.Error == "" {
-		// the root component installs the system in one go; watch how much it has copied
-		if b, err := os.ReadFile(pools.ProgressFile); err == nil {
-			copying := slices.Index(out.Steps, "copy")
-			pct, _ := strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
-			if out.Step, out.Pct = copying, pct; pct >= 100 {
-				out.Step, out.Pct = copying+1, 0
-			}
+	copied(out)
+	httpx.JSON(w, out)
+}
+
+// copied fills in how much of the system the root component has copied while it installs to a drive in one go.
+func copied(out *job) {
+	if out.Mode != "disk" || out.Done || out.Error != "" {
+		return
+	}
+	if b, err := os.ReadFile(pools.ProgressFile); err == nil {
+		copying := slices.Index(out.Steps, "copy")
+		pct, _ := strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
+		if out.Step, out.Pct = copying, pct; pct >= 100 {
+			out.Step, out.Pct = copying+1, 0
 		}
 	}
+}
+
+func (s *Service) driveStatus(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	var out *job
+	if s.drive != nil {
+		j := *s.drive
+		out = &j
+	}
+	s.mu.Unlock()
+	if out == nil {
+		httpx.JSON(w, job{Steps: []string{}})
+		return
+	}
+	out.Error = i18n.T(i18n.Lang(r), out.Error)
+	copied(out)
 	httpx.JSON(w, out)
+}
+
+// toDrive installs the running USB system on an internal drive from the settings, so it starts without the stick.
+// When the system is already saved on a pool it stays there; otherwise it is saved to a new pool on the drive.
+func (s *Service) toDrive(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Disk string `json:"disk"`
+		Name string `json:"name"` // the storage pool made in the space left on the drive
+		Rest bool   `json:"rest"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil || in.Disk == "" {
+		httpx.Fail(w, http.StatusBadRequest, "Invalid request")
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	if now := runModeNow(ctx); now.Now != "memory" && now.Now != "usb" {
+		httpx.Fail(w, http.StatusConflict, "Only the USB system can be installed to a drive")
+		return
+	}
+	if !storage.HelperReady(ctx) {
+		httpx.Fail(w, http.StatusServiceUnavailable, "The storage component isn't running. Try again shortly.")
+		return
+	}
+	kept := storage.KeptPool() != ""
+	if tree, err := storage.ReadBlocks(ctx); err == nil {
+		in.Name = pools.Unique(tree, cmp.Or(in.Name, "System Drive"), in.Disk)
+	}
+	s.mu.Lock()
+	if s.drive != nil && !s.drive.Done && s.drive.Error == "" {
+		s.mu.Unlock()
+		httpx.Fail(w, http.StatusConflict, "Already installing")
+		return
+	}
+	j := &job{Mode: "disk", Steps: []string{"prepare", "copy", "save"}}
+	s.drive = j
+	s.mu.Unlock()
+	go func() {
+		action, body := "bootdrive", map[string]any{"disks": []string{in.Disk}, "name": in.Name, "rest": in.Rest}
+		if !kept {
+			action, body = "install", map[string]any{"disks": []string{in.Disk}, "name": in.Name}
+		}
+		b, _ := json.Marshal(body)
+		var out struct{ Message string }
+		err := s.ask(context.Background(), action, b, &out)
+		s.disks.Poke()
+		s.mu.Lock()
+		if err != nil {
+			j.Error = err.Error()
+		} else {
+			j.Done = true
+		}
+		s.mu.Unlock()
+		if err != nil {
+			s.rec.Record(events.Error, source, "Couldn't install to the internal drive: "+err.Error())
+		} else {
+			s.rec.Record(events.OK, source, out.Message+". Restart, then unplug the USB stick")
+		}
+	}()
+	httpx.JSON(w, map[string]bool{"ok": true})
 }
 
 func (s *Service) start(w http.ResponseWriter, r *http.Request) {
