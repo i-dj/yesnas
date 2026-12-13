@@ -217,6 +217,18 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 	front.Changed = guard.AdminChanged
 	away.Ports, guard.OnPorts = guard.Ports, away.Refresh
 	guard.Shared, guard.Places, guard.Audit = share.Shared, share.Places, share.Audit
+	// a new system starts with the recommended protections on, internet access included: the admin page and website stay reachable
+	first := login.First
+	login.First = func(ctx context.Context, name string) {
+		if first != nil {
+			first(ctx, name)
+		}
+		go func() {
+			if err := guard.Recommend(context.WithoutCancel(ctx), true); err != nil {
+				slog.Warn("recommended protections", "err", err)
+			}
+		}()
+	}
 	guard.Root, guard.Take, guard.Recover, guard.Plans = history.Root, history.Take, history.Recover, history.Plans
 	guard.Users, guard.Guarded, guard.Guard = login.Users, login.Guarded, login.SetGuard
 	guard.Backups, guard.Pending = safe.Brief, settingsPage.Pending

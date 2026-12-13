@@ -14,6 +14,7 @@ func init() {
 		"Intrusion detection is off":                                  "入侵监测没有开",
 		"If someone changes SSH, sudo, or scheduled tasks, adds an account, or runs malware, no one will know": "有人改了 SSH、sudo、计划任务，加了账号或运行木马，不会有人知道",
 		"Only selected ports are reachable from the internet":                                                  "外网只能访问指定的端口",
+		"Turned on the recommended protections":                                                                "已开启推荐的安全设置",
 		"Remote access isn't restricted":                                                                       "外网访问未限制",
 		"If your router forwards ports, SSH, file sharing, and the admin page may be reachable from the internet. Turn on the restriction so only the ports you allow can be reached.": "如果路由器转发了端口，外网可能访问 SSH、文件共享和管理页面。开启限制后，外网只能访问你放行的端口。",
 		"All shared folders have automatic snapshots":        "共享文件夹都有自动快照",
