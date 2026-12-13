@@ -118,26 +118,19 @@ var ataPorts = func() map[int]string {
 	return out
 }
 
-// sataPorts maps each kernel port number to the number printed on the board: ports are counted per controller, and
-// controllers in PCI address order, so the chipset's own ports (the lowest address) are SATA 1, 2, 3… and an add-on
-// card's ports follow. Empty ports keep their number, so an empty first port doesn't shift the others.
+// sataPorts maps each kernel port number to the number printed on the board: its place among its own controller's ports,
+// empty ports included, so an empty first port doesn't shift the others. The kernel numbers ports across all controllers in
+// the order they start, so an add-on card starting first would otherwise shift the board's ports.
 func sataPorts(all map[int]string) map[int]int {
 	byCtl := map[string][]int{}
 	for n, ctl := range all {
 		byCtl[ctl] = append(byCtl[ctl], n)
 	}
-	ctls := make([]string, 0, len(byCtl))
-	for c := range byCtl {
-		ctls = append(ctls, c)
-	}
-	slices.Sort(ctls)
-	out, next := map[int]int{}, 1
-	for _, c := range ctls {
-		ns := byCtl[c]
+	out := map[int]int{}
+	for _, ns := range byCtl {
 		slices.Sort(ns)
-		for _, n := range ns {
-			out[n] = next
-			next++
+		for i, n := range ns {
+			out[n] = i + 1
 		}
 	}
 	return out
@@ -171,8 +164,10 @@ func bayNumbers(disks []Disk, where map[string]string) {
 				if b := board[n]; b > 0 {
 					n = b
 				}
-				disks[i].Bay = fmt.Sprintf("%s %d", g, n)
-				used[disks[i].Bay] = true
+				// two controllers can both have a port 1; the later drive then takes a free number below
+				if bay := fmt.Sprintf("%s %d", g, n); !used[bay] {
+					disks[i].Bay, used[bay] = bay, true
+				}
 			}
 		}
 	}

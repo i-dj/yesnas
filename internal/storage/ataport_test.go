@@ -1,6 +1,9 @@
 package storage
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // A SATA drive is numbered by the port it is in, so an empty first port doesn't shift the others.
 func TestNumberByPort(t *testing.T) {
@@ -25,21 +28,29 @@ func TestNumberByPort(t *testing.T) {
 	}
 }
 
-// The kernel counts ports across controllers in the order they start; the board's number counts the chipset's ports first.
+// Each controller counts its own ports from 1, whatever order the kernel started them in.
 func TestNumberByBoardPort(t *testing.T) {
-	chipset, card := "/sys/devices/pci0000:00/0000:00:17.0", "/sys/devices/pci0000:00/0000:00:1c.0/0000:03:00.0"
-	// the add-on card started first and took ata1-3, so the board's SATA 3 is ata6
 	defer func(f func() map[int]string) { ataPorts = f }(ataPorts)
-	ataPorts = func() map[int]string {
-		return map[int]string{1: card, 2: card, 3: card, 4: chipset, 5: chipset, 6: chipset, 7: chipset}
+	chipset, card := "/sys/devices/pci0000:00/0000:00:17.0", "/sys/devices/pci0000:00/0000:00:1c.0/0000:03:00.0"
+	// the add-on card started first and took ata1-32, so the board's SATA 3 is ata35
+	all := map[int]string{}
+	for n := 1; n <= 32; n++ {
+		all[n] = card
 	}
-	disks := []Disk{{ID: "sda", Kind: "SSD"}, {ID: "sdb", Kind: "HDD"}}
+	for n := 33; n <= 38; n++ {
+		all[n] = chipset
+	}
+	ataPorts = func() map[int]string { return all }
+	disks := []Disk{{ID: "sda", Kind: "SSD"}, {ID: "sdb", Kind: "HDD"}, {ID: "sdc", Kind: "HDD"}}
 	where := map[string]string{
-		"sda": chipset + "/ata6/host5/target5:0:0/5:0:0:0/block/sda",
+		"sda": chipset + "/ata35/host34/target34:0:0/34:0:0:0/block/sda",
 		"sdb": card + "/ata2/host1/target1:0:0/1:0:0:0/block/sdb",
+		"sdc": card + "/ata3/host2/target2:0:0/2:0:0:0/block/sdc",
 	}
 	bayNumbers(disks, where)
-	if disks[0].Bay != "SATA 3" || disks[1].Bay != "SATA 6" {
-		t.Errorf("got %q and %q, want SATA 3 and SATA 6", disks[0].Bay, disks[1].Bay)
+	got := []string{disks[0].Bay, disks[1].Bay, disks[2].Bay}
+	// sda is the board's SATA 3; sdc on the card is port 3 too and takes the first free number
+	if want := []string{"SATA 3", "SATA 2", "SATA 1"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
