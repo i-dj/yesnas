@@ -9,7 +9,7 @@ import (
 
 func TestListHidesSystemFolders(t *testing.T) {
 	root := t.TempDir()
-	for _, d := range []string{"docker", "Personal", "Photos", ".cache", trashName, "lost+found"} {
+	for _, d := range []string{"docker", "Personal", "Photos", ".cache", trashName, "lost+found", systemHome} {
 		if err := os.Mkdir(filepath.Join(root, d), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -39,6 +39,9 @@ func TestListHidesSystemFolders(t *testing.T) {
 	}
 	if err := s.movable(filepath.Join(root, "docker")); err == nil {
 		t.Error("docker folder can be moved")
+	}
+	if s.movable(filepath.Join(root, systemHome, "system")) == nil {
+		t.Error("the saved system can be moved")
 	}
 	if err := s.movable(filepath.Join(root, "Photos")); err != nil {
 		t.Error(err)

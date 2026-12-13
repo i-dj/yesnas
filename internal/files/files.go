@@ -301,6 +301,14 @@ func count(dir string) int {
 
 func hidden(name string) bool { return strings.HasPrefix(name, ".") || name == "lost+found" }
 
+// systemHome is the folder on a pool that holds the saved system: accounts, settings and apps. Files never lists or changes it.
+const systemHome = ".yesnas"
+
+// inSystemHome reports whether path is the saved system folder or inside it.
+func inSystemHome(path string) bool {
+	return slices.Contains(strings.Split(filepath.Clean(path), "/"), systemHome)
+}
+
 // systemDirs are the folders the system keeps its own data in: the one holding everyone's personal folders, and the Docker folder.
 // They are changed from settings, so Files hides them like hidden files.
 func (s *Service) systemDirs() []string {
@@ -326,7 +334,7 @@ func (s *Service) list(ctx context.Context, dir string, all bool) ([]Entry, erro
 	secret := func(name string) bool { return hidden(name) || slices.Contains(sys, filepath.Join(dir, name)) }
 	names = slices.DeleteFunc(names, func(d fs.DirEntry) bool {
 		n := d.Name()
-		return n == trashName || n == "lost+found" || !all && secret(n)
+		return n == trashName || n == "lost+found" || n == systemHome || !all && secret(n)
 	})
 	m := s.marks(ctx)
 	read := func(d fs.DirEntry) (Entry, error) {
@@ -422,7 +430,7 @@ func (s *Service) movable(path string) error {
 			return fmt.Errorf("Can't move or delete %s", p.Name)
 		}
 	}
-	if holds(s.exe) {
+	if holds(s.exe) || inSystemHome(path) {
 		return errors.New("YesNAS itself is installed in this folder")
 	}
 	// the folder holding everyone's personal folders, and the folders the system keeps data in: deleting them by mistake breaks apps or accounts
