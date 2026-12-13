@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -33,6 +34,50 @@ type usbState struct {
 	mounting map[string]bool      // being mounted automatically
 	tried    map[string]struct{}  // already automatically mounted since this plug-in (not mounted again after unmount)
 	quiet    map[string]time.Time // drive → until when YesNAS itself is changing it (create, format, delete…); it is not announced as a new empty drive meanwhile
+	present  map[string]plugged   // USB drives plugged in (number + serial number), to tell when one is pulled out
+}
+
+// plugged is what is known about a USB drive while it is in, to say what pulling it out means.
+type plugged struct {
+	id, name string
+	system   bool // the USB stick YesNAS started from
+	mounted  bool // a pool on it is mounted, so it wasn't ejected first
+}
+
+// unplugged tells a USB drive was pulled out. Drives are told apart by their number and serial number, not by pool,
+// since formatting or creating a pool changes the pool's ID while the drive stays.
+func unplugged(d plugged) (events.Level, string) {
+	switch {
+	case d.system:
+		return events.Warn, fmt.Sprintf("%s, the USB stick YesNAS started from, was removed. Plug it back in before restarting.", d.name)
+	case d.mounted:
+		return events.Warn, fmt.Sprintf("%s was unplugged without ejecting. Files being written may be incomplete.", d.name)
+	}
+	return events.Info, fmt.Sprintf("%s was removed", d.name)
+}
+
+// pluggedIn lists the USB drives in l, named after their pools when they have any.
+func pluggedIn(l *Layout) map[string]plugged {
+	out := map[string]plugged{}
+	for _, d := range l.Disks {
+		if d.Kind != "USB" {
+			continue
+		}
+		p := plugged{id: d.ID, system: d.System}
+		var names []string
+		for _, pool := range l.Pools {
+			if slices.Contains(pool.Disks, d.ID) {
+				names = append(names, pool.Name)
+				p.mounted = p.mounted || pool.Mount != ""
+			}
+		}
+		p.name = strings.Join(names, ", ")
+		if p.name == "" {
+			p.name = cmp.Or(strings.TrimSpace(d.Model), "USB drive")
+		}
+		out[d.ID+"/"+d.Serial] = p
+	}
+	return out
 }
 
 // hush keeps the notices about these drives quiet until the given time: a drive whose pool YesNAS deletes becomes empty, which is not someone plugging in an empty drive.
@@ -66,7 +111,8 @@ func autoPools(l *Layout) []Pool {
 	return out
 }
 
-// watchUSB compares two consecutive drive reads: a newly plugged-in drive with data is mounted quietly, and an empty external one prompts to create a storage pool.
+// watchUSB compares two consecutive drive reads: a newly plugged-in drive with data is mounted quietly, an empty external one prompts to create a storage pool,
+// and a USB drive pulled out is told, more urgently when it wasn't ejected or YesNAS started from it.
 func (s *Service) watchUSB(l *Layout) {
 	u := &s.usb
 	u.mu.Lock()
@@ -113,6 +159,18 @@ func (s *Service) watchUSB(l *Layout) {
 		}
 	}
 	u.blank = blank
+
+	present := pluggedIn(l)
+	if u.ready {
+		for key, d := range u.present {
+			if _, in := present[key]; in || t.Before(u.quiet[d.id]) {
+				continue
+			}
+			level, msg := unplugged(d)
+			s.rec.Record(level, Removable, msg)
+		}
+	}
+	u.present = present
 	u.ready = true
 }
 

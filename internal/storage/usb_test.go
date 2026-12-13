@@ -28,11 +28,25 @@ func TestWatchUSB(t *testing.T) {
 	inside := Pool{ID: "h1", Name: "Data", FS: "ext4", Disks: []string{"sdb"}, Mount: "/mnt/pool2"}
 
 	s.watchUSB(usbLayout(photos, inside)) // already plugged in at boot
-	s.watchUSB(usbLayout(inside))         // pulled
-	s.watchUSB(usbLayout(photos, inside)) // plugged in again
+	s.watchUSB(usbLayout(photos, inside))
 	if len(n) != 0 {
-		t.Fatalf("plugging and pulling drives noted %v", n)
+		t.Fatalf("drives already in noted %v", n)
 	}
+	gone := usbLayout(inside)
+	gone.Disks = gone.Disks[1:]
+	s.watchUSB(gone) // pulled without ejecting
+	if len(n) != 1 || n[0] != "warn External storage Photos was unplugged without ejecting. Files being written may be incomplete." {
+		t.Fatalf("pulled: %v", n)
+	}
+	s.watchUSB(usbLayout(photos, inside)) // plugged in again: mounted quietly
+	ejected := photos
+	ejected.Mount = ""
+	s.watchUSB(usbLayout(ejected, inside))
+	s.watchUSB(gone) // pulled after ejecting
+	if len(n) != 2 || n[1] != "info External storage Photos was removed" {
+		t.Fatalf("ejected: %v", n)
+	}
+	n = nil
 
 	// an empty external drive is announced once
 	l := usbLayout(inside)
@@ -70,5 +84,31 @@ func TestQuietWhileChanging(t *testing.T) {
 	s.watchUSB(empty)
 	if len(n) != 0 {
 		t.Fatalf("own delete noted %v", n)
+	}
+}
+
+// Pulling out the USB stick YesNAS started from is told as such; a drive changing pool, as when formatting, is not a drive pulled out.
+func TestUnplugged(t *testing.T) {
+	var n notes
+	s := New(nil, &n, nil)
+	boot := &Layout{Disks: []Disk{{ID: "sda", Kind: "USB", Model: "SanDisk ", Serial: "B1", System: true}}}
+	s.watchUSB(boot)
+	s.watchUSB(&Layout{})
+	if len(n) != 1 || n[0] != "warn External storage SanDisk, the USB stick YesNAS started from, was removed. Plug it back in before restarting." {
+		t.Fatalf("boot stick: %v", n)
+	}
+	n = nil
+	s.watchUSB(usbLayout(Pool{ID: "old", Name: "A", FS: "exfat", Disks: []string{"sda"}}))
+	s.watchUSB(usbLayout(Pool{ID: "new", Name: "B", FS: "ext4", Disks: []string{"sda"}}))
+	if len(n) != 0 {
+		t.Fatalf("new pool on the same drive noted %v", n)
+	}
+	// a drive YesNAS itself is changing may drop out for a moment
+	s.hush([]string{"sda"}, time.Now().Add(time.Minute))
+	l := usbLayout()
+	l.Disks = l.Disks[1:]
+	s.watchUSB(l)
+	if len(n) != 0 {
+		t.Fatalf("own change noted %v", n)
 	}
 }

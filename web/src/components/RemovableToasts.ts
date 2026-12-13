@@ -9,16 +9,19 @@ import { toast } from '../lib/toast'
 /** Toasts with a button stay a bit longer so there's time to click */
 const STAY = 10_000
 
-/** "Open" goes straight to this drive: finds the mounted external drive by the name in the toast; if not found, goes to Files */
+/** "Open" goes straight to this drive: finds the mounted external drive by the name in the toast */
 function openLink(msg: string) {
   const pool = disks
     .get()
     ?.pools.filter((p) => p.mount && msg.includes(p.name))
     .sort((a, b) => b.name.length - a.name.length)[0]
-  return pool ? `#/files?path=${encodeURIComponent(pool.mount).replaceAll('%2F', '/')}` : '#/files'
+  return pool && `#/files?path=${encodeURIComponent(pool.mount).replaceAll('%2F', '/')}`
 }
 
-/** Show a toast when an external drive is plugged in or removed; only for people who manage storage, none for events from before the page opened */
+/** "Set up" only while an empty external drive is plugged in; a drive that was pulled out has nothing to set up */
+const blankIn = () => !!disks.get()?.disks.some((d) => d.kind === 'USB' && d.empty && !d.system)
+
+/** Show a toast when an external drive is plugged in, pulled out, or fails to mount; only for people who manage storage, none for events from before the page opened */
 export function useRemovableToasts() {
   // The events' source is already translated on the server to the page's language, same as t`External storage`
   const allowed = useCan()('storage')
@@ -39,16 +42,11 @@ export function useRemovableToasts() {
       // "Files" lists the storages, which change along with plugging and unplugging
       if (fresh.length) void loadHome()
       for (const e of fresh) {
-        if (e.level === 'ok')
-          toast.ok(e.msg, {
-            duration: STAY,
-            action: { label: t`Open`, onClick: () => navigate(openLink(e.msg)) },
-          })
-        else if (e.level === 'info')
-          toast.info(e.msg, {
-            duration: STAY,
-            action: { label: t`Set up`, onClick: () => navigate('#/nas') },
-          })
+        const link = e.level === 'ok' ? openLink(e.msg) : undefined
+        if (link) toast.ok(e.msg, { duration: STAY, action: { label: t`Open`, onClick: () => navigate(link) } })
+        else if (e.level === 'ok') toast.ok(e.msg)
+        else if (e.level === 'info' && blankIn()) toast.info(e.msg, { duration: STAY, action: { label: t`Set up`, onClick: () => navigate('#/nas') } })
+        else if (e.level === 'info') toast.info(e.msg)
         else toast.warn(e.msg, { duration: STAY })
       }
     }
