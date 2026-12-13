@@ -8,7 +8,17 @@ import { confirm } from '../../../lib/confirm'
 import { ago, bytes } from '../../../lib/format'
 import { useStore } from '../../../lib/store'
 import type { Props } from './utils'
-import { t } from '../../../lib/i18n'
+import { isEn, t } from '../../../lib/i18n'
+
+/** Release notes list every item in Chinese and in English; show the lines in the page's language, or all of them when there are none */
+function noteLines(notes: string) {
+  const all = notes
+    .split('\n')
+    .map((l) => l.replace(/^\s*[-*•·]\s*/, '').trim())
+    .filter(Boolean)
+  const mine = all.filter((l) => /[\u3400-\u9fff]/.test(l) !== isEn)
+  return mine.length ? mine : all
+}
 
 export function Updates({ s }: Props) {
   const os = useStore(host)?.os ?? ''
@@ -145,11 +155,7 @@ export function Updates({ s }: Props) {
 
       <Dialog open={notes} onClose={() => setNotes(false)} title={t`YesNAS ${next?.version ?? ''}`} desc={next?.publishedAt ? ago(Date.parse(next.publishedAt)) : undefined} footer={<Button variant="primary" onClick={() => setNotes(false)}>{t`Done`}</Button>}>
         <ul className="space-y-2 text-sm leading-6">
-          {next?.notes
-            .split('\n')
-            .map((l) => l.replace(/^\s*[-*•·]\s*/, '').trim())
-            .filter(Boolean)
-            .map((l, i) => (
+          {noteLines(next?.notes ?? '').map((l, i) => (
               <li key={i} className="flex gap-2">
                 <span aria-hidden="true" className="mt-2.5 size-1 shrink-0 rounded-full bg-sub" />
                 {l}
