@@ -3,7 +3,7 @@ import { ai, installDriver, loadAi, saveAi, type Ai } from '../../../api/search'
 import { power } from '../../../api/system'
 import { WHEN, whenAt, whenText } from '../../../components/TaskControls'
 import { SettingRow, SettingsPanel } from '../../../components/Settings'
-import { Segmented, Select } from '../../../components/form'
+import { Select } from '../../../components/form'
 import { Dialog } from '../../../components/overlay'
 import { Button, Toggle } from '../../../components/ui'
 import { cn } from '../../../lib/cn'
@@ -75,12 +75,20 @@ export function SmartLook() {
     if (d?.error) return <span className="text-red-300">{t`Driver installation failed: ${d.error}`}</span>
     if (d && !d.kept) return <span className="text-orange-300">{t`Save the system to a storage pool to download the graphics driver`}</span>
     if (a?.hint) return <span className="text-orange-300">{a.hint}</span>
-    // the service names the card only by maker (Intel GPU · OpenVINO); show its model in front of the engine instead
-    const dev = a?.device || 'CPU'
-    return a?.card && dev.includes(' · ') ? [a.card, a.link, ...dev.split(' · ').slice(1)].filter(Boolean).join(' · ') : dev
+    // with a graphics card the dropdown names both, so the speeds go here; without one, name the processor
+    if (!a?.gpu) return a?.cpu || a?.device || 'CPU'
+    return compare()
   }
-  // Time per image on each, so the two can be compared; shown once that one has recognized some images
-  const per = (ms?: number) => (ms ? ' ' + t`${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)} s/image` : '')
+  // Time per image on each, measured by the server in the background once both can be used
+  const sec = (ms: number) => t`${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)} s/image`
+  const compare = () => {
+    const g = a?.speed?.gpu
+    const c = a?.speed?.cpu
+    if (!g || !c) return t`Timing the graphics card and the CPU…`
+    const x = g < c ? c / g : g / c
+    const faster = x < 1.15 ? t`About the same` : g < c ? t`Graphics card ${x.toFixed(1)}× faster` : t`CPU ${x.toFixed(1)}× faster`
+    return t`Graphics card ${sec(g)} · CPU ${sec(c)} · ${faster}`
+  }
 
   return (
     <SettingsPanel id="sys-ai" title={t`Smart recognition`}>
@@ -111,15 +119,16 @@ export function SmartLook() {
           </SettingRow>
           <SettingRow title={t`Acceleration`} desc={accel()}>
             {a.gpu && (
-              <Segmented
+              <Select
                 size="sm"
                 label={t`Acceleration`}
                 value={a.use === 'cpu' ? 'cpu' : 'gpu'}
                 onChange={(use) => void saveAi({ use }, use === 'cpu' ? t`Recognizing with the CPU` : t`Recognizing with the graphics card`)}
                 options={[
-                  { id: 'gpu', name: t`Graphics card` + per(a.speed?.gpu) },
-                  { id: 'cpu', name: 'CPU' + per(a.speed?.cpu) },
+                  { id: 'gpu', name: [a.card || t`Graphics card`, a.link].filter(Boolean).join(' · ') },
+                  { id: 'cpu', name: a.cpu || 'CPU' },
                 ]}
+                className="w-56"
               />
             )}
             {d && d.kept && !d.busy && !d.restart && (

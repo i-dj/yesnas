@@ -33,3 +33,17 @@ func TestLinkOf(t *testing.T) {
 		t.Errorf("built-in graphics: got %q", got)
 	}
 }
+
+func TestCPUName(t *testing.T) {
+	for in, want := range map[string]string{
+		"12th Gen Intel(R) Core(TM) i5-1235U":     "Intel Core i5-1235U",
+		"Intel(R) N100":                           "Intel N100",
+		"AMD Ryzen 7 5800H with Radeon Graphics":  "AMD Ryzen 7 5800H with Radeon Graphics",
+		"Intel(R) Celeron(R) CPU J4125 @ 2.00GHz": "Intel Celeron J4125",
+		"AMD Ryzen 9 7950X 16-Core Processor":     "AMD Ryzen 9 7950X",
+	} {
+		if got := cpuName(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}

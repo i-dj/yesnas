@@ -83,3 +83,22 @@ func linkOf(dir string) string {
 	}
 	return "PCIe " + gen + " ×" + width
 }
+
+// noise is what processor names carry that says nothing about the model.
+var noise = regexp.MustCompile(`\(R\)|\(TM\)|\(tm\)|^\d+(st|nd|rd|th) Gen |\s+CPU\b|\s+Processor\b|\s*@.*$|\s+\d+-Core\b`)
+
+// cpuName is a short processor name, e.g. Intel Core i5-1235U from 12th Gen Intel(R) Core(TM) i5-1235U.
+func cpuName(s string) string {
+	return strings.Join(strings.Fields(noise.ReplaceAllString(strings.TrimSpace(s), "")), " ")
+}
+
+// CPU is this machine's processor name; empty when /proc/cpuinfo doesn't give one (such as some ARM boards).
+func CPU() string {
+	b, _ := os.ReadFile("/proc/cpuinfo")
+	for l := range strings.Lines(string(b)) {
+		if k, v, ok := strings.Cut(l, ":"); ok && strings.TrimSpace(k) == "model name" {
+			return cpuName(v)
+		}
+	}
+	return ""
+}

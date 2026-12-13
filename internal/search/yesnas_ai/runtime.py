@@ -201,7 +201,7 @@ def describe() -> str:
     return names.get(providers()[0], "CPU")
 
 
-_speed_path = MODEL_DIR / "speed.json"
+_speed_path = MODEL_DIR / "timing.json"  # timed side by side by /bench
 _speed: dict | None = None
 
 
@@ -215,16 +215,11 @@ def _speeds() -> dict:
     return _speed
 
 
-def note_speed(ms: float) -> None:
-    """Average time per image on what is computing now (gpu or cpu), so the two can be compared on the web UI.
-    A slow outlier, such as the first image after a model loads, is left out once there is an average."""
-    key = "cpu" if providers()[0] == "CPUExecutionProvider" else "gpu"
+def put_speed(key: str, ms: float) -> None:
+    """A measured time per image, replacing the average"""
     with _lock:
         s = _speeds()
-        old = s.get(key)
-        if old is not None and ms > old * 5:
-            return
-        s[key] = round(ms if old is None else old * 0.9 + ms * 0.1, 1)
+        s[key] = round(ms, 1)
         try:
             MODEL_DIR.mkdir(parents=True, exist_ok=True)
             _speed_path.write_text(json.dumps(s))

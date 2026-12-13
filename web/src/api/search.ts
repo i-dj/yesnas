@@ -20,6 +20,7 @@ export type Ai = {
   /** What the user chose to compute with */ use: 'auto' | 'gpu' | 'cpu'
   /** A graphics card it can use is there */ gpu: boolean
   /** The graphics card model */ card: string
+  /** The processor model */ cpu: string
   /** How it is connected, e.g. PCIe 4.0 ×16; empty for built-in graphics */ link: string
   /** Average milliseconds per image on each, once measured */ speed: { gpu?: number; cpu?: number } | null
   /** What to do if the graphics driver isn't installed properly */ hint: string

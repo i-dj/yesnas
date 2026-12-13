@@ -90,6 +90,18 @@ class Slots:
             self.busy -= 1
             self.cond.notify_all()
 
+    def take_all(self) -> None:
+        """Wait until nothing is being computed, then keep everything else waiting until give_back"""
+        with self.cond:
+            while self.busy:
+                self.cond.wait()
+            self.busy = 1 << 30
+
+    def give_back(self) -> None:
+        with self.cond:
+            self.busy = 0
+            self.cond.notify_all()
+
 
 _slots = Slots()
 
@@ -369,6 +381,45 @@ def put_config(
     return get_config()
 
 
+def _unload() -> None:
+    global _ocr_model
+    with _ocr_lock:
+        _ocr_model = None
+    with _face_lock:
+        _face_models.clear()
+    with _clip_lock:
+        _clip_models.clear()
+
+
+@app.post("/bench", dependencies=[Depends(check_token)])
+def bench(tasks: str = Form(...)) -> dict:
+    """Time the same work on the graphics card and on the CPU, so the two can be compared on the web UI.
+    Holds every slot, so no other image is recognized meanwhile; the setting is put back after."""
+    wanted = json.loads(tasks)
+    if not _gpu_usable():
+        return get_config()
+    img = np.random.default_rng(1).integers(0, 255, (768, 1024, 3), dtype=np.uint8)
+    pref = runtime.device_pref()
+    _slots.take_all()
+    try:
+        for dev in ("gpu", "cpu"):
+            runtime.set_device_pref(dev)
+            _unload()
+            if "clip" in wanted:  # load it here: a request would only start loading it in the background
+                clip_model((wanted["clip"] or {}).get("model") or DEFAULT_CLIP_MODEL)
+            analyze(img, wanted, "bench", {"model_ids": {}})  # the first one warms up
+            start = time.perf_counter()
+            for _ in range(3):
+                analyze(img, wanted, "bench", {"model_ids": {}})
+            runtime.put_speed(dev, (time.perf_counter() - start) * 1000 / 3)
+    finally:
+        runtime.set_device_pref(pref)
+        _unload()
+        _slots.give_back()
+        release_memory()
+    return get_config()
+
+
 @app.post("/predict", dependencies=[Depends(check_token)])
 def predict(image: UploadFile | None = File(None), tasks: str = Form(...)) -> dict:
     try:
@@ -407,9 +458,7 @@ def predict(image: UploadFile | None = File(None), tasks: str = Form(...)) -> di
 
     result["image"] = {"width": img.shape[1], "height": img.shape[0]}
     with _slots:
-        start = time.perf_counter()
         analyze(img, wanted, image.filename, result)
-        runtime.note_speed((time.perf_counter() - start) * 1000)
     return result
 
 

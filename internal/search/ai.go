@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"yesnas/internal/gpu"
@@ -125,6 +126,33 @@ func (s *Service) predict(ctx context.Context, pic []byte, jobs map[string]any) 
 	}
 	_ = w.Close()
 	return a, s.ask(ctx, http.MethodPost, "/predict", w.FormDataContentType(), &b, &a)
+}
+
+// timeBoth times the same work on the graphics card and the CPU in the background, once both can be used and
+// either has no time yet, at most every half hour; the times show in the settings.
+func (s *Service) timeBoth(speed map[string]float64) {
+	if speed["gpu"] > 0 && speed["cpu"] > 0 {
+		return
+	}
+	s.mu.Lock()
+	if time.Since(s.timed) < 30*time.Minute {
+		s.mu.Unlock()
+		return
+	}
+	s.timed = time.Now()
+	s.mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		var b bytes.Buffer
+		w := multipart.NewWriter(&b)
+		want, _ := json.Marshal(map[string]any{"clip": map[string]string{"model": s.prefs().Model}, "ocr": struct{}{}})
+		_ = w.WriteField("tasks", string(want))
+		_ = w.Close()
+		if err := s.ask(ctx, http.MethodPost, "/bench", w.FormDataContentType(), &b, nil); err != nil {
+			slog.Warn("timing the graphics card", "err", err)
+		}
+	}()
 }
 
 func (s *Service) models(ctx context.Context) ([]model, error) {
@@ -296,12 +324,14 @@ var catalog = []model{
 
 // answered notes whether the running recognition service answered. One that hasn't for a while, say still on a port
 // from before a reinstall, is restarted with the current settings, at most every few minutes.
-func (s *Service) answered(ok bool) {
+// A service that is busy, such as loading models onto a graphics card for the first time, can take minutes to answer:
+// only one that refuses the connection (nothing listening on its port) is restarted.
+func (s *Service) answered(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
 	switch {
-	case ok:
+	case !errors.Is(err, syscall.ECONNREFUSED):
 		s.silent = time.Time{}
 	case s.silent.IsZero():
 		s.silent = now
@@ -325,7 +355,8 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 		Gpu    bool               `json:"gpu"`    // a graphics card the service can use is there, so there is a choice
 		Card   string             `json:"card"`   // the graphics card model, e.g. Intel UHD Graphics
 		Link   string             `json:"link"`   // how it is connected, e.g. PCIe 4.0 ×16; empty for built-in graphics
-		Speed  map[string]float64 `json:"speed"`  // average milliseconds per image on gpu and cpu, those measured
+		Speed  map[string]float64 `json:"speed"`
+		CPU    string             `json:"cpu"`    // the processor model, e.g. Intel Core i5-1235U  // average milliseconds per image on gpu and cpu, those measured
 		Hint   string             `json:"hint"`   // what to do when the GPU driver is not set up properly
 		Driver *driverView        `json:"driver"` // the graphics card driver that can be installed here; null when not needed
 		Model  string             `json:"model"`
@@ -348,11 +379,21 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 		if running(r.Context()) {
 			out.State = "starting"
 			list, err := s.models(r.Context())
-			s.answered(err == nil)
+			s.answered(err)
+			s.mu.Lock()
+			if err == nil {
+				s.okAt, s.list = time.Now(), list
+			} else if !errors.Is(err, syscall.ECONNREFUSED) && time.Since(s.okAt) < 15*time.Minute {
+				list, err = s.list, nil // busy rather than gone: it answered a moment ago
+			}
+			s.mu.Unlock()
 			if err == nil {
 				out.State, out.Models = "on", list
+				// a busy service may not answer; the page should not wait for it
+				ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+				defer cancel()
 				var h struct{ Device string }
-				if s.ask(r.Context(), http.MethodGet, "/health", "", nil, &h) == nil {
+				if s.ask(ctx, http.MethodGet, "/health", "", nil, &h) == nil {
 					out.Device = h.Device
 				}
 				var c struct {
@@ -360,8 +401,12 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 					Gpu    struct{ Available bool }
 					Speed  map[string]float64
 				}
-				if s.ask(r.Context(), http.MethodGet, "/config", "", nil, &c) == nil {
+				if s.ask(ctx, http.MethodGet, "/config", "", nil, &c) == nil {
 					out.Use, out.Gpu, out.Card, out.Link, out.Speed = c.Device, c.Gpu.Available, gpu.Model(), gpu.Link(), c.Speed
+					out.CPU = gpu.CPU()
+					if c.Gpu.Available && !p.Off {
+						s.timeBoth(c.Speed)
+					}
 				}
 				out.Hint = detect().Hint
 				out.Driver = s.driver(r)

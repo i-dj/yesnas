@@ -78,8 +78,11 @@ type Service struct {
 	stale  bool
 	asked  map[string][]float32 // vectors of searched words
 	short  int                  // free memory (MB) recognition is waiting for; 0 when not waiting for memory
-	silent time.Time            // since when the recognition service has been running without answering; zero when it answers
+	silent time.Time            // since when nothing has been listening on the recognition service's port; zero when it is
+	okAt   time.Time            // when the recognition service last answered
+	list   []model              // what it answered then, shown while it is too busy to answer
 	kicked time.Time            // when it was last restarted for not answering
+	timed  time.Time            // when the graphics card and CPU were last timed against each other
 }
 
 func New(ctx context.Context, db *sql.DB, store *settings.Store, f Files, d Docker, t Tasks, self func(string) bool) (*Service, error) {
