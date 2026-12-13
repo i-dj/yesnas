@@ -29,6 +29,9 @@ var accountName = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,23}$`)
 var bootDefault = map[string]string{"memory": "0", "usb": "1", "disk": "1"}
 
 // medium is where the boot drive's files are; when everything is loaded into memory, it is the copy in memory.
+// InstalledMark says the system was just installed on an internal drive, so a restart should start from it.
+const InstalledMark = "/run/yesnas-boot/installed"
+
 func medium() (string, error) {
 	for _, d := range []string{"/run/live/usb", "/run/live/medium"} {
 		if _, err := os.Stat(d + "/live/filesystem.squashfs"); err == nil {
@@ -128,6 +131,12 @@ func (m *Manager) bootDrive(ctx context.Context, tree []block, disk, name string
 // installOn does both: kept means the system is already saved on a pool and the new drive only boots it; otherwise the changes since this boot are saved to the new pool on the drive.
 func (m *Manager) installOn(ctx context.Context, tree []block, disk, name string, kept, rest bool) (err error) {
 	_ = os.Remove(ProgressFile)
+	defer func() {
+		if err == nil { // the next start is from the drive, not the USB stick; see sameBoot in internal/admin
+			_ = os.MkdirAll(filepath.Dir(InstalledMark), 0o700)
+			_ = os.WriteFile(InstalledMark, nil, 0o600)
+		}
+	}()
 	if _, err := os.Stat(persistTool); err != nil {
 		return errors.New("Only the USB system can be installed to a drive")
 	}

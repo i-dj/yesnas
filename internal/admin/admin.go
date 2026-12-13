@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"yesnas/internal/own"
+	"yesnas/internal/pools"
 	"yesnas/internal/procinfo"
 	"yesnas/internal/sys"
 )
@@ -287,12 +288,50 @@ func upgrade(ctx context.Context) error {
 
 // later runs after a short wait so the web page gets the result first.
 func later(verb string) error {
+	if verb == "reboot" {
+		sameBoot()
+	}
 	time.AfterFunc(2*time.Second, func() {
 		if err := sys.Run(context.Background(), "systemctl", verb); err != nil {
 			slog.Error(verb, "err", err)
 		}
 	})
 	return nil
+}
+
+// sameBoot makes the next start use the boot entry this one came from, when that was a USB stick.
+// A stick is often picked in a one-time boot menu; restarting by the firmware's own order may then start
+// an older YesNAS installed on an internal drive. Not after installing on a drive, which should start next.
+func sameBoot() {
+	if _, err := os.Stat(pools.InstalledMark); err == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	src := ""
+	for _, dir := range []string{"/run/live/usb", "/run/live/medium"} {
+		if out, err := exec.CommandContext(ctx, "findmnt", "-no", "SOURCE", "--mountpoint", dir).Output(); err == nil && strings.HasPrefix(string(out), "/dev/") {
+			src = strings.TrimSpace(string(out))
+			break
+		}
+	}
+	if src == "" {
+		return
+	}
+	if tran, err := exec.CommandContext(ctx, "lsblk", "-sno", "TRAN", src).Output(); err != nil || !strings.Contains(string(tran), "usb") {
+		return
+	}
+	out, err := exec.CommandContext(ctx, "efibootmgr").Output()
+	if err != nil {
+		return
+	}
+	for line := range strings.Lines(string(out)) {
+		if cur, ok := strings.CutPrefix(strings.TrimSpace(line), "BootCurrent: "); ok {
+			if err := exec.CommandContext(ctx, "efibootmgr", "--bootnext", cur).Run(); err != nil {
+				slog.Warn("set the next boot entry", "err", err)
+			}
+		}
+	}
 }
 
 // write writes a temp file and then renames it, so a power loss never leaves half a file.

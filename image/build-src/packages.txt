@@ -6,6 +6,8 @@ linux-image-generic
 initramfs-tools
 live-boot
 live-boot-initramfs-tools
+# a restart goes back to the USB stick it started from, not to an older YesNAS on an internal drive
+efibootmgr
 systemd-sysv
 systemd-resolved
 libpam-systemd

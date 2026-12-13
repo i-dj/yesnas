@@ -8,6 +8,18 @@ rm -f "$error"
 [ "$(findmnt -no FSTYPE --mountpoint /run/live/medium)" = vfat ] && exit 0
 mountpoint -q /run/live/usb && exit 0
 mkdir -p /run/live/usb
+# GRUB names the partition it booted from; an internal drive with YesNAS installed has the same files, so matching them can pick it
+for word in $(cat /proc/cmdline); do
+    case $word in
+        live-media=/dev/disk/by-uuid/?*)
+            dev=$(readlink -f "${word#live-media=}")
+            if [ -b "$dev" ] && mount -o ro,noatime "$dev" /run/live/usb 2>/dev/null; then
+                [ -f /run/live/usb/live/filesystem.squashfs ] && exit 0
+                umount /run/live/usb
+            fi
+            ;;
+    esac
+done
 for dev in $(lsblk -nrpo NAME,FSTYPE | awk '$2 == "vfat" { print $1 }'); do
     mount -o ro,noatime "$dev" /run/live/usb 2>/dev/null || continue
     # with two YesNAS USB sticks in one machine, use the one whose contents match this boot

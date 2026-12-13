@@ -65,7 +65,10 @@ export function Setup() {
       <header className="relative flex h-[clamp(56px,9vh,80px)] shrink-0 items-center justify-between px-6 sm:px-12">
         <span className={cn('flex items-center gap-2.5 text-[15px] font-semibold tracking-wide text-ink transition-opacity duration-500', step === 'welcome' && 'opacity-0')}>
           <img src="/brand/logo.svg" alt="" className="size-7" />
-          YesNAS
+          <span className="flex flex-col leading-tight">
+            YesNAS
+            {info?.version && <span className="font-mono text-[11px] font-normal tracking-normal text-mute">{info.version}</span>}
+          </span>
         </span>
         <div className="flex items-center gap-5 sm:gap-8">
           {at >= 0 && (
@@ -128,6 +131,7 @@ function Welcome({ lost, found, ready, onFresh, onNext }: { lost: boolean; found
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
   const [since, setSince] = useState(0)
+  const [greeted, setGreeted] = useState(false) // the welcome comes first, then the saved systems found
   const use = async (pool: string) => {
     setBusy(pool)
     setErr('')
@@ -161,7 +165,7 @@ function Welcome({ lost, found, ready, onFresh, onNext }: { lost: boolean; found
     if (ok) (onFresh(), onNext())
   }
   if (since) return <Restarting since={since} unplug={false} />
-  if (found.length)
+  if (found.length && greeted)
     return (
       <div className="relative flex flex-1 flex-col items-center px-6 pt-[clamp(8px,9vh,110px)] text-center">
         <img src="/brand/logo.svg" alt="" className="relative size-16 animate-rise" />
@@ -201,7 +205,7 @@ function Welcome({ lost, found, ready, onFresh, onNext }: { lost: boolean; found
         type="button"
         autoFocus
         disabled={!ready}
-        onClick={onNext}
+        onClick={() => (found.length ? setGreeted(true) : onNext())}
         className="mt-10 h-12 animate-rise disabled:opacity-40 rounded-full bg-accent px-10 text-[15px] font-medium text-white shadow-[0_0_48px_-6px_rgba(76,141,255,0.65)] transition hover:bg-[#5d99ff] hover:shadow-[0_0_64px_-6px_rgba(76,141,255,0.9)] focus-visible:outline-offset-4 [animation-delay:360ms]"
       >
         {t`Get started`}
@@ -327,7 +331,7 @@ function ModePage({
                 strokeWidth={1.3}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className={cn('row-span-3 size-10 transition-colors sm:mx-auto sm:size-[clamp(40px,7vh,56px)] duration-300', on ? 'text-accent' : 'text-sub group-enabled:group-hover:text-ink')}
+                className={cn('row-span-4 size-10 transition-colors sm:mx-auto sm:size-[clamp(40px,7vh,56px)] duration-300', on ? 'text-accent' : 'text-sub group-enabled:group-hover:text-ink')}
               >
                 {m.art}
               </svg>
@@ -335,6 +339,7 @@ function ModePage({
               <span className={cn('mt-1 block text-[13px]', m.id === best && !no ? 'text-accent' : 'text-sub')}>
                 {no || (usb ? t`Runs from the USB stick` : m.id === best ? t`Recommended` : m.tag)}
               </span>
+              <span className="mt-2 block text-[13px] text-ink sm:hidden">{m.good}</span>
               <span className="mt-6 hidden sm:block">
                 {[
                   [t`Advantage`, m.good],

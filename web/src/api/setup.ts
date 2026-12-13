@@ -6,7 +6,7 @@ import type { Disk, Pool } from './types'
 /** Setup wizard of the USB stick system */
 export type Mode = 'disk' | 'memory' | 'usb'
 /** install means the system can be installed on this drive, used means it has content and must be erased before use; spare is unused space on the boot USB stick */
-export type SetupInfo = { disks: (Disk & { install: boolean; used: boolean })[]; pools: Pool[]; parts: Disk[]; usb: boolean; spare: number; mem: number; found: Saved[] }
+export type SetupInfo = { disks: (Disk & { install: boolean; used: boolean })[]; pools: Pool[]; parts: Disk[]; usb: boolean; spare: number; mem: number; found: Saved[]; version: string }
 /** A system saved earlier on a pool, found by a new USB stick at boot; used is in Unix seconds */
 export type Saved = { pool: string; name: string; used: number }
 /** fresh: erase the systems saved earlier first */

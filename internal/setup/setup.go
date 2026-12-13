@@ -18,6 +18,7 @@ import (
 	"yesnas/internal/i18n"
 	"yesnas/internal/pools"
 	"yesnas/internal/storage"
+	"yesnas/internal/update"
 )
 
 const source = "System"
@@ -106,7 +107,8 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request) {
 		Spare uint64         `json:"spare"` // unused space on the USB stick
 		Mem   uint64         `json:"mem"`
 		Found []savedView    `json:"found"` // systems saved earlier, found at boot
-	}{Disks: []disk{}, Pools: []storage.Pool{}, Parts: []storage.Disk{}, USB: usb, Mem: memory(), Found: []savedView{}}
+		Ver   string         `json:"version"`
+	}{Disks: []disk{}, Pools: []storage.Pool{}, Parts: []storage.Disk{}, USB: usb, Mem: memory(), Found: []savedView{}, Ver: update.Version}
 	if usb {
 		out.Spare = boot.Spare()
 	}

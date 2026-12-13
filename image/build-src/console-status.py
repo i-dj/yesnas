@@ -126,6 +126,43 @@ def uptime(minutes):
     return plural(minutes, "minute")
 
 
+class BootFrom:
+    """Which drive this start came from: with YesNAS on both a USB stick and an internal drive, the screen says which one runs."""
+
+    def __init__(self):
+        self.text = None
+
+    def line(self):
+        if self.text is None:
+            self.text = self.find()
+        return field("Boot", self.text) if self.text else ""
+
+    @staticmethod
+    def find():
+        source = ""
+        for where in ("/run/live/usb", "/run/live/medium"):
+            try:
+                out = subprocess.run(["findmnt", "-no", "SOURCE", "--mountpoint", where], capture_output=True, text=True, timeout=5).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                out = ""
+            if out.startswith("/dev/"):
+                source = out
+                break
+        if not source:
+            return ""
+        try:
+            disk = subprocess.run(["lsblk", "-ndo", "PKNAME", source], capture_output=True, text=True, timeout=5).stdout.strip()
+            info = json.loads(subprocess.run(["lsblk", "-Jdno", "TRAN,MODEL", "/dev/" + disk], capture_output=True, text=True, timeout=5).stdout)["blockdevices"][0]
+        except (OSError, subprocess.SubprocessError, ValueError, LookupError):
+            return ""
+        what = "USB stick" if info.get("tran") == "usb" else "Internal drive"
+        model = " ".join((info.get("model") or "").split())
+        return paint(what, WHITE) + (paint("  " + model, GRAY) if model else "")
+
+
+boot_from = BootFrom()
+
+
 def storage_line():
     state = read("/run/live/yesnas-storage-status", "temporary").split()[0]
     if Path("/run/live/yesnas-persist-pending").exists():
@@ -280,7 +317,7 @@ boot = BootSteps()
 
 def status_details():
     wifi = wifi_state()
-    rows = [storage_line()]
+    rows = [line for line in (boot_from.line(), storage_line()) if line]
     if wifi != "Disabled":
         rows.append(field("Wi-Fi", paint(wifi, OK if wifi.startswith("Connected") else WARN)))
     rows.append(field("Uptime", uptime(int(time.monotonic()) // 60)))
