@@ -341,7 +341,7 @@ function Analysis({
           {list === 'dupes' ? (
             dupes.map((d) => <DupeRow key={d.paths[0]} {...d} />)
           ) : (
-            <ItemList list={list === 'files' ? files : list === 'old' ? old : (groups.find((g) => g.kind === list)?.items ?? [])} total={root.used} where={root.path} onOpen={open} />
+            <ItemList list={list === 'files' ? files : list === 'old' ? old : (groups.find((g) => g.kind === list)?.items ?? [])} total={root.used} onOpen={open} />
           )}
         </>
       )
@@ -408,7 +408,7 @@ function Analysis({
                   {peek === 'dupes' ? (
                     dupes.map((d) => <DupeRow key={d.paths[0]} {...d} />)
                   ) : (
-                    <ItemList list={peek === 'old' ? old : (groups.find((g) => g.kind === peek)?.items ?? [])} total={root.used} where={root.path} onOpen={open} />
+                    <ItemList list={peek === 'old' ? old : (groups.find((g) => g.kind === peek)?.items ?? [])} total={root.used} onOpen={open} />
                   )}
                 </div>
               </div>
@@ -471,7 +471,7 @@ function Analysis({
         {files.length > 0 && (
           <Card title={t`Large files`} aside={<span className="tabular-nums">{t`${files.length} items`}</span>} className={TALL}>
             <div data-keep="space-files" className={SCROLL}>
-              <ItemList list={files} total={root.used} where={root.path} onOpen={open} />
+              <ItemList list={files} total={root.used} onOpen={open} />
             </div>
           </Card>
         )}
