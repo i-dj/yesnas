@@ -247,6 +247,11 @@ export function poolItems(p: Pool, busy: boolean, pick: (s: DiskPick) => void): 
   ]
 }
 
+/** Blink the drive's light for 30 seconds, to find it in the case */
+export async function locateDisk(d: Disk) {
+  if (await ready()) void manage('locate', t`The light of ${d.bay} blinks for 30 seconds`, { disks: [d.id] })
+}
+
 export async function testDisk(d: Disk, full = false) {
   if (!(await ready())) return
   const hours = Math.max(1, Math.round((d.size / 1e12) * (d.kind === 'HDD' ? 1.5 : 0.3)))

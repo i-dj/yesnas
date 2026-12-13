@@ -35,6 +35,7 @@ var ops = map[string]op{
 	"key":     {"Back up key", "Back up the key for %s", "back up the key"},
 	"test":    {"Test drive", "Test drive %s", "test it"},
 	"wipe":    {"Erase drive", "Erase drive %s", "erase it"},
+	"locate":  {"Locate drive", "Locate drive %s", "locate it"},
 	"system":  {"Keep system", "Keep the system on %s", "keep the system there"},
 }
 

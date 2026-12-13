@@ -3,7 +3,8 @@ import { toast } from '../lib/toast'
 import { disks } from './live'
 import { t } from '../lib/i18n'
 
-export type PoolAction = 'mount' | 'unmount' | 'eject' | 'rename' | 'create' | 'format' | 'delete' | 'expand' | 'replace' | 'spare' | 'unspare' | 'scrub' | 'bench' | 'key' | 'test' | 'wipe' | 'system'
+export type PoolAction =
+  'mount' | 'unmount' | 'eject' | 'rename' | 'create' | 'format' | 'delete' | 'expand' | 'replace' | 'spare' | 'unspare' | 'scrub' | 'bench' | 'key' | 'test' | 'wipe' | 'system' | 'locate'
 type Body = { pool?: string; name?: string; disks?: string[]; from?: string; level?: string; fs?: string; enc?: boolean; full?: boolean; system?: boolean }
 
 const DOING: Partial<Record<PoolAction, string>> = { mount: t`Mounting…`, unmount: t`Unmounting…`, eject: t`Ejecting`, format: t`Formatting…`, delete: t`Deleting…`, bench: t`Testing speed…` }

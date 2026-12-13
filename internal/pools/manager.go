@@ -124,6 +124,8 @@ func (m *Manager) do(ctx context.Context, action string, r Request) (string, err
 		return "Erased the old saved system", persist(ctx, "--forget", r.Pool)
 	case "test":
 		return "Started testing drive " + disk, m.test(ctx, tree, disk, r.Full)
+	case "locate":
+		return "Blinking the light of drive " + disk, locate(tree, disk)
 	case "wipe":
 		return "Erased drive " + disk, wipeOld(ctx, tree, disk)
 	}

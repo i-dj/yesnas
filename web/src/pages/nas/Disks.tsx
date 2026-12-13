@@ -17,7 +17,7 @@ import { useStore } from '../../lib/store'
 import { CreatePoolDialog } from './CreatePoolDialog'
 import { DiskDetail } from './DiskDetail'
 import { DriveShape } from './DriveShape'
-import { ready, testDisk, wipeDisk } from './poolActions'
+import { locateDisk, ready, testDisk, wipeDisk } from './poolActions'
 import { byBay, diskTone, isHot, modelOf } from './poolUtils'
 import { SmartDialog } from './SmartDialog'
 
@@ -73,6 +73,7 @@ export function Disks({ layout }: { layout: Layout }) {
     return [
       { label: t`Quick test`, icon: ICON.shield, disabled: off, onSelect: () => testDisk(d) },
       { label: t`Full test`, icon: ICON.search, disabled: off, onSelect: () => testDisk(d, true) },
+      { label: t`Locate`, icon: ICON.eye, onSelect: () => locateDisk(d) },
       { label: t`Copy serial number`, icon: ICON.copy, disabled: !d.serial, onSelect: () => copyText(d.serial, t`Serial number copied`) },
       ...(d.empty ? [{ label: t`New storage pool`, icon: ICON.plus, onSelect: async () => setCreating(await ready()) }] : []),
       ...(d.old ? [{ divider: true as const }, { label: t`Erase drive`, icon: ICON.trash, danger: true, disabled: off, onSelect: () => wipeDisk(d) }] : []),

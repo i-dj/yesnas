@@ -27,7 +27,7 @@ import (
 // Test instances use YESNAS_HELPER to switch to another address, so the real system is not touched.
 var HelperSocket = cmp.Or(os.Getenv("YESNAS_HELPER"), "/run/yesnas/helper.sock")
 
-var actions = []string{"mount", "unmount", "eject", "rename", "create", "format", "delete", "expand", "replace", "spare", "unspare", "scrub", "bench", "key", "test", "wipe", "system"}
+var actions = []string{"mount", "unmount", "eject", "rename", "create", "format", "delete", "expand", "replace", "spare", "unspare", "scrub", "bench", "key", "test", "wipe", "system", "locate"}
 
 func dialHelper(ctx context.Context, _, _ string) (net.Conn, error) {
 	return new(net.Dialer).DialContext(ctx, "unix", HelperSocket)
@@ -103,6 +103,10 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 	s.hush(changed, time.Now().Add(24*time.Hour))
 	end := s.begin(action, req)
 	out, err := CallHelper(ctx, action, body)
+	if action == "locate" && err != nil && err.Error() == "Unknown action" {
+		// the helper is older than this button; the version number did not change for it
+		err = errors.New("Update the storage helper to use Locate: " + SetupCommand())
+	}
 	err = friendly(err, s.target(req))
 	end(err)
 	if out.Key == "" {
@@ -112,6 +116,11 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 		s.poke()
 		s.rec.Record(events.Error, "Storage", fmt.Sprintf("%s failed: %s", what, err))
 		httpx.Fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	if action == "locate" {
+		// only a light blinks: nothing to log, and the drives didn't change
+		httpx.JSON(w, map[string]string{})
 		return
 	}
 	s.rec.Record(events.OK, "Storage", out.Message)

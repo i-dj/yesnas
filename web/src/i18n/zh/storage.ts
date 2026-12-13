@@ -250,6 +250,8 @@ export default {
   hours: '小时',
   'Total written': '累计写入',
   'Copy serial number': '复制序列号',
+  Locate: '定位',
+  'The light of {0} blinks for 30 seconds': '{0} 的指示灯会闪烁 30 秒',
   'Serial number copied': '序列号已复制',
   Interface: '接口',
   'Slot is limiting speed. This drive supports {0}': '插槽限速，这块硬盘支持 {0}',

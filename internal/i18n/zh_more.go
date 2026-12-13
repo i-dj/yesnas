@@ -131,6 +131,7 @@ func init() {
 		{"Back up key", "Back up the key for %s", "back up the key", "备份密钥|备份密钥"},
 		{"Test drive", "Test drive %s", "test it", "检测硬盘|检测"},
 		{"Erase drive", "Erase drive %s", "erase it", "清空硬盘|清空"},
+		{"Locate drive", "Locate drive %s", "locate it", "定位硬盘|定位"},
 		{"Keep system", "Keep the system on %s", "keep the system there", "保存系统设置到|保存系统设置"},
 	} {
 		zh, verb, _ := cut(o[3], "|")
