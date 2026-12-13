@@ -74,7 +74,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		places := s.places()
 		for i := range places {
 			// names like home directory, system drive and snapshots are chosen by the program and translated by language; those of storage pools and network storage are chosen by the user
-			if k := places[i].Kind; k == "home" || k == "system" || k == "snap" {
+			// the system drive comes from sharing without a kind; its root is / (Root isn't sent to the page)
+			if k := places[i].Kind; k == "home" || k == "system" || k == "snap" || places[i].Root == "/" {
 				places[i].Name = i18n.R(r, places[i].Name)
 			}
 		}
