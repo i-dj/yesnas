@@ -19,7 +19,6 @@ func init() {
 		"Couldn't edit task %s: %s %s":                  "修改任务 %s 失败：%s %s",
 		"%s → %s failed: %s":                            "%s → %s 失败：%s",
 		"%s → %s complete · %s":                         "%s → %s 完成 · %s",
-		"%s (in progress)":                              "%s（备份中）",
 		"Started backing up %s":                         "开始备份 %s",
 		"Incremental %s":                                "增量 %s",
 		"Full %s":                                       "完整 %s",

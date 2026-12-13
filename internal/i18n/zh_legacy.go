@@ -14,6 +14,8 @@ const (
 	DiskVMs        = "虚拟机"        // folder in a storage pool that holds VMs
 	DiskQuarantine = ".yesnas-隔离" // quarantine folder of the virus scan
 	DiskSysBackup  = "系统配置"       // folder of the system configuration inside backup versions
+	DiskWorking    = "备份中"        // start of the folder an unfinished backup is written in, the same in every language
+	DiskWorkingOld = "（备份中）"      // end of the task name in that folder, used briefly before it was the same in every language
 	SharePersonal  = "我的文件"       // name of the personal share in Samba and WebDAV
 	DecoyMark      = "YesNAS 防勒索诱饵文件：用来尽早发现勒索软件，请不要修改、改名或删除。\n"
 	OldManaged     = "# 由 YesNAS 管理\n" // first line of config files older versions wrote

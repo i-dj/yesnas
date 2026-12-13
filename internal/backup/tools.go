@@ -3,7 +3,6 @@ package backup
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -51,14 +50,19 @@ func folder(ms int64) string { return time.UnixMilli(ms).UTC().Format(stamp) }
 // hidden starts the name of the folder an unfinished backup was written in by older versions.
 const hidden = ".partial-"
 
-// unsafe are characters a folder name can't have on Windows, SMB or macOS.
-var unsafe = strings.NewReplacer("/", " ", "\\", " ", ":", " ", "*", " ", "?", " ", "\"", " ", "<", " ", ">", " ", "|", " ")
-
-// workName names the visible folder an unfinished backup is written in, such as "Photos (in progress)-4821":
+// workName is the visible folder an unfinished backup is written in, i18n.DiskWorking and the job suffix:
 // people browsing the share see a backup is under way, and only when it is complete is it renamed to a version.
-func (j Job) workName(lang string) string {
-	name := strings.Trim(strings.Join(strings.Fields(unsafe.Replace(j.Name)), " "), ". ")
-	return i18n.F(lang, "%s (in progress)", cmp.Or(name, "Backup")) + suffix(j.ID)
+// It is the same in every language, like the version names, so it never needs translating.
+func (j Job) workName() string { return i18n.DiskWorking + suffix(j.ID) }
+
+// leftovers are folders an interrupted backup was written in by older versions: a hidden one, then one named after the task.
+func (j Job) leftovers(root string) []string {
+	out := []string{filepath.Join(root, hidden+j.ID)}
+	for _, p := range []string{"*" + i18n.DiskWorkingOld, "* (in progress)"} {
+		m, _ := filepath.Glob(filepath.Join(root, p+suffix(j.ID)))
+		out = append(out, m...)
+	}
+	return out
 }
 
 // tag tells different jobs in the same folder apart; early jobs have their own folder, which is empty.

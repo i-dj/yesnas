@@ -311,10 +311,7 @@ func TestSummary(t *testing.T) {
 
 // an unfinished backup is written in a visible folder; one left hidden by an older version is carried on there
 func TestWorkFolder(t *testing.T) {
-	if got := (Job{ID: "1", Name: " a/b:c? "}).workName(i18n.Zh); got != "a b c（备份中）"+suffix("1") {
-		t.Errorf("%q", got)
-	}
-	if got := (Job{ID: "1", Name: "Photos"}).workName("en"); got != "Photos (in progress)"+suffix("1") {
+	if got := (Job{ID: "1", Name: "Photos"}).workName(); got != "备份中"+suffix("1") {
 		t.Errorf("%q", got)
 	}
 	a, b := t.TempDir(), t.TempDir()
@@ -323,9 +320,9 @@ func TestWorkFolder(t *testing.T) {
 	write(t, a+"/x/f", "1")
 	j := Job{ID: "1", Name: "Photos", Mode: "inc", Versions: 2, Srcs: []string{a + "/x"}}
 	j.From = from(j.Srcs, nil, places)
-	j.Work = j.workName("en")
 	at := filepath.Join(b, "Backup", "Pool 1")
 	write(t, at+"/"+hidden+"1/x/old", "left over")
+	write(t, at+"/Photos（备份中）"+suffix("1")+"/x/old", "left over")
 	var seen []string
 	r, err := s.copyTo(t.Context(), j, Dest{Vol: "b", Dir: "Backup"}, func(float64, int64) {
 		if seen == nil {
@@ -338,7 +335,7 @@ func TestWorkFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(seen, []string{j.Work}) {
+	if !slices.Equal(seen, []string{j.workName()}) {
 		t.Error("while running:", seen)
 	}
 	l, _ := os.ReadDir(at)

@@ -103,8 +103,6 @@ type Job struct {
 	From map[string]string `json:"from"`
 	// Runs are the recent execution records, newest first
 	Runs []Run `json:"runs"`
-	// Work is the visible folder an unfinished backup is written in, named once in the creator's language so renaming the task doesn't lose it
-	Work string `json:"work,omitempty"`
 }
 
 type Volumes interface{ Volumes() []sharing.Volume }
@@ -304,7 +302,7 @@ func (s *Service) publish() {
 
 /* —— changes —— */
 
-func (s *Service) put(in Job, lang string) error {
+func (s *Service) put(in Job) error {
 	in.Name = strings.TrimSpace(in.Name)
 	switch {
 	case in.Name == "" || len([]rune(in.Name)) > 40:
@@ -398,14 +396,13 @@ func (s *Service) put(in Job, lang string) error {
 	}
 	in.Restoring, in.Checked = -1, time.Now().UnixMilli()
 	if old != nil {
-		in.Paused, in.Folder, in.Runs, in.From, in.Work = old.Paused, old.Folder, old.Runs, from(in.Srcs, old.From, places), old.Work
+		in.Paused, in.Folder, in.Runs, in.From = old.Paused, old.Folder, old.Runs, from(in.Srcs, old.From, places)
 		in.Created = old.Created
 		*old = in
 		s.rec.Record(events.Info, source, "Edited task "+in.Name)
 	} else {
 		in.ID, in.Folder, in.Paused, in.Runs = strings.ToLower(rand.Text()[:8]), "", false, nil
 		in.From, in.Created = from(in.Srcs, nil, places), in.Checked
-		in.Work = in.workName(lang)
 		s.list = append(s.list, &in)
 		s.rec.Record(events.Info, source, "Created task "+in.Name)
 	}
@@ -490,9 +487,6 @@ func (s *Service) begin(id string) (Job, context.Context, error) {
 	}
 	if _, busy := s.busy[id]; busy {
 		return Job{}, nil, errors.New("The task is running")
-	}
-	if j.Work == "" && j.tag() != "" { // tasks made before folders in progress were visible
-		j.Work = j.workName(i18n.Zh)
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.busy[id] = cancel
@@ -706,12 +700,15 @@ func (s *Service) copyTo(ctx context.Context, j Job, d Dest, step progress) (res
 	base, last := int64(0), int64(0) // bytes sent by the items before, and by the current one
 	old := j.versions(root)
 	parts := j.parts(root)
-	for _, p := range parts { // an interrupted backup from before folders in progress were visible goes on in the visible one
-		if hid := filepath.Join(p.root, hidden+j.ID); hid != p.work {
-			if _, e := os.Lstat(p.work); errors.Is(e, os.ErrNotExist) {
-				_ = move(hid, p.work, how)
+	for _, p := range parts { // a backup interrupted under an older folder name goes on in the current one
+		for _, old := range j.leftovers(p.root) {
+			if old == p.work {
+				continue
 			}
-			_ = os.RemoveAll(hid)
+			if _, e := os.Lstat(p.work); errors.Is(e, os.ErrNotExist) {
+				_ = move(old, p.work, how)
+			}
+			_ = os.RemoveAll(old)
 		}
 	}
 	// back puts back the previous version that was borrowed and modified during a mirror
