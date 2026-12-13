@@ -5,10 +5,14 @@ import { t } from '../../lib/i18n'
 import { diskUsed } from '../../lib/format'
 import type { Seg } from './poolUtils'
 
+/** Below this share of the capacity a part is too small to see; drawn at its smallest width it would look like data on an empty pool */
+const SPECK = 0.003
+
 export function UsageBar({ segs, cap, kind }: { segs: Seg[]; cap: number; kind?: string }) {
+  const shown = cap ? segs.filter((x) => x.n / cap >= SPECK) : []
   return (
     <div className="flex h-1.5 overflow-hidden rounded-full bg-track">
-      {segs.map((x) => (
+      {shown.map((x) => (
         <span
           key={x.label}
           title={`${x.label} ${diskUsed(x.n, kind)}`}
