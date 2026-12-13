@@ -66,7 +66,7 @@ export function Security({ s }: Props) {
         <Toggle on={s.ssh} label="SSH" onChange={(v) => void ssh(v)} />
       </SettingRow>
       {me && (
-        <SettingRow title={t`Two-factor authentication`} desc={t`Signing in as ${me.name} also asks for a code from your phone`}>
+        <SettingRow id="row-two" title={t`Two-factor authentication`} desc={t`Signing in as ${me.name} also asks for a code from your phone`}>
           <Toggle on={me.two} label={t`Two-factor authentication`} onChange={() => setTwo(true)} />
         </SettingRow>
       )}

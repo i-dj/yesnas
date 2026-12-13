@@ -47,7 +47,7 @@ export function FileServices() {
           </div>
         ))}
         {f?.installed && (
-          <div className="flex min-h-[60px] items-center gap-3 px-5 py-3">
+          <div id="row-ftp" className="flex min-h-[60px] items-center gap-3 px-5 py-3">
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium">FTP</div>
               <div className="mt-0.5 truncate text-xs text-sub">{f.on ? t`Unencrypted, local network only` : t`File transfer for older devices and apps. Unencrypted`}</div>

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { CheckupBack } from '../components/CheckupBack'
 import { disks, volumes } from '../api/live'
 import { netMounts } from '../api/mounts'
 import { loadSharing, sharing } from '../api/sharing'
@@ -118,6 +119,7 @@ export function Nas() {
 
   return (
     <main className="page pb-16">
+      {tab !== 'system' && <CheckupBack className="mt-2 md:mt-6" />}
       <PageHead title={phone ? (tab === 'system' && SECTION_NAME[section as SectionId]) || NAMES[tab] : storage ? t`Storage` : tab === 'users' || tab === 'system' ? t`System` : NAMES[tab]}>
         {tab === 'system' && !phone && <PowerButtons />}
       </PageHead>

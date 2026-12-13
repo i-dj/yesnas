@@ -203,6 +203,9 @@ export function Protect({ s }: Props) {
 }
 
 /** When the switch to fix is on this page the address would not change and the click would do nothing, so scroll to that row and flash it */
+/** Where a Fix link in the security checkup goes: the page it names, marked so that page can lead back and point at the setting */
+const fixLink = (go: string, id: string) => `${go}${go.includes('?') ? '&' : '?'}from=checkup&fix=${encodeURIComponent(id)}`
+
 function jump(e: React.MouseEvent, id: string) {
   const row = document.getElementById(`row-${id}`)
   if (!row) return
@@ -255,7 +258,7 @@ function CheckRow({ i, busy, onFix }: { i: Check; busy: boolean; onFix: () => vo
         </Button>
       ) : (
         i.go && (
-          <a href={i.go} onClick={(e) => jump(e, i.id)} className="shrink-0 pt-0.5 text-xs text-sub transition-colors hover:text-ink">
+          <a href={fixLink(i.go, i.id)} onClick={(e) => jump(e, i.id)} className="shrink-0 pt-0.5 text-xs text-sub transition-colors hover:text-ink">
             {t`Fix`}
           </a>
         )

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { CheckupBack } from '../../components/CheckupBack'
 import { ReadOnly } from '../../components/ui'
 import { useEdit } from '../../api/access'
 import { useRunning } from '../../api/tasks'
@@ -72,7 +73,14 @@ export function SystemSettings() {
     return (
       <div className={cn('space-y-6', UNDER_TITLE)}>
         <Setup command={s.setup} />
-        {target && target in sections ? <ReadOnly on={!edit}>{sections[target as SectionId]}</ReadOnly> : <Summary s={s} onPick={pick} />}
+        {target && target in sections ? (
+          <>
+            <CheckupBack className="-mb-4" />
+            <ReadOnly on={!edit}>{sections[target as SectionId]}</ReadOnly>
+          </>
+        ) : (
+          <Summary s={s} onPick={pick} />
+        )}
       </div>
     )
   return (
@@ -82,6 +90,7 @@ export function SystemSettings() {
       <div className="grid items-start gap-4 md:grid-cols-[208px_minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)]">
         <Summary s={s} onPick={pick} active={active} />
         <div key={active} className="grid min-w-0 animate-fade-in grid-cols-[minmax(0,1fr)] gap-4">
+          <CheckupBack className="-mb-2" />
           <ReadOnly on={!edit}>{sections[active]}</ReadOnly>
         </div>
       </div>

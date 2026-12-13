@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { CheckupBack } from '../components/CheckupBack'
 import { useEdit } from '../api/access'
 import { engine, loadEngine } from '../api/docker'
 import { containers } from '../api/live'
@@ -58,6 +59,7 @@ export function Apps() {
 
   return (
     <main className="page pb-16">
+      <CheckupBack className="mt-2 md:mt-6" />
       <PageHead title={t`Apps`} meta={docker ? `Docker ${docker.version}${docker.compose && ` · Compose ${docker.compose}`}` : ' '}>
         {edit && (tab === 'containers' || tab === 'store') && (
           <Button icon={ICON.layers} disabled={!docker} onClick={() => setEditing('')}>

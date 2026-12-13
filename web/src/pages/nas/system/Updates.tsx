@@ -97,6 +97,7 @@ export function Updates({ s }: Props) {
         )}
       </SettingRow>
       <SettingRow
+        id="row-update"
         title={
           <span className="flex items-center gap-2">
             {os || t`System packages`}
