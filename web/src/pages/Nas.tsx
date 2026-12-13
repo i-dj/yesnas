@@ -20,6 +20,7 @@ import { SECTION_NAME, type SectionId } from './nas/system/Summary'
 import { SsoApps } from './nas/SsoApps'
 import { Users } from './nas/Users'
 import { SystemTabs } from '../components/SystemTabs'
+import { PowerButtons } from './nas/system/General'
 
 const TABS = ['pools', 'disks', 'snaps', 'shares', 'users', 'backup', 'engine', 'system'] as const
 
@@ -117,7 +118,9 @@ export function Nas() {
 
   return (
     <main className="page pb-16">
-      <PageHead title={phone ? (tab === 'system' && SECTION_NAME[section as SectionId]) || NAMES[tab] : storage ? t`Storage` : tab === 'users' || tab === 'system' ? t`System` : NAMES[tab]} />
+      <PageHead title={phone ? (tab === 'system' && SECTION_NAME[section as SectionId]) || NAMES[tab] : storage ? t`Storage` : tab === 'users' || tab === 'system' ? t`System` : NAMES[tab]}>
+        {tab === 'system' && !phone && <PowerButtons />}
+      </PageHead>
       {storage && (
         <div className="mt-6 max-md:hidden">
           <Tabs

@@ -15,7 +15,7 @@ import { confirm, prompt } from '../../../lib/confirm'
 import { attempt, request } from '../../../lib/http'
 import { copyText } from '../../../lib/copy'
 import { toast } from '../../../lib/toast'
-import { ago, bytes, disk as size, dur } from '../../../lib/format'
+import { ago, bytes, disk as size } from '../../../lib/format'
 import { useMinute, usePoll } from '../../../lib/hooks'
 import { cn } from '../../../lib/cn'
 import { useStore } from '../../../lib/store'
@@ -548,27 +548,17 @@ function Processes() {
 }
 
 /** On a computer, placed under the secondary menu: uptime and power actions; the phone's list page already has these */
-export function Device() {
-  const edit = useEdit()
-  const h = useStore(host)
-  useMinute()
-  const up = h ? dur(Date.now() - h.bootAt) : ''
+/** Restart and shut down, at the right of the page title */
+export function PowerButtons() {
+  if (!useEdit()) return null
   return (
-    <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-sub">
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-ok" />
-          {t`Running for ${up}`}
-        </span>
-      </div>
-      <div className={cn('flex shrink-0 items-center gap-2', !edit && 'hidden')}>
-        <Button size="sm" icon={ICON.refresh} onClick={() => void power('reboot')}>
-          {t`Restart`}
-        </Button>
-        <Button size="sm" icon={ICON.power} variant="danger" onClick={() => void power('shutdown')}>
-          {t`Shut down`}
-        </Button>
-      </div>
-    </section>
+    <>
+      <Button size="sm" icon={ICON.refresh} onClick={() => void power('reboot')}>
+        {t`Restart`}
+      </Button>
+      <Button size="sm" icon={ICON.power} variant="danger" onClick={() => void power('shutdown')}>
+        {t`Shut down`}
+      </Button>
+    </>
   )
 }

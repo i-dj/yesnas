@@ -99,9 +99,9 @@ export function Notify() {
   }
 
   return (
-    // No boxes: the title and the channels across the top, then each group's events with a switch per channel.
+    // One card like the other groups: the title and the channels across the top, then each group's events with a switch per channel.
     // Hierarchy comes from type, not lines: the group name is the strongest, each event has a quieter description, and rows are split by faint lines
-    <section id="sys-notify" className="scroll-mt-20">
+    <section id="sys-notify" className="card scroll-mt-20 px-5 pt-5 pb-2 md:px-6 md:pt-6">
       <div className={cn(grid, 'items-end')}>
         <div className="min-w-0 self-start">
           <h2 className="text-xl font-semibold tracking-tight">{t`Notifications`}</h2>

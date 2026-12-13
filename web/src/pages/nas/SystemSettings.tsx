@@ -16,7 +16,7 @@ import { useStore } from '../../lib/store'
 import { ContainerSettings } from './ContainerSettings'
 import { Setup } from './Setup'
 import { FileServices } from './system/FileServices'
-import { Device, General } from './system/General'
+import { General } from './system/General'
 import { Network } from './system/Network'
 import { Notify } from './system/Notify'
 import { PowerSettings } from './system/PowerSettings'
@@ -78,10 +78,10 @@ export function SystemSettings() {
   return (
     <div className="space-y-6">
       <Setup command={s.setup} />
-      <Device />
-      <div className="grid items-start gap-6 md:grid-cols-[208px_minmax(0,1fr)] lg:grid-cols-[264px_minmax(0,1fr)]">
+      {/* Laid out like the Files page: the menu on the left, the selected group in cards on the right */}
+      <div className="grid items-start gap-4 md:grid-cols-[208px_minmax(0,1fr)] lg:grid-cols-[220px_minmax(0,1fr)]">
         <Summary s={s} onPick={pick} active={active} />
-        <div key={active} className="grid min-w-0 animate-fade-in grid-cols-[minmax(0,1fr)]">
+        <div key={active} className="grid min-w-0 animate-fade-in grid-cols-[minmax(0,1fr)] gap-4">
           <ReadOnly on={!edit}>{sections[active]}</ReadOnly>
         </div>
       </div>

@@ -5,11 +5,10 @@ import { power } from '../../../api/system'
 import { NavRow } from '../../../components/NavRow'
 import { usePhone } from '../../../lib/device'
 import { ICON } from '../../../components/icons'
+import { Icon } from '../../../components/Icon'
 import { Button } from '../../../components/ui'
 import { cn } from '../../../lib/cn'
 import { useStore } from '../../../lib/store'
-import { dur } from '../../../lib/format'
-import { useMinute } from '../../../lib/hooks'
 import { sharing } from '../../../api/sharing'
 import { security } from '../../../api/security'
 import type { Props } from './utils'
@@ -43,12 +42,10 @@ export function Summary({ s, onPick, active }: Props & { onPick: (id: SectionId)
   const guard = useStore(security)
   const tn = r?.tunnel
   const phone = usePhone()
-  useMinute()
   const u = s.updates
   const channels = n ? channelCount(n) : 0
   // Only hardware under the title; the system version goes to the "System version" status block, and uptime becomes a status next to the title
   const name = h?.name ?? ''
-  const up = h ? dur(Date.now() - h.bootAt) : ''
   const cpu = h?.cpu
     .replace(/\((R|TM)\)|\bCPU\b|\d+th Gen|@.*$/g, '')
     .replace(/\s+/g, ' ')
@@ -111,7 +108,7 @@ export function Summary({ s, onPick, active }: Props & { onPick: (id: SectionId)
     return (
       <div>
         <p className="text-[15px] leading-6 text-sub">
-          {name} · {t`Running for ${up}`}
+          {name}
           <br />
           {hw}
         </p>
@@ -131,23 +128,23 @@ export function Summary({ s, onPick, active }: Props & { onPick: (id: SectionId)
       </div>
     )
 
-  // On a computer: a plain list on the left, a thin rail beside it and the current group marked on the rail; device and power actions are at the top of "General"
+  // On a computer: the same list as the Files sidebar, an icon and a name per group, the current one on a soft rounded highlight
   return (
-    <aside className="pt-1 md:sticky md:top-20">
-      <div className="mb-3 text-[13px] font-medium">{t`Settings@system`}</div>
-      <nav aria-label={t`Settings@system`} className="border-l border-edge">
-        {[...items, { id: 'ai' as const, label: SECTION_NAME.ai }].map((it) => (
+    <aside className="md:sticky md:top-[72px]">
+      <nav aria-label={t`Settings@system`} className="flex flex-col gap-0.5">
+        {[...items, { id: 'ai' as const, icon: ICON.search, label: SECTION_NAME.ai }].map((it) => (
           <button
             key={it.id}
             type="button"
             aria-current={active === it.id ? 'page' : undefined}
             onClick={() => onPick(it.id)}
             className={cn(
-              '-ml-px block w-full truncate border-l-2 py-[7px] pl-4 text-left text-[15px] transition-colors',
-              active === it.id ? 'border-accent font-medium text-ink' : 'border-transparent text-sub hover:text-ink',
+              'flex h-9 w-full items-center gap-2.5 rounded-md px-3 text-left text-sm transition-colors',
+              active === it.id ? 'bg-tint/[0.06] text-ink' : 'text-sub hover:bg-tint/[0.04] hover:text-ink',
             )}
           >
-            {it.label}
+            <Icon d={it.icon} size={16} stroke={1.7} />
+            <span className="truncate">{it.label}</span>
           </button>
         ))}
       </nav>
