@@ -91,6 +91,8 @@ func init() {
 		"The system helper ran into an error":                                                 "系统管理组件出错了",
 		"Pool %s has a failed or missing drive. Replace it soon.":                             "%s 降级",
 		"Drive %s is about to fail. Back it up and replace it soon.":                          "硬盘 %s 即将故障",
+		"Hot spare %s took over in %s. Rebuilding now":                                        "热备盘 %s 已接替 %s 中的故障硬盘，正在重建",
+		"%s finished rebuilding and is protected again":                                       "%s 重建完成，已恢复冗余保护",
 		"Drive %s needs attention: %s":                                                        "硬盘 %s 出现异常：%s",
 		"%s is running out of space (over 90%% used)":                                         "%s 空间即将用尽（已用超过 90%）",
 		"The drive failed its self-test. Back it up and replace it soon.":                     "硬盘自检未通过，请尽快备份并更换",

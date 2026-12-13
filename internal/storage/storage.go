@@ -141,6 +141,18 @@ func (s *Service) alert(prev *Layout, next Layout) {
 		if p.Degraded && !slices.ContainsFunc(prev.Pools, func(o Pool) bool { return o.ID == p.ID && o.Degraded }) {
 			s.rec.Record(events.Error, source, fmt.Sprintf("Pool %s has a failed or missing drive. Replace it soon.", p.Name))
 		}
+		i := slices.IndexFunc(prev.Pools, func(o Pool) bool { return o.ID == p.ID })
+		if i < 0 {
+			continue
+		}
+		old := prev.Pools[i]
+		// the hot spare stops being a spare and joins the pool: it took a failed drive's place and the pool rebuilds onto it
+		if old.Spare != "" && p.Spare != old.Spare && slices.Contains(p.Disks, old.Spare) {
+			s.rec.Record(events.Warn, source, fmt.Sprintf("Hot spare %s took over in %s. Rebuilding now", next.bay(old.Spare), p.Name))
+		}
+		if old.Action == "recover" && p.Action == "" && !p.Degraded {
+			s.rec.Record(events.OK, source, fmt.Sprintf("%s finished rebuilding and is protected again", p.Name))
+		}
 	}
 	for _, d := range next.Disks {
 		if d.Smart == nil || d.Smart.Warn == "" && !d.Smart.Failed {

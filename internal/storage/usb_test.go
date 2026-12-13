@@ -135,3 +135,21 @@ func TestEjectIsQuiet(t *testing.T) {
 		t.Fatalf("eject changes %v", got)
 	}
 }
+
+// A hot spare taking a failed drive's place is logged, and so is the end of the rebuild.
+func TestSpareTakesOver(t *testing.T) {
+	var n notes
+	s := New(nil, &n, nil)
+	disks := []Disk{{ID: "sda", Bay: "SATA 1"}, {ID: "sdb", Bay: "SATA 2"}, {ID: "sdc", Bay: "SATA 3"}}
+	before := &Layout{Disks: disks, Pools: []Pool{{ID: "p", Name: "Pool 1", Disks: []string{"sda", "sdb"}, Spare: "sdc"}}}
+	during := Layout{Disks: disks, Pools: []Pool{{ID: "p", Name: "Pool 1", Disks: []string{"sda", "sdc"}, Degraded: true, Action: "recover"}}}
+	s.alert(before, during)
+	if len(n) != 2 || n[1] != "warn Storage Hot spare SATA 3 took over in Pool 1. Rebuilding now" {
+		t.Fatalf("take over: %v", n)
+	}
+	n = nil
+	s.alert(&during, Layout{Disks: disks, Pools: []Pool{{ID: "p", Name: "Pool 1", Disks: []string{"sda", "sdc"}}}})
+	if len(n) != 1 || n[0] != "ok Storage Pool 1 finished rebuilding and is protected again" {
+		t.Fatalf("rebuilt: %v", n)
+	}
+}
