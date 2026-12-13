@@ -40,10 +40,12 @@ export function PathPicker({
   const [here, setHere] = useState<Inside | null>(null)
   const dirs = here?.dirs
   const [mk, setMk] = useState<string | null>(null)
+  const [all, setAll] = useState(false) // also list hidden folders
 
   useEffect(() => {
     if (!open) return
     setMk(null)
+    setAll(false)
     // Start from the parent: the entered directory may not exist yet
     const vol = value ? volumeOf(value, vols) : undefined
     setPath(vol && value && value !== vol.path ? value.slice(0, value.lastIndexOf('/')) : ((vol ?? vols[0])?.path ?? ''))
@@ -53,14 +55,14 @@ export function PathPicker({
     if (!open || !path) return
     let live = true
     setHere(null)
-    listInside(path, ext).then(
+    listInside(path, ext, all).then(
       (r) => live && setHere(r),
       () => live && (volumeOf(path, vols)?.path === path ? setHere({ dirs: [], files: [], more: 0 }) : setPath(path.slice(0, path.lastIndexOf('/')))),
     )
     return () => {
       live = false
     }
-  }, [open, path])
+  }, [open, path, all])
 
   const vol = volumeOf(path, vols)
   const segs = vol ? path.slice(vol.path.length).split('/').filter(Boolean) : []
@@ -150,8 +152,18 @@ export function PathPicker({
                 </span>
               ))}
             </div>
+            <button
+              type="button"
+              title={t`Show hidden files`}
+              aria-label={t`Show hidden files`}
+              aria-pressed={all}
+              onClick={() => setAll(!all)}
+              className={cn('ml-auto flex size-7 shrink-0 items-center justify-center rounded-md transition-colors', all ? 'bg-track text-ink' : 'text-sub hover:text-ink')}
+            >
+              <Icon d={ICON.eye} size={14} stroke={1.8} />
+            </button>
             {!ext && (
-              <Button size="sm" variant="ghost" icon={ICON.plus} className="ml-auto shrink-0" onClick={() => setMk('')}>
+              <Button size="sm" variant="ghost" icon={ICON.plus} className="shrink-0" onClick={() => setMk('')}>
                 {t`New folder`}
               </Button>
             )}
@@ -196,8 +208,8 @@ export function PathPicker({
                   onClick={() => setPath(`${path}/${d}`)}
                   className="group flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] transition-colors hover:bg-tint/[0.05]"
                 >
-                  <Icon d={ICON.folder} size={15} stroke={1.7} className="shrink-0 text-accent/80" />
-                  <span className="flex-1 truncate">{d}</span>
+                  <Icon d={ICON.folder} size={15} stroke={1.7} className={cn('shrink-0', here?.hidden?.includes(d) ? 'text-mute' : 'text-accent/80')} />
+                  <span className={cn('flex-1 truncate', here?.hidden?.includes(d) && 'text-sub')}>{d}</span>
                   <Icon d={ICON.chevronRight} size={13} stroke={2} className="text-mute opacity-0 transition-opacity group-hover:opacity-100" />
                 </button>
               </li>

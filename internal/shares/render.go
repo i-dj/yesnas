@@ -170,7 +170,7 @@ func smbText(spec Spec, roots map[string]string, names map[int64]string, owner s
 			continue
 		}
 		vfs, extra := "catia fruit streams_xattr", ""
-		if s.Pool != System && browsable(base) {
+		if s.Pool != System && s.Pool != Root && browsable(base) {
 			vfs = "shadow_copy2 " + vfs
 			extra = fmt.Sprintf("   shadow:snapdir = %s\n   shadow:basedir = %s\n   shadow:format = %%Y-%%m-%%d_%%H-%%M-%%S\n   shadow:localtime = yes\n   shadow:sort = desc\n", filepath.Join(base, snaps.Folder), base)
 		}

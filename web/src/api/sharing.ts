@@ -85,9 +85,10 @@ export function aclSummary(acl: Ace[], s: Sharing) {
 }
 
 /** Files are for people only; more is the number of files not listed */
-export type Inside = { dirs: string[]; files: string[]; more: number }
+/** hidden: the folders in dirs that are hidden (dot folders and system folders), listed only with all */
+export type Inside = { dirs: string[]; files: string[]; more: number; hidden?: string[] }
 /** ext such as .iso or .img,.raw; only list these files */
-export const listInside = (path: string, ext = '') => request<Inside>(`/api/v1/dirs?path=${encodeURIComponent(path)}&ext=${ext}`)
+export const listInside = (path: string, ext = '', all = false) => request<Inside>(`/api/v1/dirs?path=${encodeURIComponent(path)}&ext=${ext}${all ? '&all=1' : ''}`)
 export const listDirs = (path: string) => listInside(path).then((r) => r.dirs)
 export const makeDir = (path: string) => request<{ path: string }>('/api/v1/dirs', 'POST', { path }).then((r) => r.path)
 export const volumeOf = (path: string, vols: Volume[]) => vols.find((v) => path === v.path || path.startsWith(`${v.path}/`))

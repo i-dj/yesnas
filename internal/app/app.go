@@ -159,6 +159,7 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 	auth.SharedDirs = share.SharedDirs
 	manager.PersonalChanged = share.Resync
 	manager.SystemDirs = func() []string { return []string{docker.Place()} }
+	share.System = manager.SystemDirs
 	manager.Users = func() []string {
 		list, _ := login.Users(context.Background())
 		names := make([]string, len(list))

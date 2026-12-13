@@ -38,6 +38,8 @@ const (
 	// System stands for the system drive; shares are placed under SystemRoot
 	System     = "system"
 	SystemRoot = "/data"
+	// Root stands for a folder entered by its full path, anywhere on this machine; Dir is then relative to /
+	Root = "root"
 
 	recycleBin = RecycleBin
 	recycleFor = 30 * 24 * time.Hour
@@ -284,10 +286,28 @@ func Host(s string) bool {
 
 // checkPlace allows sharing a whole storage pool (dir empty); the system drive also holds other programs' data, so only folders inside it can be shared.
 func checkPlace(pool, dir string) error {
+	if pool == Root {
+		return checkRoot(dir)
+	}
 	if dir == "" && pool != System {
 		return nil
 	}
 	return checkDir(dir)
+}
+
+// closed are the top folders of the system's own files, which can't be shared even by entering the path.
+var closed = []string{"boot", "dev", "etc", "proc", "run", "sys", "var"}
+
+// checkRoot allows a folder entered by its full path, outside the system's own folders.
+func checkRoot(dir string) error {
+	if err := checkDir(dir); err != nil {
+		return err
+	}
+	top, _, _ := strings.Cut(dir, "/")
+	if slices.Contains(closed, top) {
+		return fmt.Errorf("/%s holds the system's own files and can't be shared", top)
+	}
+	return nil
 }
 
 func checkDir(dir string) error {
@@ -359,6 +379,7 @@ func roots(ctx context.Context) (map[string]string, error) {
 		return nil, err
 	}
 	out[System] = SystemRoot
+	out[Root] = "/"
 	return out, nil
 }
 
@@ -374,6 +395,13 @@ func (m *Manager) mkdir(ctx context.Context, pool, dir string) error {
 	base := all[pool]
 	if base == "" {
 		return errors.New("The pool isn't mounted")
+	}
+	if pool == Root {
+		// a folder entered by path must already exist; Samba reaches it as the YesNAS user, so only what that user may read or write is shared
+		if i, err := os.Stat(filepath.Join(base, dir)); err != nil || !i.IsDir() {
+			return fmt.Errorf("The folder %s doesn't exist", filepath.Join(base, dir))
+		}
+		return nil
 	}
 	if pool == System {
 		if err := os.MkdirAll(base, 0o755); err != nil {

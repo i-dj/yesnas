@@ -12,6 +12,8 @@ func init() {
 		"The share includes users that don't exist":                                                         "共享里有不存在的用户",
 		"The folder name %s can't be used for a share":                                                      "文件夹名称 %s 不能用来共享",
 		"Samba isn't installed. Run the helper install command again.":                                      "没有安装 Samba，请重新运行组件安装命令",
+		"/%s holds the system's own files and can't be shared":                                              "/%s 存放的是系统自己的文件，不能共享",
+		"The folder %s doesn't exist":                                                                       "文件夹 %s 不存在",
 		"The pool isn't mounted":                                                                            "存储池没有挂载",
 		"The folder %s belongs to another program and can't be shared. Choose another or create a new one.": "文件夹 %s 属于其他程序，不能共享，请换一个或新建",
 		"Incorrect user or password":                                                                        "用户或密码不对",

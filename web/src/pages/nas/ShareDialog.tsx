@@ -34,7 +34,7 @@ export function ShareDialog({ s, share, onClose }: { s: Sharing; share: Share | 
   const base = path.slice(path.lastIndexOf('/') + 1)
   const whole = !!vol && path === vol.path
   // Use the folder name if no name is given
-  const name = f.name.trim() || (vol ? (whole ? vol.name : base) : '')
+  const name = f.name.trim() || (whole ? vol.name : base)
   const was = share && share !== 'new' ? share.path : ''
   useEffect(() => {
     setDirs([])
@@ -65,8 +65,8 @@ export function ShareDialog({ s, share, onClose }: { s: Sharing; share: Share | 
         ? ''
         : !path
           ? t`Choose a folder`
-          : !vol
-            ? t`Choose a folder in a storage pool`
+          : !vol && !path.startsWith('/')
+            ? t`Enter a full path that starts with /`
             : whole && vol.pool === 'system'
               ? t`On the system drive, choose a folder inside it`
               : used
@@ -96,9 +96,12 @@ export function ShareDialog({ s, share, onClose }: { s: Sharing; share: Share | 
     setBusy(false)
     if (ok) onClose()
   }
-  const pathHint =
-    !vol || errors.path
-      ? undefined
+  const pathHint = errors.path
+    ? undefined
+    : !vol
+      ? !isNew && path === was
+        ? undefined
+        : t`Shares this folder on this machine as it is. It must already exist`
       : whole
         ? t`Shares all of "${vol.name}", including every folder in it`
         : !isNew && path === was
@@ -109,7 +112,7 @@ export function ShareDialog({ s, share, onClose }: { s: Sharing; share: Share | 
       open={!!share}
       onClose={onClose}
       title={isNew ? t`New shared folder` : t`Edit share`}
-      desc={isNew ? t`Share a folder from a storage pool with family or devices over the network.` : undefined}
+      desc={isNew ? t`Share a folder from a storage pool with other devices over the network.` : undefined}
       footer={
         <DialogActions onCancel={onClose} form="share-form" loading={busy}>
           {isNew ? t`Create` : t`Save`}
@@ -132,7 +135,7 @@ export function ShareDialog({ s, share, onClose }: { s: Sharing; share: Share | 
               id={id}
               title={t`Choose a folder to share`}
               value={f.path}
-              placeholder={t`Click Browse to choose`}
+              placeholder={t`Enter a path, or click Browse`}
               invalid={(tried || !!path) && !!errors.path}
               onChange={(path) => setF({ ...f, path })}
             />

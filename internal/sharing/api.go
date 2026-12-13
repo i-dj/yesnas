@@ -169,7 +169,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/sharing", s.reply)
 	mux.HandleFunc("GET /api/v1/shares/usage", s.usage)
 	mux.HandleFunc("GET /api/v1/dirs", func(w http.ResponseWriter, r *http.Request) {
-		list, err := s.dirs(r.URL.Query().Get("path"), r.URL.Query().Get("ext"))
+		list, err := s.dirs(r.URL.Query().Get("path"), r.URL.Query().Get("ext"), r.URL.Query().Get("all") == "1")
 		if err == nil && r.URL.Query().Get("path") != "" {
 			err = auth.CheckPath(r.Context(), filepath.Clean(r.URL.Query().Get("path")), false)
 		}

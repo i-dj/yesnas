@@ -80,7 +80,8 @@ type Recorder interface {
 type Layout interface{ Layout() *storage.Layout }
 
 type Service struct {
-	Personal func() string // location of the level that holds personal folders; empty means unavailable
+	Personal func() string   // location of the level that holds personal folders; empty means unavailable
+	System   func() []string // folders the system keeps its own data in, such as the Docker folder; hidden when browsing like dot folders
 	store    *settings.Store
 	login    *auth.Service
 	disks    Layout
@@ -554,6 +555,9 @@ func locate(path string, vols []Volume) (v Volume, dir string, err error) {
 
 // path is the current location of the share; empty when the storage pool is not mounted.
 func (s *Service) path(x Share) string {
+	if x.Pool == shares.Root {
+		return "/" + x.Dir
+	}
 	for _, v := range s.volumes() {
 		if v.Pool == x.Pool {
 			return filepath.Join(v.Path, x.Dir)
@@ -565,15 +569,33 @@ func (s *Service) path(x Share) string {
 // inside is what is seen when choosing a folder; files are only used to tell whether it is this folder, at most maxFiles are listed.
 // When choosing a file, ext is comma-separated extensions, and only those are listed.
 type inside struct {
-	Dirs  []string `json:"dirs"`
-	Files []string `json:"files"`
-	More  int      `json:"more"` // number of files not listed
+	Dirs   []string `json:"dirs"`
+	Files  []string `json:"files"`
+	More   int      `json:"more"`   // number of files not listed
+	Hidden []string `json:"hidden"` // the folders in Dirs that are hidden: dot folders and system folders, listed only when asked
+}
+
+// secret lists the system folders, cleaned, that are hidden when browsing.
+func (s *Service) secret() []string {
+	var out []string
+	if s.Personal != nil {
+		out = append(out, s.Personal())
+	}
+	if s.System != nil {
+		out = append(out, s.System()...)
+	}
+	for i, d := range out {
+		if d != "" {
+			out[i] = filepath.Clean(d)
+		}
+	}
+	return out
 }
 
 const maxFiles = 300
 
-func (s *Service) dirs(path, ext string) (inside, error) {
-	out := inside{Dirs: []string{}, Files: []string{}}
+func (s *Service) dirs(path, ext string, all bool) (inside, error) {
+	out := inside{Dirs: []string{}, Files: []string{}, Hidden: []string{}}
 	v, dir, err := s.browse(path)
 	if err != nil {
 		return out, err
@@ -592,11 +614,20 @@ func (s *Service) dirs(path, ext string) (inside, error) {
 	}
 	defer f.Close()
 	list, err := f.ReadDir(-1)
+	sys := s.secret()
 	for _, e := range list {
+		n := e.Name()
+		hide := strings.HasPrefix(n, ".") || slices.Contains(sys, filepath.Join(v.Path, dir, n))
 		switch {
-		case strings.HasPrefix(e.Name(), ".") || e.Name() == "lost+found":
+		case n == "lost+found" || n == ".yesnas" || strings.HasPrefix(n, ".yesnas-"):
+		case e.IsDir() && hide:
+			if all {
+				out.Dirs = append(out.Dirs, n)
+				out.Hidden = append(out.Hidden, n)
+			}
+		case hide:
 		case e.IsDir():
-			out.Dirs = append(out.Dirs, e.Name())
+			out.Dirs = append(out.Dirs, n)
 		case e.Type().IsRegular() && (ext == "" || slices.Contains(strings.Split(ext, ","), strings.ToLower(filepath.Ext(e.Name())))):
 			out.Files = append(out.Files, e.Name())
 		}
@@ -634,6 +665,10 @@ func (s *Service) saveShare(ctx context.Context, x Share, path string) error {
 		return s.apply(ctx, d)
 	}
 	v, dir, err := s.locate(path)
+	if err != nil && filepath.IsAbs(path) && filepath.Clean(path) != "/" {
+		// outside the storage pools: a folder entered by its full path
+		v, dir, err = Volume{Pool: shares.Root, Path: "/"}, strings.TrimPrefix(filepath.Clean(path), "/"), nil
+	}
 	if err != nil {
 		return err
 	}
