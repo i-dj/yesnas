@@ -279,7 +279,9 @@ export function BackupDialog({ job, onClose }: { job: BackupJob | 'new' | null; 
                 )}
               </Field>
               <Field label={t`Schedule@backup`}>
-                {(id) => <Select id={id} value={f.schedule} onChange={(schedule) => setF({ ...f, schedule })} options={SCHEDULES.map((s) => ({ id: s, name: t(s) }))} />}
+                {(id) => (
+                  <Select id={id} value={f.schedule} onChange={(schedule) => setF({ ...f, schedule })} options={SCHEDULES.map((s) => ({ id: s, name: s === MANUAL ? t`Run manually` : t(s) }))} />
+                )}
               </Field>
               {/* A mirror keeps one copy, so versions cannot be changed; keep the cell so the layout does not jump when switching */}
               <Field label={t`Versions to keep`} error={tried && errors.versions}>

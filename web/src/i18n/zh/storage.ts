@@ -367,6 +367,7 @@ export default {
   'Pause schedule': '暂停计划',
   'Delete task': '删除任务',
   'Schedule@backup': '计划',
+  'Run manually': '手动执行',
   'Last backup': '上次备份',
   '{0} failed': '{0} 失败',
   'Never backed up': '还没有备份过',
