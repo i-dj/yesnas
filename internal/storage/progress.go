@@ -25,7 +25,7 @@ func (l Layout) running() (out []tasks.Progress) {
 	for _, p := range l.Pools {
 		switch {
 		case actionNames[p.Action] != "":
-			out = append(out, tasks.Progress{Key: p.Action + ":" + p.ID, Name: actionNames[p.Action] + "Storage pool " + p.Name, Detail: l.reason(p) + " · " + p.Level, Pct: p.Pct, Left: p.array.Left, Speed: p.array.Speed})
+			out = append(out, tasks.Progress{Key: p.Action + ":" + p.ID, Name: actionNames[p.Action] + " pool " + p.Name, Detail: l.reason(p) + " · " + p.Level, Pct: p.Pct, Left: p.array.Left, Speed: p.array.Speed})
 		case p.scrubbing():
 			out = append(out, tasks.Progress{Key: "scrub:" + p.ID, Name: opWhat("scrub", p.Name), Detail: "Checking data for corruption · " + p.Level, Pct: p.Info.Pct})
 		}
