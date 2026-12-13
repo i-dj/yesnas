@@ -7,7 +7,6 @@ import { MailDialog } from './system/Notify'
 import { accessText, FEATURES, merge, NO_ACCESS, over, type Access, type Own } from '../../api/access'
 import { change, nameError, newPassword, ROLE_NAME, sharing, type Role, type Sharing, type User } from '../../api/sharing'
 import { Field, Input, Segmented } from '../../components/form'
-import { Avatar } from '../../components/Avatar'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../components/Icon'
 import { ICON } from '../../components/icons'
@@ -132,62 +131,57 @@ export function UserDialog({ s, user, onClose }: { s: Sharing; user: User | 'new
           {/* Fixed height: the dialog does not jump when switching tabs */}
           <div className="min-h-[340px] pt-5">
             {tab === 'account' && (
-              <div className="space-y-6">
-                {/* Identity: avatar + username, name, email */}
-                <div className="flex items-start gap-5">
-                  <Avatar value={typeof user === 'object' ? user?.avatar : undefined} name={f.fullName.trim() || name || '?'} className="mt-7 size-14 shrink-0 text-lg" />
-                  <div className="grid min-w-0 flex-1 gap-4 sm:grid-cols-2">
-                    <Field label={t`Username`} error={nameShown && errors.name}>
-                      {(id) => (
-                        <Input
-                          id={id}
-                          value={f.name}
-                          disabled={typeof user === 'object' && !!user?.fixed}
-                          onChange={(e) => setF({ ...f, name: e.target.value })}
-                          invalid={!!(nameShown && errors.name)}
-                          autoComplete="off"
-                          spellCheck={false}
-                        />
-                      )}
-                    </Field>
-                    <Field label={t`Full name`}>
-                      {(id) => <Input id={id} value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} placeholder={t`Optional`} maxLength={32} autoComplete="off" />}
-                    </Field>
-                    {/* The username description takes a full row instead of wrapping in a half column; when the username is wrong, the red text above replaces it */}
-                    {!(nameShown && errors.name) && (
-                      <p className="-mt-2 text-xs leading-5 text-sub sm:col-span-2">
-                        {sysName && sysName !== name ? t`System account ${sysName}. ` : ''}
-                        {t`Used to sign in to YesNAS, connect over SSH and access shared folders.`}
-                      </p>
+              <div className="space-y-5">
+                {/* Avatars are set by each user themself, so none here */}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label={t`Username`} error={nameShown && errors.name}>
+                    {(id) => (
+                      <Input
+                        id={id}
+                        value={f.name}
+                        disabled={typeof user === 'object' && !!user?.fixed}
+                        onChange={(e) => setF({ ...f, name: e.target.value })}
+                        invalid={!!(nameShown && errors.name)}
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
                     )}
-                    <Field label={t`Email`} className="sm:col-span-2" error={tried && errors.email}>
-                      {(id) => (
-                        <Input
-                          id={id}
-                          inputMode="email"
-                          value={f.email}
-                          onChange={(e) => setF({ ...f, email: e.target.value })}
-                          placeholder={t`Optional, for account notifications`}
-                          autoCapitalize="off"
-                          spellCheck={false}
-                          autoComplete="off"
-                          invalid={tried && !!errors.email}
-                        />
-                      )}
-                    </Field>
-                  </div>
+                  </Field>
+                  <Field label={t`Full name`}>
+                    {(id) => <Input id={id} value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} placeholder={t`Optional`} maxLength={32} autoComplete="off" />}
+                  </Field>
+                  {/* The username description takes a full row instead of wrapping in a half column; when the username is wrong, the red text above replaces it */}
+                  {!(nameShown && errors.name) && (
+                    <p className="-mt-2 text-xs leading-5 text-sub sm:col-span-2">
+                      {sysName && sysName !== name ? t`System account ${sysName}. ` : ''}
+                      {t`Used to sign in to YesNAS, connect over SSH and access shared folders.`}
+                    </p>
+                  )}
                 </div>
-                {/* Settings: name on top, options below */}
-                <div className="space-y-5 border-t border-edge pt-6">
-                  <div>
-                    <div className="mb-2 text-[13px] text-sub">{t`Role`}</div>
-                    <div>
-                      <Segmented<Role> size="sm" label={t`Role`} value={f.role} onChange={(role) => setF({ ...f, role })} options={ROLES} />
-                    </div>
+                <Field label={t`Email`} error={tried && errors.email}>
+                  {(id) => (
+                    <Input
+                      id={id}
+                      inputMode="email"
+                      value={f.email}
+                      onChange={(e) => setF({ ...f, email: e.target.value })}
+                      placeholder={t`Optional, for account notifications`}
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      autoComplete="off"
+                      invalid={tried && !!errors.email}
+                    />
+                  )}
+                </Field>
+                {/* Settings: name on the left, choice on the right, one line each */}
+                <div className="divide-y divide-edge border-y border-edge">
+                  <div className="flex min-h-14 items-center justify-between gap-4 py-2.5">
+                    <span className="text-[13px] font-medium">{t`Role`}</span>
+                    <Segmented<Role> size="sm" label={t`Role`} value={f.role} onChange={(role) => setF({ ...f, role })} options={ROLES} />
                   </div>
-                  <div>
-                    <div className="mb-2 text-[13px] text-sub">{t`Groups`}</div>
-                    {s.groups.length ? (
+                  {s.groups.length ? (
+                    <div className="py-3.5">
+                      <div className="mb-2.5 text-[13px] font-medium">{t`Groups`}</div>
                       <div className="grid gap-2 sm:grid-cols-2">
                         {s.groups.map((g) => {
                           const on = f.groups.includes(g.id)
@@ -222,52 +216,50 @@ export function UserDialog({ s, user, onClose }: { s: Sharing; user: User | 'new
                           )
                         })}
                       </div>
-                    ) : (
+                    </div>
+                  ) : (
+                    <div className="flex min-h-14 items-center justify-between gap-4 py-2.5">
+                      <span className="text-[13px] font-medium">{t`Groups`}</span>
                       <span className="text-[13px] text-mute">{t`No custom groups yet`}</span>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
                 {isNew && (
-                  <div className="space-y-5 border-t border-edge pt-6">
-                    {n && !mailReady && (
-                      <p className="text-xs text-orange-300">
-                        {t`No sender email is set up, so account details can't be emailed. You'll need to give them the password yourself.`}
-                        <button type="button" onClick={() => setMailSetup(true)} className="ml-1 text-accent hover:underline">
-                          {t`Set up sender email`}
-                        </button>
-                      </p>
-                    )}
-                    {isNew && (
-                      <div>
-                        <Field
-                          label={t`Password`}
-                          hint={
-                            willMail
-                              ? t`Used for web sign-in, shared folders and SSH password login. It'll be emailed to them`
-                              : t`Used for web sign-in, shared folders and SSH password login. Write it down and give it to them`
-                          }
-                          error={tried && errors.password}
-                        >
-                          {(id) => (
-                            <div className="flex gap-2">
-                              <Input
-                                id={id}
-                                value={f.password}
-                                onChange={(e) => setF({ ...f, password: e.target.value })}
-                                className="min-w-0 flex-1 font-mono"
-                                invalid={tried && !!errors.password}
-                                autoComplete="off"
-                                spellCheck={false}
-                              />
-                              <Button icon={ICON.copy} onClick={() => void copyText(f.password, t`Password copied`, '')}>
-                                {t`Copy`}
-                              </Button>
-                            </div>
-                          )}
-                        </Field>
+                  <Field
+                    label={t`Password`}
+                    hint={
+                      n && !mailReady ? (
+                        <span className="text-orange-300">
+                          {t`No sender email is set up, so account details can't be emailed. You'll need to give them the password yourself.`}
+                          <button type="button" onClick={() => setMailSetup(true)} className="ml-1 text-accent hover:underline">
+                            {t`Set up sender email`}
+                          </button>
+                        </span>
+                      ) : willMail ? (
+                        t`Used for web sign-in, shared folders and SSH password login. It'll be emailed to them`
+                      ) : (
+                        t`Used for web sign-in, shared folders and SSH password login. Write it down and give it to them`
+                      )
+                    }
+                    error={tried && errors.password}
+                  >
+                    {(id) => (
+                      <div className="flex gap-2">
+                        <Input
+                          id={id}
+                          value={f.password}
+                          onChange={(e) => setF({ ...f, password: e.target.value })}
+                          className="min-w-0 flex-1 font-mono"
+                          invalid={tried && !!errors.password}
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                        <Button icon={ICON.copy} onClick={() => void copyText(f.password, t`Password copied`, '')}>
+                          {t`Copy`}
+                        </Button>
                       </div>
                     )}
-                  </div>
+                  </Field>
                 )}
               </div>
             )}
