@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -53,7 +52,7 @@ func TestWatchUSB(t *testing.T) {
 	l.Disks = append(l.Disks, Disk{ID: "sdc", Kind: "USB", Empty: true, Model: "Samsung T7 ", Serial: "S1", Size: 2e12})
 	s.watchUSB(l)
 	s.watchUSB(l)
-	if len(n) != 1 || !strings.Contains(n[0], "empty external drive Samsung T7 (2.0 TB)") {
+	if len(n) != 1 || n[0] != "info External storage USB storage detected\nSamsung T7 · 2.0 TB" {
 		t.Fatalf("blank: %v", n)
 	}
 }

@@ -56,6 +56,22 @@ func unplugged(d plugged) (events.Level, string) {
 	return events.Info, fmt.Sprintf("%s was removed", d.name)
 }
 
+// detected is the notice for a USB drive plugged in: a heading, then the drive's name and capacity on a second line, which the web page shows under it.
+func detected(name string, size uint64) string {
+	return fmt.Sprintf("USB storage detected\n%s · %s", name, human(size))
+}
+
+// capacity adds up the sizes of the given drives.
+func capacity(l *Layout, disks []string) uint64 {
+	var n uint64
+	for _, d := range l.Disks {
+		if slices.Contains(disks, d.ID) {
+			n += d.Size
+		}
+	}
+	return n
+}
+
 // newlyIn tells whether a pool's drives include a USB drive that wasn't plugged in at the last read.
 func newlyIn(before, now map[string]plugged, disks []string) bool {
 	for key, d := range now {
@@ -150,7 +166,7 @@ func (s *Service) watchUSB(l *Layout) {
 			u.tried[p.ID], u.mounting[p.ID] = struct{}{}, true
 			// told only for a drive just plugged in: not one in at boot, nor one whose pool YesNAS itself just made
 			tell := u.ready && newlyIn(u.present, present, p.Disks) && !slices.ContainsFunc(p.Disks, func(d string) bool { return t.Before(u.quiet[d]) })
-			go s.mountUSB(p.ID, p.Name, tell)
+			go s.mountUSB(p.ID, p.Name, capacity(l, p.Disks), tell)
 		}
 	}
 	for id := range u.pools {
@@ -168,7 +184,7 @@ func (s *Service) watchUSB(l *Layout) {
 		key := d.ID + "/" + d.Serial
 		blank[key] = true
 		if u.ready && !u.blank[key] && !t.Before(u.quiet[d.ID]) {
-			s.rec.Record(events.Info, Removable, fmt.Sprintf("An empty external drive %s (%s) was connected. You can create a storage pool on it in Storage.", strings.TrimSpace(d.Model), human(d.Size)))
+			s.rec.Record(events.Info, Removable, detected(cmp.Or(strings.TrimSpace(d.Model), "USB drive"), d.Size))
 		}
 	}
 	u.blank = blank
@@ -188,7 +204,7 @@ func (s *Service) watchUSB(l *Layout) {
 
 // mountUSB hands over to the root component to mount, same as clicking "Mount" on the web page.
 // A failure is always told; a success only when tell is set, for a drive just plugged in.
-func (s *Service) mountUSB(id, name string, tell bool) {
+func (s *Service) mountUSB(id, name string, size uint64, tell bool) {
 	defer func() {
 		s.usb.mu.Lock()
 		delete(s.usb.mounting, id)
@@ -212,7 +228,7 @@ func (s *Service) mountUSB(id, name string, tell bool) {
 	slog.Info("auto mount", "pool", id, "err", err)
 	switch {
 	case err == nil && tell:
-		s.rec.Record(events.OK, Removable, fmt.Sprintf("%s connected", name))
+		s.rec.Record(events.OK, Removable, detected(name, size))
 	case err != nil && err.Error() != LeftUnmounted:
 		s.rec.Record(events.Warn, Removable, fmt.Sprintf("Couldn't mount drive %s: %s", name, err))
 	}

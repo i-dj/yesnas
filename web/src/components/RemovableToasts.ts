@@ -42,12 +42,14 @@ export function useRemovableToasts() {
       // "Files" lists the storages, which change along with plugging and unplugging
       if (fresh.length) void loadHome()
       for (const e of fresh) {
+        // a plugged-in drive's notice is a heading, then its name and capacity on the next line
+        const [title, desc] = e.msg.split('\n', 2)
         const link = e.level === 'ok' ? openLink(e.msg) : undefined
-        if (link) toast.ok(e.msg, { duration: STAY, action: { label: t`Open`, onClick: () => navigate(link) } })
-        else if (e.level === 'ok') toast.ok(e.msg)
-        else if (e.level === 'info' && blankIn()) toast.info(e.msg, { duration: STAY, action: { label: t`Set up`, onClick: () => navigate('#/nas') } })
-        else if (e.level === 'info') toast.info(e.msg)
-        else toast.warn(e.msg, { duration: STAY })
+        if (link) toast.ok(title, { desc, duration: STAY, action: { label: t`Open`, onClick: () => navigate(link) } })
+        else if (e.level === 'ok') toast.ok(title, { desc })
+        else if (e.level === 'info' && desc && blankIn()) toast.info(title, { desc, duration: STAY, action: { label: t`Set up`, onClick: () => navigate('#/nas') } })
+        else if (e.level === 'info') toast.info(title, { desc })
+        else toast.warn(title, { desc, duration: STAY })
       }
     }
     check()
