@@ -98,8 +98,8 @@ func TestUnplugged(t *testing.T) {
 		t.Fatalf("boot stick: %v", n)
 	}
 	n = nil
-	s.watchUSB(usbLayout(Pool{ID: "old", Name: "A", FS: "exfat", Disks: []string{"sda"}}))
-	s.watchUSB(usbLayout(Pool{ID: "new", Name: "B", FS: "ext4", Disks: []string{"sda"}}))
+	s.watchUSB(usbLayout(Pool{ID: "old", Name: "A", FS: "exfat", Disks: []string{"sda"}, Mount: "/mnt/pool3"}))
+	s.watchUSB(usbLayout(Pool{ID: "new", Name: "B", FS: "ext4", Disks: []string{"sda"}, Mount: "/mnt/pool3"}))
 	if len(n) != 0 {
 		t.Fatalf("new pool on the same drive noted %v", n)
 	}
@@ -110,5 +110,19 @@ func TestUnplugged(t *testing.T) {
 	s.watchUSB(l)
 	if len(n) != 0 {
 		t.Fatalf("own change noted %v", n)
+	}
+}
+
+// Only a USB drive that wasn't in at the last read counts as just plugged in.
+func TestNewlyIn(t *testing.T) {
+	before := pluggedIn(usbLayout())
+	after := pluggedIn(&Layout{Disks: []Disk{{ID: "sda", Kind: "USB"}, {ID: "sdc", Kind: "USB", Serial: "S2"}, {ID: "sdb", Kind: "HDD"}}})
+	if newlyIn(before, after, []string{"sda"}) || newlyIn(before, after, []string{"sdb"}) || !newlyIn(before, after, []string{"sdc"}) {
+		t.Fatal("newlyIn")
+	}
+	// another drive took the same number
+	swapped := pluggedIn(&Layout{Disks: []Disk{{ID: "sda", Kind: "USB", Serial: "X9"}}})
+	if !newlyIn(before, swapped, []string{"sda"}) {
+		t.Fatal("same number, other drive")
 	}
 }

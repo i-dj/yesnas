@@ -14,7 +14,7 @@ import (
 	"yesnas/internal/events"
 )
 
-// Drives: found as soon as they appear, and ones with data are mounted automatically, without a notice.
+// Drives: found as soon as they appear, and ones with data are mounted automatically; a USB drive plugged in while running is told once mounted.
 // This covers drives inside the machine and plugged in alike; a pool the user unmounted stays unmounted (the root component remembers it).
 
 // Removable is the source of external drive events in the log; the web page shows a prompt based on it.
@@ -54,6 +54,16 @@ func unplugged(d plugged) (events.Level, string) {
 		return events.Warn, fmt.Sprintf("%s was unplugged without ejecting. Files being written may be incomplete.", d.name)
 	}
 	return events.Info, fmt.Sprintf("%s was removed", d.name)
+}
+
+// newlyIn tells whether a pool's drives include a USB drive that wasn't plugged in at the last read.
+func newlyIn(before, now map[string]plugged, disks []string) bool {
+	for key, d := range now {
+		if _, was := before[key]; !was && slices.Contains(disks, d.id) {
+			return true
+		}
+	}
+	return false
 }
 
 // pluggedIn lists the USB drives in l, named after their pools when they have any.
@@ -111,7 +121,7 @@ func autoPools(l *Layout) []Pool {
 	return out
 }
 
-// watchUSB compares two consecutive drive reads: a newly plugged-in drive with data is mounted quietly, an empty external one prompts to create a storage pool,
+// watchUSB compares two consecutive drive reads: a newly plugged-in drive with data is mounted and told once mounted, an empty external one prompts to create a storage pool,
 // and a USB drive pulled out is told, more urgently when it wasn't ejected or YesNAS started from it.
 func (s *Service) watchUSB(l *Layout) {
 	u := &s.usb
@@ -129,6 +139,7 @@ func (s *Service) watchUSB(l *Layout) {
 			delete(u.quiet, d)
 		}
 	}
+	present := pluggedIn(l)
 	now := map[string]bool{}
 	for _, p := range autoPools(l) {
 		now[p.ID] = true
@@ -137,7 +148,9 @@ func (s *Service) watchUSB(l *Layout) {
 		}
 		if _, done := u.tried[p.ID]; !done {
 			u.tried[p.ID], u.mounting[p.ID] = struct{}{}, true
-			go s.mountUSB(p.ID, p.Name)
+			// told only for a drive just plugged in: not one in at boot, nor one whose pool YesNAS itself just made
+			tell := u.ready && newlyIn(u.present, present, p.Disks) && !slices.ContainsFunc(p.Disks, func(d string) bool { return t.Before(u.quiet[d]) })
+			go s.mountUSB(p.ID, p.Name, tell)
 		}
 	}
 	for id := range u.pools {
@@ -160,7 +173,6 @@ func (s *Service) watchUSB(l *Layout) {
 	}
 	u.blank = blank
 
-	present := pluggedIn(l)
 	if u.ready {
 		for key, d := range u.present {
 			if _, in := present[key]; in || t.Before(u.quiet[d.id]) {
@@ -174,8 +186,9 @@ func (s *Service) watchUSB(l *Layout) {
 	u.ready = true
 }
 
-// mountUSB hands over to the root component to mount, same as clicking "Mount" on the web page. Only a failure is told.
-func (s *Service) mountUSB(id, name string) {
+// mountUSB hands over to the root component to mount, same as clicking "Mount" on the web page.
+// A failure is always told; a success only when tell is set, for a drive just plugged in.
+func (s *Service) mountUSB(id, name string, tell bool) {
 	defer func() {
 		s.usb.mu.Lock()
 		delete(s.usb.mounting, id)
@@ -197,7 +210,10 @@ func (s *Service) mountUSB(id, name string) {
 	var out struct{ Message string }
 	err := AskHelper(ctx, "mount", fmt.Appendf(nil, `{"pool":%q,"auto":true}`, id), &out)
 	slog.Info("auto mount", "pool", id, "err", err)
-	if err != nil && err.Error() != LeftUnmounted {
+	switch {
+	case err == nil && tell:
+		s.rec.Record(events.OK, Removable, fmt.Sprintf("%s connected", name))
+	case err != nil && err.Error() != LeftUnmounted:
 		s.rec.Record(events.Warn, Removable, fmt.Sprintf("Couldn't mount drive %s: %s", name, err))
 	}
 }
