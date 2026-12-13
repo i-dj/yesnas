@@ -1,6 +1,9 @@
 package storage
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestKept(t *testing.T) {
 	for _, c := range [][3]string{
@@ -43,7 +46,7 @@ func TestInstallable(t *testing.T) {
 	}
 }
 
-// For the boot drive that was not used to boot, its boot partition is not a storage pool.
+// A drive or USB stick with YesNAS that the system didn't start from shows what is on it, except its EFI partition.
 func TestOtherBootDisk(t *testing.T) {
 	l := layout([]Block{{Kname: "sda", Type: "disk", Children: []Block{
 		{Kname: "sda1", Type: "part", Fstype: "vfat", Label: "EFI", Parttypename: "EFI System"},
@@ -51,7 +54,11 @@ func TestOtherBootDisk(t *testing.T) {
 		{Kname: "sda3", Type: "part", Fstype: "btrfs", Label: "Data", UUID: "C"},
 	}}})
 	l.Pools = append(l.Pools, layout([]Block{{Kname: "sdb", Type: "disk", Children: []Block{{Kname: "sdb1", Type: "part", Fstype: "vfat", Label: "YesNAS-USB", UUID: "D"}}}}).Pools...)
-	if len(l.Pools) != 1 || l.Pools[0].ID != "C" {
-		t.Error(l.Pools)
+	var ids []string
+	for _, p := range l.Pools {
+		ids = append(ids, p.ID)
+	}
+	if !slices.Equal(ids, []string{"C", "B", "D"}) {
+		t.Error(ids)
 	}
 }

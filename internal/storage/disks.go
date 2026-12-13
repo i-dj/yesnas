@@ -201,6 +201,8 @@ func readLayout(ctx context.Context) (Layout, error) {
 		l.Pools[i].Info = info.Pools[p.ID]
 		l.Pools[i].describe()
 	}
+	// the pool the system is saved on comes first, as the system drive does
+	slices.SortStableFunc(l.Pools, func(a, b Pool) int { return cmp.Compare(btoi(b.Kept), btoi(a.Kept)) })
 	for i, p := range l.Pools {
 		if p.Action != "" {
 			l.Pools[i].Why, l.Pools[i].Left = l.reason(p), float64(cmp.Or(p.array.Left, -1))
@@ -238,16 +240,18 @@ func (b Block) System() bool {
 			return true
 		}
 	}
-	return b.boot() || slices.ContainsFunc(b.Children, Block.System)
+	// a boot partition counts only when the running system uses it: one left on a drive from an earlier install,
+	// another system, or a YesNAS USB stick the system didn't start from doesn't make that drive the system drive
+	if b.boot() && slices.ContainsFunc(b.Mountpoints, func(m string) bool { return m != "" }) {
+		return true
+	}
+	return slices.ContainsFunc(b.Children, Block.System)
 }
 
 // boot is a boot partition: the EFI partition (named differently on GPT and MBR), or the USB stick system's own FAT partition (mounted under /run/live).
 // The storage pool the USB stick system saves to is Btrfs and does not count here.
 func (b Block) boot() bool {
 	if b.Parttypename == "EFI System" || strings.HasPrefix(b.Parttypename, "EFI (") {
-		return true
-	}
-	if b.Fstype == "vfat" && (b.Label == "YesNAS" || b.Label == "YesNAS-USB") { // when a drive with the system installed and a USB stick are both plugged in, the one not used to boot
 		return true
 	}
 	return b.Fstype == "vfat" && slices.ContainsFunc(b.Mountpoints, func(m string) bool { return strings.HasPrefix(m, "/run/live/") })
@@ -380,6 +384,13 @@ func diskTemp(name string) int {
 				return (n + 500) / 1000
 			}
 		}
+	}
+	return 0
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
 	}
 	return 0
 }
