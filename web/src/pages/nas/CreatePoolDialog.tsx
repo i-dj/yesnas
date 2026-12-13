@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { account, loadAccount } from '../../api/auth'
 import { disks as live } from '../../api/live'
 import { manage, poolBusy } from '../../api/pools'
+import { snapAction } from '../../api/snaps'
 import type { Layout } from '../../api/types'
 import { Checkbox, Field, Input } from '../../components/form'
 import { Dialog } from '../../components/overlay'
@@ -29,6 +30,7 @@ export function CreatePoolDialog({ layout, onClose }: { layout: Layout; onClose:
   const [chosen, setChosen] = useState('') // RAID chosen by the user; reverts to the recommended one when a change in drive count makes it unsuitable
   const [picked, setPicked] = useState(() => best?.disks.map((d) => d.id) ?? [])
   const [enc, setEnc] = useState(false)
+  const [snap, setSnap] = useState(true)
   // The USB stick system is still in temporary mode: after creating, also save the system here
   const temporary = (['temporary', 'unavailable'] as (string | undefined)[]).includes(useStore(account)?.storage)
   const [keep, setKeep] = useState(true)
@@ -67,9 +69,11 @@ export function CreatePoolDialog({ layout, onClose }: { layout: Layout; onClose:
       if (!ok) return setSent(null)
       onClose()
       if (system) void loadAccount()
+      const made = live.get()?.pools.find((p) => p.name === name.trim())
+      // Daily snapshots kept 30 days, the same as the snapshot page suggests; a failure shows its own toast
+      if (snap && made) void snapAction('policy', { pool: made.id, policy: { on: true, every: 'day', at: '03:00', weekday: 0, keep: 30, preSnap: true, browse: false } }, '')
       // Show the key right away for encrypted pools: if the system drive fails it is the only way to open them
-      const made = enc && live.get()?.pools.find((p) => p.name === name.trim())
-      if (made) void backupKey(made)
+      if (enc && made) void backupKey(made)
     })
   }
 
@@ -145,6 +149,10 @@ export function CreatePoolDialog({ layout, onClose }: { layout: Layout; onClose:
           <div className="mb-2 text-[13px] font-medium">{t`RAID level`}</div>
           <RaidPicker sizes={sizes} level={level} onChange={setChosen} />
         </div>
+        <Checkbox checked={snap} onChange={setSnap}>
+          <span className="block">{t`Automatic snapshots`}</span>
+          <span className="mt-0.5 block text-xs leading-5 text-sub">{t`One a day at 03:00, kept for 30 days. Recovers files deleted by mistake or encrypted by ransomware`}</span>
+        </Checkbox>
         <Checkbox checked={enc} onChange={setEnc}>
           <span className="block">{t`Encrypt pool`}</span>
           <span className="mt-0.5 block text-xs leading-5 text-sub">{t`Data stays unreadable if a drive is lost or sent for repair. Back up the key after creating the pool`}</span>

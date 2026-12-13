@@ -87,6 +87,8 @@ export default {
   'Monthly recommended': '建议每月一次',
   'Drives and status': '硬盘和状态',
   'All healthy': '全部健康',
+  'One a day at 03:00, kept for 30 days. Recovers files deleted by mistake or encrypted by ransomware': '每天 03:00 一次，保留 30 天。可找回误删或被勒索软件加密的文件',
+  'Automatic snapshots': '自动快照',
   'Manual snapshot {0}': '手动快照 {0}',
   'Before restore {0}': '还原前 {0}',
   '{0} missing@drives': '缺少 {0} 块',
