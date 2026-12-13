@@ -134,6 +134,13 @@ func (s *Service) mountUSB(id, name string, size uint64, tell, ext bool) {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	if s.Fresh != nil && s.Fresh(ctx) {
+		// still in setup: try again on a later read, once setup is done
+		s.usb.mu.Lock()
+		delete(s.usb.tried, id)
+		s.usb.mu.Unlock()
+		return
+	}
 	if !HelperReady(ctx) {
 		return
 	}

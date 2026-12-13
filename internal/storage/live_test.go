@@ -46,7 +46,7 @@ func TestInstallable(t *testing.T) {
 	}
 }
 
-// A drive or USB stick with YesNAS that the system didn't start from shows what is on it, except its EFI partition.
+// A drive or USB stick with YesNAS that the system didn't start from shows its data: a stick's FAT partition, but not the EFI partition or an installed system's FAT partition.
 func TestOtherBootDisk(t *testing.T) {
 	l := layout([]Block{{Kname: "sda", Type: "disk", Children: []Block{
 		{Kname: "sda1", Type: "part", Fstype: "vfat", Label: "EFI", Parttypename: "EFI System"},
@@ -58,7 +58,7 @@ func TestOtherBootDisk(t *testing.T) {
 	for _, p := range l.Pools {
 		ids = append(ids, p.ID)
 	}
-	if !slices.Equal(ids, []string{"C", "B", "D"}) {
+	if !slices.Equal(ids, []string{"C", "D"}) {
 		t.Error(ids)
 	}
 }

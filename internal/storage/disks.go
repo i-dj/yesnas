@@ -248,10 +248,11 @@ func (b Block) System() bool {
 	return slices.ContainsFunc(b.Children, Block.System)
 }
 
-// boot is a boot partition: the EFI partition (named differently on GPT and MBR), or the USB stick system's own FAT partition (mounted under /run/live).
-// The storage pool the USB stick system saves to is Btrfs and does not count here.
+// boot is a boot partition: the EFI partition (named differently on GPT and MBR), the FAT partition of a system installed on a drive,
+// or the USB stick system's own FAT partition (mounted under /run/live).
+// A USB stick that didn't start the system shows its FAT partition as a normal drive; the storage pool the USB stick system saves to is Btrfs and does not count here.
 func (b Block) boot() bool {
-	if b.Parttypename == "EFI System" || strings.HasPrefix(b.Parttypename, "EFI (") {
+	if b.Parttypename == "EFI System" || strings.HasPrefix(b.Parttypename, "EFI (") || b.Fstype == "vfat" && b.Label == "YesNAS" {
 		return true
 	}
 	return b.Fstype == "vfat" && slices.ContainsFunc(b.Mountpoints, func(m string) bool { return strings.HasPrefix(m, "/run/live/") })

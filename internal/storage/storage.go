@@ -59,6 +59,8 @@ type Service struct {
 
 	// Wiped is called after a storage pool is formatted or deleted; the argument is the former mount path, used to drop old statistics
 	Wiped func(mount string)
+	// Fresh says setup isn't done yet; drives aren't mounted on their own until it is
+	Fresh func(context.Context) bool
 }
 
 func New(p Publisher, r Recorder, t Tasks) *Service {

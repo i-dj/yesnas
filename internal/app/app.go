@@ -105,6 +105,7 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 	login.FixedAdmin = cfg.Admin
 	login.Storage = system.LiveStorage
 	wizard := setup.New(login.Fresh, system.LiveStorage, disks, journal)
+	disks.Fresh = login.Fresh
 	login.Setting = wizard.Active
 	login.Locked = shares.Owner
 	if shares.Live() {
