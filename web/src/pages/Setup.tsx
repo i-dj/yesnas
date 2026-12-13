@@ -396,7 +396,7 @@ const poolDisks = (info: SetupInfo, p: SetupInfo['pools'][number]) => {
 
 /** Serial number and temperature, leaving out what can't be read */
 const diskInfo = (d: SetupDisk) => [d.serial && `SN ${d.serial}`, d.temp > 0 && `${d.temp} °C`].filter(Boolean).join(' · ')
-const eraseNote = (d: SetupDisk) => (d.empty ? '' : d.old?.what ? t`${d.old.what}, will be erased` : t`Not empty, will be erased`)
+const eraseNote = (d: SetupDisk) => (d.empty ? '' : d.old?.what ? t`${d.old.what}, will be erased` : t`Existing data will be erased`)
 
 /** When the system goes on an internal drive, the name of the storage pool on it */
 const SYSTEM = t`System Drive`
@@ -452,11 +452,7 @@ function DiskPage({ info, onBack, onNext }: { info: SetupInfo; onBack: () => voi
                 <Checkbox checked={format} onChange={setFormat}>
                   {t`Format this drive`}
                 </Checkbox>
-                <p className="text-sub">
-                  {format
-                    ? t`Everything on the drive is erased, including the YesNAS installed on it.`
-                    : t`Only the system is updated to this USB stick's version. Files, accounts and settings on the drive are kept.`}
-                </p>
+                {!format && <p className="text-sub">{t`Only the system is updated to this USB stick's version. Files, accounts and settings on the drive are kept.`}</p>}
                 {format && !x.install && <p className="text-orange-300">{t`Its storage pool is in use. It is unmounted before formatting.`}</p>}
               </div>
             )}

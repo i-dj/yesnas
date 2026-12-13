@@ -331,7 +331,7 @@ function InstallDrive({ kept, onClose }: { kept: boolean; onClose: () => void })
             </Checkbox>
           )}
           <Callout tone="warn" title={t`Everything on this drive will be erased`}>
-            {picked && !picked.empty ? (picked.old?.what ? t`${picked.old.what}, will be erased` : t`Not empty, will be erased`) : t`This can't be undone.`}
+            {picked && !picked.empty ? (picked.old?.what ? t`${picked.old.what}, will be erased` : t`Existing data will be erased`) : t`This can't be undone.`}
           </Callout>
         </div>
       )}
