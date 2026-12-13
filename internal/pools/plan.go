@@ -166,7 +166,7 @@ func (t *target) erasable() error {
 			switch {
 			case part.Kname == m.node.Kname && part.Type == "part":
 				direct = true
-			case part.Parttypename != "Microsoft reserved":
+			case part.Parttypename != "Microsoft reserved" && !leftover(part):
 				return fmt.Errorf("Drive %s has other partitions, so it can't be erased for safety", m.disk.Kname)
 			}
 		}
@@ -175,6 +175,11 @@ func (t *target) erasable() error {
 		}
 	}
 	return nil
+}
+
+// leftover is a boot partition of a system on a drive the computer didn't start from: its EFI partition or its YesNAS partition.
+func leftover(b block) bool {
+	return b.Type == "part" && (b.Parttypename == "EFI System" || strings.HasPrefix(b.Parttypename, "EFI (") || b.Fstype == "vfat" && b.Label == "YesNAS")
 }
 
 func blank(b block) bool { return b.Type == "disk" && !b.Ro && b.Empty() && !b.System() }

@@ -187,6 +187,16 @@ func (m *Manager) AdoptMounted() {
 			if mounted(dir) {
 				m.adopt(dir)
 			}
+		case "vfat":
+			// a version from December 2026 mounted the YesNAS partition of systems on other drives as if it were a storage pool; it is part of that system, so take it down
+			_, rest, _ = strings.Cut(string(body), "\nWhat=")
+			dev, _, _ := strings.Cut(rest, "\n")
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			if out, _ := exec.CommandContext(ctx, "blkid", "-s", "LABEL", "-o", "value", dev).Output(); strings.TrimSpace(string(out)) == "YesNAS" {
+				err := forget(ctx, filepath.Base(f), dir)
+				slog.Info("storage: unmounted a system partition", "dir", dir, "err", err)
+			}
+			cancel()
 		}
 	}
 }

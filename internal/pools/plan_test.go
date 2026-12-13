@@ -33,9 +33,13 @@ func TestErasable(t *testing.T) {
 		{Kname: "sdk", Type: "disk", UUID: "luks-1", Fstype: "crypto_LUKS", Children: []storage.Block{{Kname: "dm-9", Type: "crypt", UUID: "inner-1", Fstype: "btrfs", Mountpoints: []string{"/mnt/x"}}}},
 		{Kname: "sdg", Type: "disk", UUID: "clone-1", Fstype: "ext4"},
 		{Kname: "sdh", Type: "disk", UUID: "clone-1", Fstype: "ext4"},
+		disk("nvme1n1", storage.Block{Kname: "nvme1n1p1", Type: "part", Fstype: "vfat", Label: "EFI", Parttypename: "EFI System"},
+			storage.Block{Kname: "nvme1n1p2", Type: "part", Fstype: "vfat", Label: "YesNAS", UUID: "3333-4444", Mountpoints: []string{"/mnt/pool5"}},
+			part("nvme1n1p3", "old-system-pool", "btrfs")),
 	}
 	for id, want := range map[string]bool{
 		"root-1": false, "data-on-system": false, "btrfs-1": true, "ntfs-1": true, "two-1": false, "lvm-1": false, "md-1": true, "luks-1": true, "inner-1": false,
+		"old-system-pool": true, // the pool on a drive holding an earlier system: the system goes with it
 	} {
 		got, err := find(tree, id)
 		if err != nil {

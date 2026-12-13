@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -197,6 +198,15 @@ func (m *Manager) do(ctx context.Context, action string, r Request) (string, err
 func (m *Manager) remove(ctx context.Context, t *target) error {
 	if err := t.erasable(); err != nil {
 		return err
+	}
+	for _, m := range t.members {
+		for _, part := range m.disk.Children {
+			if leftover(part) && part.UUID != "" && slices.ContainsFunc(part.Mountpoints, func(x string) bool { return x != "" }) {
+				if err := unmount(ctx, &target{uuid: part.UUID, mounts: slices.DeleteFunc(slices.Clone(part.Mountpoints), func(x string) bool { return x == "" })}); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	if err := unmount(ctx, t); err != nil {
 		return err

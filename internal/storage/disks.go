@@ -242,7 +242,8 @@ func (b Block) System() bool {
 	}
 	// a boot partition counts only when the running system uses it: one left on a drive from an earlier install,
 	// another system, or a YesNAS USB stick the system didn't start from doesn't make that drive the system drive
-	if b.boot() && slices.ContainsFunc(b.Mountpoints, func(m string) bool { return m != "" }) {
+	// mounted where the system uses it; under /mnt it is only a storage pool an earlier version mounted
+	if b.boot() && slices.ContainsFunc(b.Mountpoints, func(m string) bool { return m != "" && !strings.HasPrefix(m, "/mnt/") }) {
 		return true
 	}
 	return slices.ContainsFunc(b.Children, Block.System)
