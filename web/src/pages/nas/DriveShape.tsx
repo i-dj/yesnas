@@ -18,8 +18,18 @@ export function PoolsIcon({ size, stroke }: { size: number; stroke: number }) {
   )
 }
 
-/** Drive icon (simple line art, uniformly 24×24): 3.5-inch HDD = vertical body + platter; M.2 SSD = horizontal board + two chips + gold fingers. The small dot is the status light */
-export function DriveShape({ kind, tone, id, className }: { kind: Disk['kind']; tone?: 'ok' | 'warn' | 'bad' | 'accent'; /** Kernel name of the drive: the light blinks when this drive reads or writes, faster the busier */ id?: string; className?: string }) {
+/** Drive icon (simple line art, uniformly 24×24): 3.5-inch HDD = vertical body + platter; M.2 SSD = horizontal board + two chips + gold fingers; USB = body with its plug on top. The small dot is the status light */
+export function DriveShape({
+  kind,
+  tone,
+  id,
+  className,
+}: {
+  kind: Disk['kind']
+  tone?: 'ok' | 'warn' | 'bad' | 'accent'
+  /** Kernel name of the drive: the light blinks when this drive reads or writes, faster the busier */ id?: string
+  className?: string
+}) {
   // Watch only this drive: per-second read/write updates will not redraw every drive icon
   const io = useSelect(diskIO, (m) => (id && m[id]) || 0)
   const LED = { ok: 'fill-ok', warn: 'fill-warn', bad: 'fill-bad', accent: 'fill-accent animate-pulse' }
@@ -32,6 +42,13 @@ export function DriveShape({ kind, tone, id, className }: { kind: Disk['kind']; 
           <rect x="7" y="9" width="4.5" height="6" rx=".8" fill="currentColor" stroke="none" opacity=".6" />
           <rect x="13" y="9" width="3.5" height="6" rx=".8" fill="currentColor" stroke="none" opacity=".6" />
           {tone && <circle cx="4.5" cy="12" r="1.3" stroke="none" className={LED[tone]} style={blink} />}
+        </>
+      ) : kind === 'USB' ? (
+        <>
+          <path d="M8.5 8V2.5h7V8" />
+          <path d="M10.5 4.75h.01M13.5 4.75h.01" strokeWidth="2" />
+          <rect x="6" y="8" width="12" height="14" rx="2.5" />
+          {tone && <circle cx="12" cy="17.5" r="1.25" stroke="none" className={LED[tone]} style={blink} />}
         </>
       ) : (
         <>

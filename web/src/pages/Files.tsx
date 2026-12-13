@@ -603,19 +603,35 @@ export function Files() {
           {seek && phone && <SearchInput value={q} onChange={setQ} placeholder={t`Search here`} aria-label={t`Search files`} className="mx-5 mb-2" />}
           <div className="flex flex-wrap items-center gap-3 border-b border-edge px-4 py-3 max-md:hidden">
             <nav aria-label={t`Path`} className="flex min-w-0 flex-1 items-center gap-1 text-sm">
-              {crumbs.map((c, i) => {
-                const last = i === crumbs.length - 1
+              {/* deep paths keep the first place and the last two folders; the ones between are in a menu, so every folder stays reachable */}
+              {(crumbs.length > 4 ? [crumbs[0], null, ...crumbs.slice(-2)] : crumbs).map((c, i, shown) => {
+                const last = i === shown.length - 1
                 return (
-                  <span key={i} className="flex min-w-0 items-center gap-1">
+                  <span key={i} className={cn('flex items-center gap-1', last ? 'min-w-0 shrink' : 'min-w-[3.5rem] shrink-[4]', !c && 'min-w-fit shrink-0')}>
                     {i > 0 && <Icon d={ICON.chevronRight} size={13} stroke={2} className="shrink-0 text-mute" />}
-                    <button
-                      type="button"
-                      disabled={last}
-                      onClick={() => enter(c.path)}
-                      className={cn('truncate rounded-md px-1.5 py-1', last ? 'cursor-default font-medium text-ink' : 'text-sub hover:bg-tint/[0.05] hover:text-ink')}
-                    >
-                      {c.name}
-                    </button>
+                    {c ? (
+                      <button
+                        type="button"
+                        disabled={last}
+                        title={c.name}
+                        onClick={() => enter(c.path)}
+                        className={cn('min-w-0 truncate rounded-md px-1.5 py-1', last ? 'cursor-default font-medium text-ink' : 'max-w-48 text-sub hover:bg-tint/[0.05] hover:text-ink')}
+                      >
+                        {c.name}
+                      </button>
+                    ) : (
+                      <Menu
+                        label={t`Folders in between`}
+                        align="start"
+                        width={260}
+                        trigger={(m) => (
+                          <button type="button" {...m} className="rounded-md px-1.5 py-1 text-sub hover:bg-tint/[0.05] hover:text-ink">
+                            …
+                          </button>
+                        )}
+                        items={crumbs.slice(1, -2).map((x) => ({ label: x.name, icon: ICON.folder, onSelect: () => enter(x.path) }))}
+                      />
+                    )}
                   </span>
                 )
               })}

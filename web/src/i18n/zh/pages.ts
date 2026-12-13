@@ -339,4 +339,5 @@ export default {
   'Set new password': '设置新密码',
   'The new password works for web sign-in, shared folders and SSH password authentication.': '新密码适用于网页登录、共享文件夹访问和 SSH 密码认证。',
   'Save new password': '保存新密码',
+  'Folders in between': '中间的文件夹',
 } satisfies Dict

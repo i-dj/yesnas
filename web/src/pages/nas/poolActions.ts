@@ -98,15 +98,23 @@ async function rename(p: Pool) {
 async function format(p: Pool) {
   // A multi-drive storage pool not created by this system: pick one by drive count
   const level = LEVELS.some((l) => l.id === p.level && p.disks.length >= l.min && p.disks.length <= l.max) ? p.level : [SINGLE, 'RAID 1', 'RAID 5'][Math.min(p.disks.length, 3) - 1]
-  const name = await prompt({
+  // the name can be left as it is: keep it, or when another pool has the same name, take the next free "Pool n"
+  const pools = disks.get()?.pools ?? []
+  let n = 1
+  while (pools.some((x) => x.name === t`Pool ${n}`)) n++
+  const fallback = nameError(p.name, 'btrfs', p) ? t`Pool ${n}` : p.name
+  const typed = await prompt({
     title: t`Format ${p.name}`,
     desc: t`Erase and rebuild with the same drives: ${t(level)} · Btrfs${p.enc ? t` · Encrypted` : ''}`,
     label: t`Name`,
-    value: p.name,
+    value: fallback,
+    placeholder: fallback,
     confirmText: t`Next`,
-    validate: (v) => nameError(v, 'btrfs', p),
+    validate: (v) => (v.trim() ? nameError(v, 'btrfs', p) : ''),
   })
-  if (name && (await confirmErase(p, t`Format`)))
+  if (typed === null) return
+  const name = typed.trim() || fallback
+  if (await confirmErase(p, t`Format`))
     manage('format', t`${name} formatted`, {
       pool: p.id,
       name,

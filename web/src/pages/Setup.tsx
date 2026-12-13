@@ -31,6 +31,7 @@ import { useStore } from '../lib/store'
 import { fieldCls, Label, Message } from './Login'
 import { byBay, LEVELS, modelOf, poolCap, recommend, suit } from './nas/poolUtils'
 import { RaidPicker } from './nas/RaidPicker'
+import { DriveShape } from './nas/DriveShape'
 
 type Step = 'welcome' | 'mode' | 'place' | 'account' | 'run'
 
@@ -461,14 +462,15 @@ function DiskPage({ info, onBack, onNext }: { info: SetupInfo; onBack: () => voi
             key={x.id}
             on={x.id === picked}
             onClick={() => (setPicked(x.id), setFormat(false))}
-            name={diskName(x)}
+            slot={x}
+            name={modelOf(x)}
             tag={x.yesnas ? 'YesNAS' : undefined}
             sub={diskInfo(x)}
             meta={size(x.size)}
             open={x.id === picked}
           >
             {x.yesnas && (
-              <div className="px-6 pb-5 pl-[50px] text-[13px] leading-5">
+              <div className="-mt-1 border-t border-edge/60 px-6 pt-4 pb-5 text-[13px] leading-5">
                 <Checkbox checked={x.id === picked && format} onChange={setFormat}>
                   {t`Format this drive`}
                 </Checkbox>
@@ -583,6 +585,7 @@ const confirmErase = (list: SetupDisk[]) =>
 function Row({
   on,
   onClick,
+  slot,
   name,
   tag,
   sub,
@@ -593,6 +596,8 @@ function Row({
 }: {
   on: boolean
   onClick: () => void
+  /** where the drive sits in this computer */
+  slot?: SetupDisk
   name: string
   tag?: string
   sub?: ReactNode
@@ -603,18 +608,40 @@ function Row({
 }) {
   return (
     <div className={cn('rounded-2xl ring-inset transition-[box-shadow,background-color] duration-200', on ? 'bg-accent/[0.04] ring-2 ring-accent' : 'ring-1 ring-edge hover:ring-dash')}>
-      <button type="button" role="radio" aria-checked={on} onClick={onClick} className="flex w-full items-center gap-2.5 rounded-2xl px-6 py-5 text-left">
-        <span className={cn('flex size-4 shrink-0 rounded-full border transition-all', on ? 'border-[5px] border-accent' : 'border-dash')} />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2 text-[16px] font-medium">
-            <span className="truncate">{name}</span>
-            {tag && <span className="shrink-0 rounded-full bg-accent/15 px-2 py-px text-[11px] font-medium text-accent">{tag}</span>}
+      {slot?.bay ? (
+        <button type="button" role="radio" aria-checked={on} onClick={onClick} className="flex w-full items-center gap-6 rounded-2xl px-6 py-5 text-left">
+          <span className="min-w-0 flex-1">
+            <span className={cn('flex items-center gap-1.5 text-[11px] font-medium tracking-[0.12em] uppercase transition-colors', on ? 'text-accent' : 'text-sub')}>
+              <DriveShape kind={slot.kind} className="size-3.5" />
+              {slot.bay}
+            </span>
+            <span className="mt-1.5 flex items-center gap-2 text-[17px] font-medium tracking-tight">
+              <span className="truncate">{name}</span>
+              {tag && <span className="shrink-0 rounded-full bg-accent/15 px-2 py-px text-[11px] font-medium tracking-normal text-accent">{tag}</span>}
+            </span>
+            {sub && <span className="mt-1 block truncate text-[12px] text-sub tabular-nums">{sub}</span>}
           </span>
-          {sub && <span className="mt-1 block text-[13px] text-sub">{sub}</span>}
-          {warn && <span className="mt-1 block text-[13px] text-orange-300">{warn}</span>}
-        </span>
-        <span className="shrink-0 font-mono text-[13px] text-sub">{meta}</span>
-      </button>
+          {meta && (
+            <span className="shrink-0 text-right whitespace-nowrap tabular-nums">
+              <span className="text-[20px] leading-none font-light tracking-tight">{meta.split(' ')[0]}</span>
+              <span className="ml-1 text-[13px] text-sub">{meta.split(' ')[1]}</span>
+            </span>
+          )}
+        </button>
+      ) : (
+        <button type="button" role="radio" aria-checked={on} onClick={onClick} className="flex w-full items-center gap-2.5 rounded-2xl px-6 py-5 text-left">
+          <span className={cn('flex size-4 shrink-0 rounded-full border transition-all', on ? 'border-[5px] border-accent' : 'border-dash')} />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2 text-[16px] font-medium">
+              <span className="truncate">{name}</span>
+              {tag && <span className="shrink-0 rounded-full bg-accent/15 px-2 py-px text-[11px] font-medium text-accent">{tag}</span>}
+            </span>
+            {sub && <span className="mt-1 block text-[13px] text-sub">{sub}</span>}
+            {warn && <span className="mt-1 block text-[13px] text-orange-300">{warn}</span>}
+          </span>
+          <span className="shrink-0 font-mono text-[13px] text-sub">{meta}</span>
+        </button>
+      )}
       {children && (
         <div className={cn('grid transition-[grid-template-rows,opacity] duration-300 ease-out', open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')} inert={!open}>
           <div className="overflow-hidden">{children}</div>
