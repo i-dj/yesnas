@@ -12,7 +12,7 @@ const API = '/api/v1/uploads'
 const STALL = 45_000
 const SETTLE = 60_000
 /** A file goes in pieces of this size, so no request carries a whole large file: Safari stopped sending the next file after one large one */
-const PIECE = 32 << 20
+const PIECE = 64 << 20
 /** Tries in a row that got nothing across while the system could be reached: the browser can't send this file, so say so instead of waiting forever */
 const TRIES = 5
 
@@ -101,8 +101,8 @@ class Broken extends Error {
   }
 }
 
-/** After a piece is sent and no answer has come, ask the server this often whether it arrived (ms) */
-const ASK = 300
+/** After a piece is sent and no answer has come, ask the server this often whether it arrived (ms); the first ask goes out at once */
+const ASK = 100
 
 const send = (job: Job, url: string, body: Uint8Array<ArrayBuffer>, landed: () => Promise<boolean>) =>
   new Promise<void>((ok, fail) => {
@@ -133,7 +133,7 @@ const send = (job: Job, url: string, body: Uint8Array<ArrayBuffer>, landed: () =
         x.abort()
         ok()
       }
-      asking = window.setTimeout(ask, ASK)
+      void ask()
     }
     x.onloadend = () => {
       if (over) return
@@ -156,6 +156,13 @@ async function sendFile(job: Job, id: string, f: File, slot: Slot) {
   const url = `${API}/${id}/${slot.index}`
   let { offset, done } = slot
   let idle = 0
+  // the next piece is read while the current one is sent, so the line never waits on the disk
+  const read = (from: number, to: number) =>
+    f
+      .slice(from, to)
+      .arrayBuffer()
+      .then((b) => new Uint8Array(b))
+  let ahead: { at: number; data: Promise<Uint8Array<ArrayBuffer>> } | null = null
   for (let wait = 1000; !done;) {
     while (job.paused && !job.gone) await new Promise<void>((r) => (job.wake = r))
     if (job.gone) throw new Broken(t`Canceled`, false, 404)
@@ -165,9 +172,14 @@ async function sendFile(job: Job, id: string, f: File, slot: Slot) {
     // Each piece is read into memory and that copy is sent: Safari sends a body taken straight from a picked file but never hands the answer to the page
     let body: Uint8Array<ArrayBuffer>
     try {
-      body = new Uint8Array(await f.slice(offset, end).arrayBuffer())
+      body = await (ahead?.at === offset ? ahead.data : read(offset, end))
     } catch {
       throw new Broken(t`Can't read this file. It may have been moved or changed`, false)
+    }
+    ahead = null
+    if (end < f.size) {
+      ahead = { at: end, data: read(end, Math.min(end + PIECE, f.size)) }
+      ahead.data.catch(() => {}) // a read that fails is reported when its piece is sent
     }
     try {
       // the last piece counts once the file is in place, the others once the server holds them
