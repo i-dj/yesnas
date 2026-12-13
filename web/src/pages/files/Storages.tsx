@@ -55,11 +55,15 @@ export function Storages({ at, onOpen }: { at: string; onOpen: (path: string) =>
     note: p.mount ? undefined : busy[p.id] || p.doing || t`Not mounted`,
     full: !!p.mount && isFull(p.used, p.used + p.free),
     eject: p.mount && isRemovable(p) && !busy[p.id] && !p.doing ? () => void eject(p) : undefined,
-    connect: async () => {
-      if (p.doing || busy[p.id] || !(await ready()) || !(await manage('mount', t`${p.name} mounted`, { pool: p.id }))) return
-      const now = disks.get()?.pools.find((x) => x.id === p.id)?.mount
-      if (now) onOpen(now)
-    },
+    // Only an unmounted pool is mounted on click. The system drive is always mounted; its folder is known once the list of places has loaded
+    connect:
+      p.mount || p.system
+        ? undefined
+        : async () => {
+            if (p.doing || busy[p.id] || !(await ready()) || !(await manage('mount', t`${p.name} mounted`, { pool: p.id }))) return
+            const now = disks.get()?.pools.find((x) => x.id === p.id)?.mount
+            if (now) onOpen(now)
+          },
   })
   const pools = layout?.pools ?? []
   // Members see only the folders the admin gave them
