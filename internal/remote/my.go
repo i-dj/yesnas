@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"sync"
 	"time"
@@ -146,6 +147,10 @@ func (m *My) now() report {
 	if !out.Off {
 		out.Name, _ = os.Hostname()
 		out.LAN, out.Out = m.inner(), m.outer()
+		// a virtual machine behind its host's NAT (QEMU and VirtualBox give it 10.0.2.15) can't be reached from the network: don't list it
+		if u, err := url.Parse(out.LAN); err == nil && u.Hostname() == "10.0.2.15" {
+			out.LAN = ""
+		}
 	}
 	return out
 }
