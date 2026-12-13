@@ -59,3 +59,21 @@ func TestPost(t *testing.T) {
 		t.Errorf("leaks the address: %v", err)
 	}
 }
+
+// Each kind of event goes only to the channels it isn't turned off for; urgent alerts go to every channel.
+func TestWanted(t *testing.T) {
+	var cfg Config
+	cfg.Events.Disk, cfg.Events.Backup = true, true
+	cfg.Off = map[string][]string{"backup": {"mail"}, "disk": {"mail", "push"}}
+	full, _ := pick(cfg, events.Event{Level: events.Warn, Source: "Storage", Message: "a is running out of space (over 90% used)"})
+	failed, _ := pick(cfg, events.Event{Level: events.Error, Source: "Storage", Message: "Pool a has a failed or missing drive. Replace it soon."})
+	backup, _ := pick(cfg, events.Event{Level: events.Info, Source: "Backup", Message: "Started backing up Photos"})
+	list := []Message{full, failed, backup}
+	count := func(ch string) int { return len(wanted(cfg, ch, list)) }
+	if full.Kind != "disk" || failed.Kind != "" || backup.Kind != "backup" {
+		t.Fatalf("kinds %q %q %q", full.Kind, failed.Kind, backup.Kind)
+	}
+	if count("mail") != 1 || count("push") != 2 || count("webhook") != 3 {
+		t.Errorf("mail %d push %d webhook %d", count("mail"), count("push"), count("webhook"))
+	}
+}

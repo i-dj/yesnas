@@ -67,11 +67,16 @@ export type Notify = {
   webhook: { enabled: boolean; url: string }
   quiet: boolean
   events: { disk: boolean; backup: boolean; login: boolean; update: boolean; security: boolean; apps: boolean; remote: boolean }
+  /** Kind of event → channels it isn't sent to; urgent alerts go to every channel */
+  off?: Partial<Record<keyof Notify['events'], Channel[]>>
   /** Channel name → reason for the most recent send failure */
   errors: Record<string, string>
 }
 
 const PATH = '/api/v1/notify'
+
+export type Channel = 'push' | 'mail' | 'webhook'
+export const CHANNELS: Channel[] = ['push', 'mail', 'webhook']
 
 export const notify = createStore<Notify | null>(null)
 export const loadNotify = () => request<Notify>(PATH).then(notify.set, () => {})

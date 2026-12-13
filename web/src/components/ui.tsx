@@ -210,15 +210,16 @@ export function KeyValues({ items }: { items: [ReactNode, ReactNode][] }) {
   )
 }
 
-export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
       aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!on)}
-      className={`relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors ${on ? 'bg-accent' : 'bg-tint/[0.16]'}`}
+      className={`relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors disabled:cursor-default disabled:opacity-40 ${on ? 'bg-accent' : 'bg-tint/[0.16]'}`}
     >
       <span className={`absolute top-[3px] size-4 rounded-full bg-white transition-all ${on ? 'left-[19px]' : 'left-[3px]'}`} />
     </button>

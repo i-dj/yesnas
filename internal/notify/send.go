@@ -29,6 +29,9 @@ var client = &http.Client{Timeout: timeout}
 
 type sender func(ctx context.Context, m Message) error
 
+// channelKey is how each channel is named in Config.Off.
+var channelKey = map[string]string{"Push service": "push", "Email": "mail", "Webhook": "webhook"}
+
 // channels lists the enabled channels; the names are also the names shown on the web page.
 func channels(c Config) map[string]sender {
 	out := map[string]sender{}

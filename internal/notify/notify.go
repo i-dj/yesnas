@@ -45,6 +45,9 @@ type Config struct {
 		Apps     bool `json:"apps"`     // container and VM errors
 		Remote   bool `json:"remote"`   // DDNS, certificate and port mapping errors
 	} `json:"events"`
+	// Off lists, per kind of event, the channels it is not sent to (push, mail, webhook); a channel not listed gets it.
+	// Urgent alerts go to every channel.
+	Off map[string][]string `json:"off"`
 }
 
 type Push struct {
@@ -72,6 +75,7 @@ type Webhook struct {
 }
 
 type Message struct {
+	Kind   string // which setting it falls under, such as "disk"; empty for ones every channel gets
 	Title  string // category, such as "Storage"
 	Body   string
 	Hint   string // how to handle it
@@ -146,7 +150,7 @@ func (s *Service) Run(ctx context.Context) error {
 			return nil
 		case <-tick.C:
 			if cfg := s.config(); len(held) > 0 && !(cfg.Quiet && sleeping(now())) {
-				go s.deliver(ctx, cfg, digest(held))
+				go s.deliver(ctx, cfg, held)
 				held = nil
 				keep()
 			}
@@ -168,7 +172,7 @@ func (s *Service) Run(ctx context.Context) error {
 				held = append(held[max(0, len(held)-maxHeld+1):], m)
 				keep()
 			default:
-				go s.deliver(ctx, cfg, m)
+				go s.deliver(ctx, cfg, []Message{m})
 			}
 		}
 	}
@@ -194,32 +198,48 @@ func pick(cfg Config, e events.Event) (m Message, ok bool) {
 	case events.Warn:
 		m.Tone = "warn"
 	}
+	defer func() {
+		if m.Urgent {
+			m.Kind = "" // urgent alerts go to every channel
+		}
+	}()
 	switch e.Source {
 	case "Storage":
-		m.Urgent = e.Level == events.Error
+		m.Kind, m.Urgent = "disk", e.Level == events.Error
 		return m, m.Urgent || bad && cfg.Events.Disk
 	case "Security":
 		// Intrusion detection found someone may have left a backdoor (starts with "Detected"); push right away even during do-not-disturb
-		m.Urgent = e.Level == events.Error || bad && strings.HasPrefix(e.Message, "New login account detected")
+		m.Kind, m.Urgent = "security", e.Level == events.Error || bad && strings.HasPrefix(e.Message, "New login account detected")
 		return m, m.Urgent || bad && cfg.Events.Security
 	case "Weekly report": // only if turned on in AI analysis
 		return m, true
 	case "Backup":
+		m.Kind = "backup"
 		run := bad || strings.HasPrefix(e.Message, "Started backing up ") || strings.Contains(e.Message, " complete · ")
 		return m, run && cfg.Events.Backup
 	case "Snapshots":
+		m.Kind = "backup"
 		return m, bad && cfg.Events.Backup
 	case "Containers", "Virtual machines":
+		m.Kind = "apps"
 		return m, bad && cfg.Events.Apps
 	case "Remote access":
+		m.Kind = "remote"
 		return m, bad && cfg.Events.Remote
 	case "Accounts":
+		m.Kind = "login"
 		return m, cfg.Events.Login && (bad || login(e) != "")
 	case "System":
+		m.Kind = "update"
 		news := strings.Contains(e.Message, "system update") && strings.HasSuffix(e.Message, " available") || strings.HasPrefix(e.Message, "Install system updates") || e.Message == "NAS started"
 		return m, cfg.Events.Update && (bad || news)
 	}
 	return m, false
+}
+
+// wanted keeps the notices a channel gets: those it isn't turned off for.
+func wanted(cfg Config, channel string, list []Message) []Message {
+	return slices.DeleteFunc(slices.Clone(list), func(m Message) bool { return m.Kind != "" && slices.Contains(cfg.Off[m.Kind], channel) })
 }
 
 func digest(held []Message) Message {
@@ -253,10 +273,14 @@ func (s *Service) config() Config {
 	return s.cfg
 }
 
-// deliver sends to all enabled channels, and retries after a while on failure.
-func (s *Service) deliver(ctx context.Context, cfg Config, m Message) {
-	m = m.in(cfg.Lang)
+// deliver sends to each enabled channel the notices it gets, several at once as one digest, and retries after a while on failure.
+func (s *Service) deliver(ctx context.Context, cfg Config, list []Message) {
 	for name, send := range channels(cfg) {
+		mine := wanted(cfg, channelKey[name], list)
+		if len(mine) == 0 {
+			continue
+		}
+		m := digest(mine).in(cfg.Lang)
 		go func() {
 			var err error
 			for _, wait := range []time.Duration{0, 15 * time.Second, 2 * time.Minute} {

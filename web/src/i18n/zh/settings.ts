@@ -568,4 +568,8 @@ export default {
   'Update available': '有更新',
   'Running from memory; restarting goes back to the version on the USB drive': '从内存运行，重启电脑后会回到 U 盘里的版本',
   '{0} · saved on {1}': '{0} · 保存在 {1}',
+  'Storage and backups': '存储与备份',
+  'System and apps': '系统与应用',
+  'Choose which notifications you get, and how.': '管理接收哪些通知、通过什么方式接收',
+  'Always on': '始终开启',
 } satisfies Dict
