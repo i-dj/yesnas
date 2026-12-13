@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,26 +84,58 @@ func readInfo(ctx context.Context) (out Info) {
 	return out
 }
 
-// positions numbers the drive positions: NVMe by PCI address, SATA by port order, stable across reboots.
+// positions numbers the drive positions: NVMe by PCI address, SATA by the motherboard port it is plugged into, stable across reboots.
 func positions(disks []Disk) {
 	where := map[string]string{}
-	order := make([]int, len(disks))
-	for i, d := range disks {
-		order[i] = i
+	for _, d := range disks {
 		where[d.ID], _ = filepath.EvalSymlinks("/sys/block/" + d.ID)
+	}
+	bayNumbers(disks, where)
+}
+
+// ataPort is the kernel's SATA port in a drive's sysfs path, e.g. ata3 is port 3. Empty ports have numbers too,
+// so a drive in the third port is SATA 3 even when the first is empty, matching the labels on the board.
+var ataPort = regexp.MustCompile(`/ata(\d+)/`)
+
+// bayNumbers gives each drive its position from its sysfs path (where).
+func bayNumbers(disks []Disk, where map[string]string) {
+	order := make([]int, len(disks))
+	for i := range disks {
+		order[i] = i
 	}
 	slices.SortFunc(order, func(a, b int) int {
 		return cmp.Or(strings.Compare(where[disks[a].ID], where[disks[b].ID]), a-b)
 	})
+	group := func(d Disk) string {
+		if d.Kind == "HDD" || d.Kind == "SSD" {
+			return "SATA"
+		}
+		return d.Kind
+	}
+	// SATA drives on a known port take that port's number first; the rest (SAS cards and the like) count on from the numbers left free
+	used := map[string]bool{}
+	for _, i := range order {
+		if g := group(disks[i]); g == "SATA" {
+			if m := ataPort.FindStringSubmatch(where[disks[i].ID]); m != nil {
+				disks[i].Bay = g + " " + m[1]
+				used[disks[i].Bay] = true
+			}
+		}
+	}
 	// the NVMe path contains a boot-order number, so compare only the PCI address before it; different drives have different PCI addresses, so sorting is unaffected
 	count := map[string]int{}
 	for _, i := range order {
-		group := disks[i].Kind
-		if group == "HDD" || group == "SSD" {
-			group = "SATA"
+		if disks[i].Bay != "" {
+			continue
 		}
-		count[group]++
-		disks[i].Bay = fmt.Sprintf("%s %d", group, count[group])
+		g := group(disks[i])
+		for {
+			count[g]++
+			if bay := fmt.Sprintf("%s %d", g, count[g]); !used[bay] {
+				disks[i].Bay = bay
+				break
+			}
+		}
 	}
 }
 
