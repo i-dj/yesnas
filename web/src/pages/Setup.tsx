@@ -462,17 +462,27 @@ function DiskPage({ info, onBack, onNext }: { info: SetupInfo; onBack: () => voi
             on={x.id === picked}
             onClick={() => (setPicked(x.id), setFormat(false))}
             name={diskName(x)}
+            tag={x.yesnas ? 'YesNAS' : undefined}
             sub={diskInfo(x)}
             meta={size(x.size)}
-            warn={x.yesnas && !(x.id === picked && format) ? '' : eraseNote(x)}
+            open={x.id === picked}
           >
-            {x.id === picked && x.yesnas && (
-              <div className="space-y-2 px-6 pb-5 pl-[50px] text-[13px] leading-5">
-                <Checkbox checked={format} onChange={setFormat}>
+            {x.yesnas && (
+              <div className="px-6 pb-5 pl-[50px] text-[13px] leading-5">
+                <Checkbox checked={x.id === picked && format} onChange={setFormat}>
                   {t`Format this drive`}
                 </Checkbox>
-                {!format && <p className="text-sub">{t`Only the system is updated to this USB stick's version. Files, accounts and settings on the drive are kept.`}</p>}
-                {format && !x.install && <p className="text-orange-300">{t`Its storage pool is in use. It is unmounted before formatting.`}</p>}
+                {/* one line swapped in a fixed space, so nothing moves */}
+                <p className={cn('mt-1.5 min-h-10', format ? 'text-orange-300' : 'text-sub')}>
+                  {format ? (
+                    <>
+                      <span className="block">{eraseNote(x) || t`Existing data will be erased`}</span>
+                      {!x.install && <span className="block">{t`Its storage pool is in use. It is unmounted before formatting.`}</span>}
+                    </>
+                  ) : (
+                    t`A system was found on this drive. It is updated to the USB stick's version, keeping files, accounts and settings.`
+                  )}
+                </p>
               </div>
             )}
           </Row>
@@ -569,19 +579,47 @@ const confirmErase = (list: SetupDisk[]) =>
     danger: true,
   })
 
-function Row({ on, onClick, name, sub, meta, warn, children }: { on: boolean; onClick: () => void; name: string; sub?: ReactNode; meta?: string; warn?: string; children?: ReactNode }) {
+/** A choice card. children open below it when open is set (by default when chosen), sliding instead of jumping */
+function Row({
+  on,
+  onClick,
+  name,
+  tag,
+  sub,
+  meta,
+  warn,
+  open = on,
+  children,
+}: {
+  on: boolean
+  onClick: () => void
+  name: string
+  tag?: string
+  sub?: ReactNode
+  meta?: string
+  warn?: string
+  open?: boolean
+  children?: ReactNode
+}) {
   return (
-    <div className={cn('rounded-2xl ring-inset transition-shadow', on ? 'ring-2 ring-accent' : 'ring-1 ring-edge hover:ring-dash')}>
+    <div className={cn('rounded-2xl ring-inset transition-[box-shadow,background-color] duration-200', on ? 'bg-accent/[0.04] ring-2 ring-accent' : 'ring-1 ring-edge hover:ring-dash')}>
       <button type="button" role="radio" aria-checked={on} onClick={onClick} className="flex w-full items-center gap-2.5 rounded-2xl px-6 py-5 text-left">
         <span className={cn('flex size-4 shrink-0 rounded-full border transition-all', on ? 'border-[5px] border-accent' : 'border-dash')} />
         <span className="min-w-0 flex-1">
-          <span className="block text-[16px] font-medium">{name}</span>
+          <span className="flex items-center gap-2 text-[16px] font-medium">
+            <span className="truncate">{name}</span>
+            {tag && <span className="shrink-0 rounded-full bg-accent/15 px-2 py-px text-[11px] font-medium text-accent">{tag}</span>}
+          </span>
           {sub && <span className="mt-1 block text-[13px] text-sub">{sub}</span>}
           {warn && <span className="mt-1 block text-[13px] text-orange-300">{warn}</span>}
         </span>
         <span className="shrink-0 font-mono text-[13px] text-sub">{meta}</span>
       </button>
-      {children}
+      {children && (
+        <div className={cn('grid transition-[grid-template-rows,opacity] duration-300 ease-out', open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')} inert={!open}>
+          <div className="overflow-hidden">{children}</div>
+        </div>
+      )}
     </div>
   )
 }

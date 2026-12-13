@@ -40,7 +40,7 @@ export default {
   'Install on which drive?': '装到哪块硬盘？',
   'Update system': '更新系统',
   'Format this drive': '格式化这块硬盘',
-  "Only the system is updated to this USB stick's version. Files, accounts and settings on the drive are kept.": '只把系统更新为这个 U 盘里的版本，硬盘上的文件、账户和设置都保留。',
+  "A system was found on this drive. It is updated to the USB stick's version, keeping files, accounts and settings.": '检测到已有系统。更新至 U 盘中的版本，保留文件、账号和设置。',
   'Its storage pool is in use. It is unmounted before formatting.': '它上面的存储池正在使用，格式化前会先卸载。',
   'The system takes only a few GB. The rest is for your data.': '系统只占几 GB，其余空间可以存数据。',
   'System Drive': '系统盘',
