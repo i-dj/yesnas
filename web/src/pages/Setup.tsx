@@ -609,12 +609,14 @@ function Row({
   return (
     <div className={cn('rounded-2xl ring-inset transition-[box-shadow,background-color] duration-200', on ? 'bg-accent/[0.04] ring-2 ring-accent' : 'ring-1 ring-edge hover:ring-dash')}>
       {slot?.bay ? (
-        <button type="button" role="radio" aria-checked={on} onClick={onClick} className="flex w-full items-center gap-6 rounded-2xl px-6 py-5 text-left">
+        <button type="button" role="radio" aria-checked={on} onClick={onClick} className="flex w-full items-center gap-4 rounded-2xl px-6 py-5 text-left">
+          <span
+            className={cn('grid size-11 shrink-0 place-items-center rounded-xl ring-1 ring-inset transition-colors', on ? 'bg-accent/10 text-accent ring-accent/30' : 'bg-field text-sub ring-edge')}
+          >
+            <DriveShape kind={slot.kind} className="size-[22px]" />
+          </span>
           <span className="min-w-0 flex-1">
-            <span className={cn('flex items-center gap-1.5 text-[11px] font-medium tracking-[0.12em] uppercase transition-colors', on ? 'text-accent' : 'text-sub')}>
-              <DriveShape kind={slot.kind} className="size-3.5" />
-              {slot.bay}
-            </span>
+            <span className={cn('block text-[11px] font-medium tracking-[0.12em] uppercase transition-colors', on ? 'text-accent' : 'text-sub')}>{slot.bay}</span>
             <span className="mt-1.5 flex items-center gap-2 text-[17px] font-medium tracking-tight">
               <span className="truncate">{name}</span>
               {tag && <span className="shrink-0 rounded-full bg-accent/15 px-2 py-px text-[11px] font-medium tracking-normal text-accent">{tag}</span>}

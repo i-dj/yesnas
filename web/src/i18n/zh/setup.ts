@@ -37,7 +37,7 @@ export default {
   'Boot USB stick not found': '没找到启动 U 盘',
   'Where should the system run?': '系统在哪里运行？',
   'Try without saving': '先试用，不保存',
-  'Install on which drive?': '装到哪块硬盘？',
+  'Install on which drive?': '安装到哪块硬盘？',
   'Update system': '更新系统',
   'Format this drive': '格式化这块硬盘',
   "A system was found on this drive. It is updated to the USB stick's version, keeping files, accounts and settings.": '检测到已有系统。更新至 U 盘中的版本，保留文件、账号和设置。',
