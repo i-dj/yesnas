@@ -34,7 +34,7 @@ type List = keyof typeof LISTS
 const GREY = 'var(--color-grey)'
 
 /** Page for one pool: an at-a-glance overview and charts on top, usage breakdown, disks and status below. Address #/nas?tab=pools&pool=<id> */
-export function PoolPage({ pool: p, pools, disks, items, onSpare }: { pool: Pool; pools: Pool[]; disks: Disk[]; items: MenuItem[]; onSpare: () => void }) {
+export function PoolPage({ pool: p, pools, disks, items, onSpare, onReplace }: { pool: Pool; pools: Pool[]; disks: Disk[]; items: MenuItem[]; onSpare: () => void; onReplace: () => void }) {
   const { report: r, busy } = useSpace()
   useStore(home) // "Browse files" on the system disk needs to know the files folder
   useEffect(() => void (home.get() || loadHome()), [])
@@ -43,12 +43,24 @@ export function PoolPage({ pool: p, pools, disks, items, onSpare }: { pool: Pool
   const ds = disks.filter((d) => p.disks.includes(d.id)).sort(byBay)
   const { health, pct, sizes } = poolInfo(p, ds, p.doing)
   const roots = r?.roots ?? []
-  const root = roots.find((x) => x.path === p.mount)
+  const scanned = roots.find((x) => x.path === p.mount)
+  // The space scan is kept until the next one, so its totals can be old (a pool that filled up since); take used and free from the live
+  // pool, so the breakdown agrees with the cards above it, and what the scan hasn't seen yet shows as Other
+  const root = scanned && { ...scanned, used: p.used, free: p.free }
+  // Scan again when the pool has changed a lot since the last scan
+  const asked = useRef('')
+  useEffect(() => {
+    if (!scanned || busy || asked.current === p.id) return
+    if (Math.abs(p.used - scanned.used) > Math.max(2 ** 30, scanned.used * 0.05)) {
+      asked.current = p.id
+      void rescan()
+    }
+  }, [scanned, busy, p.id, p.used])
   const go = (more: Record<string, string> = {}, id = p.id) => navigate(`#/nas?${new URLSearchParams({ tab: 'pools', pool: id, ...more })}`)
   const local = pools.filter((x) => x.mount || x.id === p.id)
   // With many disks the disk card takes a full row with four columns; otherwise the space breakdown on the left gets stretched tall with empty space below
   const wide = ds.length > WIDE
-  const hw = <HardwareCard pool={p} ds={ds} disks={disks} sizes={sizes} wide={wide} onSpare={onSpare} />
+  const hw = <HardwareCard pool={p} ds={ds} disks={disks} sizes={sizes} wide={wide} onSpare={onSpare} onReplace={onReplace} />
   // Common actions are buttons, the rest go in the menu; snapshots are further down this page, so no link is needed
   const named = (x: MenuItem): x is Extract<MenuItem, { label: string }> => 'label' in x
   const usable = menuFor(items, usePageLevel())
@@ -89,6 +101,21 @@ export function PoolPage({ pool: p, pools, disks, items, onSpare }: { pool: Pool
             <Menu label={t`More actions for ${p.name}`} items={rest} />
           </div>
         </div>
+        {/* A degraded array says plainly how to get back to safety, with the one button that does it */}
+        {p.degraded && !p.action && p.array && (
+          <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-red-500/25 bg-red-500/[0.07] px-5 py-4">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-red-300">{t`Replace the failed drive`}</p>
+              <ol className="mt-1.5 list-decimal space-y-0.5 pl-4 text-[13px] leading-5 text-sub">
+                <li>{t`Plug in an empty drive of ${disk(p.need)} or larger.`}</li>
+                <li>{t`Click Replace drive and choose it. Rebuilding starts on its own, and files stay available meanwhile.`}</li>
+              </ol>
+            </div>
+            <Button size="sm" variant="danger" icon={ICON.disk} onClick={onReplace}>
+              {t`Replace drive`}
+            </Button>
+          </div>
+        )}
         {p.action && p.why && (
           <p className="mt-2 text-xs text-sub">
             {p.why}
@@ -526,11 +553,29 @@ function topKinds(root: Root, n: number) {
 const speed = (n?: number) => (n ? `${Math.round(n)} MB/s` : '—')
 const LINK = 'shrink-0 text-sub transition-colors hover:text-ink'
 
-function HardwareCard({ pool: p, ds, disks, sizes, wide, onSpare }: { pool: Pool; ds: Disk[]; disks: Disk[]; sizes: string; wide: boolean; onSpare: () => void }) {
+function HardwareCard({ pool: p, ds, disks, sizes, wide, onSpare, onReplace }: { pool: Pool; ds: Disk[]; disks: Disk[]; sizes: string; wide: boolean; onSpare: () => void; onReplace: () => void }) {
   const spare = disks.find((d) => d.id === p.spare)
   const weak = ds.filter((d) => d.smart?.warn)
   const slow = ds.filter(slowSlot)
-  const healthy = ds.every((d) => d.smart) && !weak.length
+  const healthy = ds.every((d) => d.smart) && !weak.length && !p.degraded
+  // A degraded array says how many of its drives are gone, instead of looking whole
+  const missing = p.degraded ? (p.width ? Math.max(0, p.width - ds.length) : 1) : 0
+  // a place for each drive the array lost, so it's clear one is gone and what to do
+  const gone = Array.from({ length: missing }, (_, i) => (
+    <button
+      key={`gone-${i}`}
+      type="button"
+      onClick={onReplace}
+      disabled={!!p.action}
+      className="flex min-w-0 items-center gap-3 rounded-lg border border-dashed border-red-500/40 bg-red-500/[0.05] px-3 py-2.5 text-left transition-colors hover:bg-red-500/[0.08] disabled:cursor-default"
+    >
+      <Icon d={ICON.alert} size={18} stroke={1.8} className="shrink-0 text-red-300" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] text-red-300">{t`Missing drive`}</span>
+        <span className="block truncate text-xs text-sub">{p.action ? t`Rebuilding onto the new drive` : t`Failed or removed. Click to replace it`}</span>
+      </span>
+    </button>
+  ))
   // With many disks the models do not fit in one row, so use a two-column list with one disk per row
   const rows = ds.length >= 4
   const scrub = p.info?.scrub
@@ -573,7 +618,7 @@ function HardwareCard({ pool: p, ds, disks, sizes, wide, onSpare }: { pool: Pool
   ]
   return (
     <Card
-      title={[t`Drives and status`, sizes, avgTemp(ds), healthy && t`All healthy`].filter(Boolean).join(' · ')}
+      title={[t`Drives and status`, sizes, missing > 0 ? t`${missing} missing@drives` : p.degraded && t`Degraded`, avgTemp(ds), healthy && t`All healthy`].filter(Boolean).join(' · ')}
       aside={
         <a href={`#/nas?tab=disks&pool=${encodeURIComponent(p.id)}`} className="transition-colors hover:text-ink">
           {t`Manage ›`}
@@ -599,9 +644,10 @@ function HardwareCard({ pool: p, ds, disks, sizes, wide, onSpare }: { pool: Pool
               <span className={cn('shrink-0 font-mono text-xs', isHot(d) ? 'text-orange-300' : 'text-sub')}>{d.temp ? `${d.temp}°C` : '—'}</span>
             </a>
           ))}
+          {gone}
         </div>
       ) : (
-        <div style={{ '--n': ds.length } as CSSProperties} className="grid grid-cols-[repeat(var(--n),minmax(0,1fr))] gap-2">
+        <div style={{ '--n': ds.length + missing } as CSSProperties} className="grid grid-cols-[repeat(var(--n),minmax(0,1fr))] gap-2">
           {ds.map((d) => (
             <a
               key={d.id}
@@ -619,6 +665,7 @@ function HardwareCard({ pool: p, ds, disks, sizes, wide, onSpare }: { pool: Pool
               </span>
             </a>
           ))}
+          {gone}
         </div>
       )}
       {weak.length > 0 && <p className="mt-2.5 text-xs text-orange-300">{weak.map((d) => t`${d.bay} health ${d.smart!.score}`).join(t`, @clause`)}</p>}

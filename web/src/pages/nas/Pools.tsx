@@ -68,7 +68,14 @@ export function Pools({ layout, page }: { layout: Layout; page?: string }) {
   if (opened)
     return (
       <>
-        <PoolPage pool={{ ...opened, doing: doing(opened) }} pools={pools} disks={disks} items={itemsOf(opened)} onSpare={async () => (await ready()) && setPicking({ pool: opened, mode: 'spare' })} />
+        <PoolPage
+          pool={{ ...opened, doing: doing(opened) }}
+          pools={pools}
+          disks={disks}
+          items={itemsOf(opened)}
+          onSpare={async () => (await ready()) && setPicking({ pool: opened, mode: 'spare' })}
+          onReplace={async () => (await ready()) && setPicking({ pool: opened, mode: 'replace' })}
+        />
         {dialogs}
       </>
     )

@@ -70,7 +70,7 @@ export function PickDiskDialog({ state: { pool: p, mode }, disks, onClose }: { s
         )}
         {free.length === 0 ? (
           <Callout tone="warn" title={idle.length ? t`No suitable drives` : t`No available drives`}>
-            {t`You need an empty drive of ${size(p.need)} or larger.`}
+            {p.degraded ? t`Plug in an empty drive of ${size(p.need)} or larger. It shows up here once it's detected.` : t`You need an empty drive of ${size(p.need)} or larger.`}
           </Callout>
         ) : (
           <Field label={mode === 'replace' ? t`New drive` : t`Drive`}>{(id) => <Select id={id} value={slot} onChange={setSlot} options={free.map((d) => option(d, size(d.size)))} />}</Field>
