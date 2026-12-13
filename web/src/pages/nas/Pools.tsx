@@ -73,6 +73,45 @@ export function Pools({ layout, page }: { layout: Layout; page?: string }) {
       </>
     )
 
+  const onUsb = (p: Pool) => p.disks.some((id) => disks.find((d) => d.id === id)?.kind === 'USB')
+  const local = pools.filter((p) => !onUsb(p))
+  const usb = pools.filter(onUsb)
+  const poolCard = (p: Pool) => {
+    const { health, segs } = poolInfo(
+      p,
+      disks.filter((d) => p.disks.includes(d.id)),
+      p.doing || busy[p.id],
+    )
+    return (
+      <StorageCard
+        key={p.id}
+        name={p.name}
+        onOpen={() => navigate(`#/nas?tab=pools&pool=${encodeURIComponent(p.id)}`)}
+        items={itemsOf(p)}
+        onMenu={show}
+        dot={<Dot tone={health.tone} />}
+        title={
+          <>
+            {p.enc && <Icon d={ICON.lock} size={12} stroke={1.9} className="shrink-0 text-mute" />}
+            {p.kept && <Badge>{t`System`}</Badge>}
+          </>
+        }
+        // Only a green dot when normal; the reason is written only when abnormal
+        note={health.tone === 'ok' ? <span className="sr-only">{health.text}</span> : <span className={TONE_TEXT[health.tone]}>{health.text}</span>}
+        value={
+          <>
+            <span className={cn(CARD_NUM, !p.mount ? 'text-sub' : isFull(p.used, p.used + p.free) ? 'text-orange-300' : 'text-ink')}>
+              <Amount text={p.mount ? diskUsed(p.used) : size(p.size)} />
+            </span>
+            {p.mount && t`Used`}
+          </>
+        }
+        aside={p.mount ? t`${size(p.free)} free` : t(p.level)}
+        bar={<UsageBar segs={byKind(kinds?.[p.mount], p.used, p.system) ?? segs} cap={p.used + p.free} />}
+      />
+    )
+  }
+
   return (
     <div className="space-y-8">
       <div className="md:hidden">
@@ -99,7 +138,7 @@ export function Pools({ layout, page }: { layout: Layout; page?: string }) {
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-[15px] font-medium tracking-tight">
             <span className="max-md:hidden">{t`Storage pools`}</span>
-            <span className="md:hidden">{t`This NAS`}</span> <span className="ml-1 font-normal text-mute">{pools.length}</span>
+            <span className="md:hidden">{t`This NAS`}</span> <span className="ml-1 font-normal text-mute">{local.length}</span>
           </h2>
           <Menu
             label={t`Add storage`}
@@ -115,44 +154,18 @@ export function Pools({ layout, page }: { layout: Layout; page?: string }) {
             ]}
           />
         </div>
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {pools.map((p) => {
-            const { health, segs } = poolInfo(
-              p,
-              disks.filter((d) => p.disks.includes(d.id)),
-              p.doing || busy[p.id],
-            )
-            return (
-              <StorageCard
-                key={p.id}
-                name={p.name}
-                onOpen={() => navigate(`#/nas?tab=pools&pool=${encodeURIComponent(p.id)}`)}
-                items={itemsOf(p)}
-                onMenu={show}
-                dot={<Dot tone={health.tone} />}
-                title={
-                  <>
-                    {p.enc && <Icon d={ICON.lock} size={12} stroke={1.9} className="shrink-0 text-mute" />}
-                    {p.kept && <Badge>{t`System`}</Badge>}
-                  </>
-                }
-                // Only a green dot when normal; the reason is written only when abnormal
-                note={health.tone === 'ok' ? <span className="sr-only">{health.text}</span> : <span className={TONE_TEXT[health.tone]}>{health.text}</span>}
-                value={
-                  <>
-                    <span className={cn(CARD_NUM, !p.mount ? 'text-sub' : isFull(p.used, p.used + p.free) ? 'text-orange-300' : 'text-ink')}>
-                      <Amount text={p.mount ? diskUsed(p.used) : size(p.size)} />
-                    </span>
-                    {p.mount && t`Used`}
-                  </>
-                }
-                aside={p.mount ? t`${size(p.free)} free` : t(p.level)}
-                bar={<UsageBar segs={byKind(kinds?.[p.mount], p.used, p.system) ?? segs} cap={p.used + p.free} />}
-              />
-            )
-          })}
-        </div>
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">{local.map(poolCard)}</div>
       </section>
+
+      {/* Pools on USB drives in a group of their own: they come and go, and are ejected rather than deleted */}
+      {usb.length > 0 && (
+        <section>
+          <h2 className="mb-4 text-[15px] font-medium tracking-tight">
+            {t`External storage`} <span className="ml-1 font-normal text-mute">{usb.length}</span>
+          </h2>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">{usb.map(poolCard)}</div>
+        </section>
+      )}
 
       <section>
         <div className="mb-4 flex items-center justify-between gap-3">
