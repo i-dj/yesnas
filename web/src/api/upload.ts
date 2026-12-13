@@ -172,6 +172,8 @@ async function sendAll(job: Job, id: string, list: Item[], slots: Slot[]) {
       if (b.status === 404) job.gone = true
       if (job.gone) break
       failed.push(t`${list[i].name}: ${b.message}`)
+      // the server stops waiting for it and records why; choosing it again resumes it
+      if (b.status !== 401) await request(`${API}/${id}/${slot.index}/skip`, 'POST', { why: b.message }).catch(() => null)
       if (b.status === 401) break
     }
   }

@@ -18,6 +18,7 @@ func init() {
 		"Copy %[2]d items, including %[1]s":                                       "复制 %s 等 %d 项",
 		"Move %[2]d items, including %[1]s":                                       "移动 %s 等 %d 项",
 		"Copied to the new location, but couldn't delete the original \"%s\": %s": "已复制到新位置，但原来的「%s」没能删掉：%s",
+		"Couldn't upload %s: %s":                                                  "%s 没有上传成功：%s",
 		"Couldn't read \"%s\": %s":                                                "读不了「%s」：%s",
 		"\"%s\": %s":                                                              "「%s」：%s",
 		"\"%s\" isn't a regular file and can't be copied":                         "「%s」不是普通文件，不能复制",

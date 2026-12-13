@@ -142,6 +142,7 @@ func New(ctx context.Context, p *settings.Store, s Shares, r Recorder, j Jobs) (
 		svc.touch(ctx, path)
 		svc.Changed()
 	})
+	svc.up.rec = r
 	if err := svc.up.load(ctx); err != nil {
 		return nil, err
 	}

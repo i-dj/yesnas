@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"yesnas/internal/auth"
+	"yesnas/internal/events"
 	"yesnas/internal/httpx"
 	"yesnas/internal/settings"
 	"yesnas/internal/steady"
@@ -42,6 +43,8 @@ type piece struct {
 	Size     int64  `json:"size"`
 	Modified int64  `json:"modified"`
 	Done     bool   `json:"done"`
+	// the browser gave up on it, such as a file it couldn't read: the batch doesn't wait for it, and choosing it again resumes it
+	Skip bool `json:"skip,omitempty"`
 
 	got  atomic.Int64
 	lock sync.Mutex // only one request writes at a time
@@ -112,7 +115,7 @@ func checkPath(name string) error {
 func (b *batch) left() int {
 	n := 0
 	for _, p := range b.Files {
-		if !p.Done {
+		if !p.Done && !p.Skip {
 			n++
 		}
 	}
@@ -121,6 +124,7 @@ func (b *batch) left() int {
 
 type uploads struct {
 	store *settings.Store
+	rec   Recorder
 	jobs  Jobs
 	done  func(ctx context.Context, path string)
 
@@ -242,6 +246,9 @@ func (b *batch) progress(now time.Time, every time.Duration) tasks.Progress {
 	top, _, folder := strings.Cut(b.Files[0].Name, "/")
 	together, pick := folder, false
 	for _, p := range b.Files {
+		if p.Skip {
+			continue
+		}
 		got += p.got.Load()
 		total += p.Size
 		together = together && strings.HasPrefix(p.Name, top+"/")
@@ -348,6 +355,31 @@ func (u *uploads) routes(mux *http.ServeMux) {
 		}
 	})
 	mux.HandleFunc("PUT "+upBase+"/{id}/{n}", u.put)
+	// the browser gave up on this file and won't send it: say why, and stop waiting for it
+	mux.HandleFunc("POST "+upBase+"/{id}/{n}/skip", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Why string }
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in)
+		b, i := u.find(r)
+		if b == nil {
+			httpx.Fail(w, http.StatusNotFound, "Upload canceled")
+			return
+		}
+		p := b.Files[i]
+		p.stop()
+		p.lock.Lock()
+		defer p.lock.Unlock()
+		u.mu.Lock()
+		skip := !p.Done && !p.Skip
+		if skip {
+			p.Skip, u.dirty = true, true
+		}
+		u.mu.Unlock()
+		if skip && u.rec != nil {
+			why := []rune(strings.TrimSpace(in.Why))
+			u.rec.Record(events.Warn, upSource, fmt.Sprintf("Couldn't upload %s: %s", p.Name, string(why[:min(len(why), 200)])))
+		}
+		httpx.JSON(w, struct{}{})
+	})
 	mux.HandleFunc("DELETE "+upBase+"/{id}", func(w http.ResponseWriter, r *http.Request) {
 		u.mu.Lock()
 		i := slices.IndexFunc(u.list, func(b *batch) bool { return b.ID == r.PathValue("id") })
@@ -527,6 +559,9 @@ func (u *uploads) put(w http.ResponseWriter, r *http.Request) {
 	u.mu.Lock()
 	gone, done := b.gone, p.Done
 	b.At = time.Now().UnixMilli()
+	if !gone && !done {
+		p.Skip = false // chosen again
+	}
 	u.mu.Unlock()
 	if gone {
 		httpx.Fail(w, http.StatusNotFound, "Upload canceled")
