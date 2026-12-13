@@ -284,22 +284,7 @@ function ModePage({ info, mode, onMode, onBack, onNext }: { info: SetupInfo | nu
   const off = () => (info && !info.usb ? t`Boot USB stick not found` : '')
   return (
     <Panel title={t`Where should YesNAS run?`} wide foot={<Foot onBack={onBack} onNext={onNext} next={t`Continue`} off={!mode || !info || !!off()} />}>
-      <div
-        role="radiogroup"
-        aria-label={t`Run mode`}
-        className={cn('relative grid gap-3 sm:gap-0 sm:rounded-3xl sm:bg-card sm:ring-1 sm:ring-edge sm:ring-inset', shown.length > 1 ? 'sm:grid-cols-2' : 'mx-auto w-full sm:max-w-md')}
-      >
-        {/* the selection frame, slides over when the choice changes */}
-        {chosen && !off() && (
-          <span
-            aria-hidden
-            className={cn(
-              'absolute inset-y-0 left-0 hidden rounded-3xl sm:block bg-accent/[0.06] ring-2 ring-accent transition-transform duration-500 ease-soft ring-inset',
-              shown.length > 1 ? 'w-1/2' : 'w-full',
-            )}
-            style={{ transform: `translateX(${shown.findIndex((m) => m.id === chosen) * 100}%)` }}
-          />
-        )}
+      <div role="radiogroup" aria-label={t`Run mode`} className={cn('grid gap-3 sm:gap-5', shown.length > 1 ? 'sm:grid-cols-2' : 'mx-auto w-full sm:max-w-md')}>
         {shown.map((m) => {
           const no = off()
           const on = m.id === chosen && !no
@@ -313,9 +298,9 @@ function ModePage({ info, mode, onMode, onBack, onNext }: { info: SetupInfo | nu
               disabled={!!no}
               onClick={() => pick(m.id)}
               className={cn(
-                // one card per row with the icon on the left on phones; three columns side by side on wide screens
-                'group relative grid grid-cols-[40px_1fr] items-start gap-x-4 rounded-2xl bg-card px-5 py-4 text-left ring-inset sm:flex sm:flex-col sm:items-stretch sm:justify-start sm:rounded-3xl sm:bg-transparent sm:px-8 sm:pt-[clamp(20px,4vh,36px)] sm:pb-[clamp(16px,3.5vh,32px)] sm:text-center',
-                on ? 'max-sm:bg-accent/[0.06] max-sm:ring-2 max-sm:ring-accent' : 'max-sm:ring-1 max-sm:ring-edge',
+                // one card per row with the icon on the left on phones; separate cards side by side on wide screens
+                'group relative grid grid-cols-[40px_1fr] items-start gap-x-4 rounded-2xl bg-card px-5 py-4 text-left ring-inset transition-shadow duration-300 sm:flex sm:flex-col sm:items-stretch sm:justify-start sm:rounded-3xl sm:px-8 sm:pt-[clamp(20px,4vh,36px)] sm:pb-[clamp(16px,3.5vh,32px)] sm:text-center',
+                on ? 'bg-accent/[0.06] ring-2 ring-accent' : 'ring-1 ring-edge group-enabled:hover:ring-tint/20',
                 no && 'opacity-40',
               )}
             >
