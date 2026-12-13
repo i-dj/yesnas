@@ -26,9 +26,11 @@ import (
 
 // Virus scanning uses the official ClamAV image and is not resident: a temporary container is started to update the virus database and to scan, and removed after use.
 const (
-	avImage     = "clamav/clamav:stable_base" // no virus database included; it is downloaded separately to avDB
-	avDB        = "yesnas-clamav-db"
-	avBox       = "yesnas-clamav"
+	avImage = "clamav/clamav:stable_base" // no virus database included; it is downloaded separately to avDB
+	avDB    = "yesnas-clamav-db"
+	avBox   = "yesnas-clamav"
+	// helperLabel keeps the scanner, a container YesNAS starts for itself, out of the system log like other temporary helpers
+	helperLabel = "yesnas.helper=1"
 	quarantine  = i18n.DiskQuarantine
 	maxFound    = 200
 	updateEvery = 20 * time.Hour
@@ -211,7 +213,7 @@ func (s *Service) update(ctx context.Context) error {
 		}
 	}
 	s.av.set("update")
-	out, err := docker(ctx, "run", "--rm", "--pull", "never", "--name", avBox, "-v", avDB+":/var/lib/clamav", "--entrypoint", "freshclam", avImage, "--stdout", "--foreground")
+	out, err := docker(ctx, "run", "--rm", "--pull", "never", "--name", avBox, "--label", helperLabel, "-v", avDB+":/var/lib/clamav", "--entrypoint", "freshclam", avImage, "--stdout", "--foreground")
 	m := dbVersion.FindStringSubmatch(out)
 	s.mu.Lock()
 	if m != nil {
@@ -302,7 +304,7 @@ func (s *Service) scan(ctx context.Context) error {
 	allowed := slices.Clone(s.st.Virus.Allowed)
 	s.mu.Unlock()
 	where := s.targets()
-	args := []string{"run", "--rm", "--pull", "never", "--name", avBox, "--cpus", "2", "--memory", "3g", "--network", "none", "-v", avDB + ":/var/lib/clamav:ro"}
+	args := []string{"run", "--rm", "--pull", "never", "--name", avBox, "--label", helperLabel, "--cpus", "2", "--memory", "3g", "--network", "none", "-v", avDB + ":/var/lib/clamav:ro"}
 	for in, host := range where {
 		args = append(args, "-v", host+":"+in+":ro")
 	}
