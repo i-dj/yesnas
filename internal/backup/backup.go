@@ -101,6 +101,12 @@ type Job struct {
 	Folder string `json:"folder"`
 	// From is which folder holds each item, named after the storage it originally came from. Earlier content is kept too and must be found when cleaning old versions
 	From map[string]string `json:"from"`
+	// Flat is set for a job made with one item: its contents go straight into the version folder, with no folder of their own,
+	// so restoring elsewhere puts them right in the chosen folder. Jobs made earlier keep their layout so incremental backups go on.
+	Flat bool `json:"flat,omitempty"`
+	// Items is the folder each item has in a version when there are several: the storage's name for a whole storage, otherwise the folder's own name.
+	// Nil for jobs made before it was kept, which use each folder's own name.
+	Items map[string]string `json:"items,omitempty"`
 	// Runs are the recent execution records, newest first
 	Runs []Run `json:"runs"`
 }
@@ -398,11 +404,19 @@ func (s *Service) put(in Job) error {
 	if old != nil {
 		in.Paused, in.Folder, in.Runs, in.From = old.Paused, old.Folder, old.Runs, from(in.Srcs, old.From, places)
 		in.Created = old.Created
+		in.Flat, in.Items = old.Flat && len(in.Srcs) == 1, nil
+		if !in.Flat && (old.Flat || old.Items != nil) {
+			in.Items = items(in.Srcs, old.Items, places)
+		}
 		*old = in
 		s.rec.Record(events.Info, source, "Edited task "+in.Name)
 	} else {
 		in.ID, in.Folder, in.Paused, in.Runs = strings.ToLower(rand.Text()[:8]), "", false, nil
 		in.From, in.Created = from(in.Srcs, nil, places), in.Checked
+		in.Flat, in.Items = len(in.Srcs) == 1, nil
+		if !in.Flat {
+			in.Items = items(in.Srcs, nil, places)
+		}
 		s.list = append(s.list, &in)
 		s.rec.Record(events.Info, source, "Created task "+in.Name)
 	}
@@ -696,7 +710,7 @@ func (s *Service) copyTo(ctx context.Context, j Job, d Dest, step progress) (res
 			return result{}, errors.New("Couldn't write: " + err.Error())
 		}
 	}
-	mirror, names, sum, unread := j.Mode == "mirror", unique(j.Srcs), amount{}, 0
+	mirror, names, sum, unread := j.Mode == "mirror", j.names(), amount{}, 0
 	base, last := int64(0), int64(0) // bytes sent by the items before, and by the current one
 	old := j.versions(root)
 	parts := j.parts(root)
@@ -772,10 +786,10 @@ func (s *Service) copyTo(ctx context.Context, j Job, d Dest, step progress) (res
 		if err != nil {
 			break
 		}
-		// remove folders that are no longer backed up
+		// remove folders that are no longer backed up; a flat version is all the one item's own content
 		list, _ := os.ReadDir(p.work)
 		for _, x := range list {
-			if x.Name() != marker && !slices.ContainsFunc(p.srcs, func(i int) bool { return names[i] == x.Name() }) {
+			if x.Name() != marker && !j.Flat && !slices.ContainsFunc(p.srcs, func(i int) bool { return names[i] == x.Name() }) {
 				_ = os.RemoveAll(filepath.Join(p.work, x.Name()))
 			}
 		}
@@ -874,7 +888,7 @@ func (s *Service) restore(id, vol string, ver int64, what []string, dir string) 
 	go func() {
 		defer s.end(id)
 		defer s.progress(id, -1)
-		names := unique(job.Srcs)
+		names := job.names()
 		var err error
 		var c *cloud
 		var m meter
@@ -916,7 +930,7 @@ func (s *Service) restore(id, vol string, ver int64, what []string, dir string) 
 			}
 			src := job.locate(filepath.Join(v.Path, d.home(job)), ver, names[i])
 			if src == "" {
-				err = errors.New("This version doesn't contain " + names[i])
+				err = errors.New("This version doesn't contain " + cmp.Or(names[i], filepath.Base(p)))
 				break
 			}
 			if err = os.MkdirAll(to, 0o775); err != nil {

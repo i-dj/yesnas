@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -341,5 +342,62 @@ func TestWorkFolder(t *testing.T) {
 	l, _ := os.ReadDir(at)
 	if len(l) != 1 || l[0].Name() != folder(r.vers[0])+suffix("1") || read(filepath.Join(at, l[0].Name(), "x/f")) != "1" {
 		t.Error("after:", l)
+	}
+}
+
+func TestItems(t *testing.T) {
+	places := []sharing.Volume{{Pool: "n", Path: "/mnt/net1", Name: "142: share"}}
+	got := items([]string{"/mnt/net1", "/mnt/net1/x", "/data/x", Sys}, nil, places)
+	want := map[string]string{"/mnt/net1": "142 share", "/mnt/net1/x": "x", "/data/x": "x 2", Sys: i18n.DiskSysBackup}
+	if !maps.Equal(got, want) {
+		t.Error(got)
+	}
+	// kept names stay, even when a new item would take them
+	got = items([]string{"/data/x", "/mnt/net1/x"}, map[string]string{"/mnt/net1/x": "x"}, places)
+	if got["/mnt/net1/x"] != "x" || got["/data/x"] != "x 2" {
+		t.Error(got)
+	}
+	if n := (Job{Srcs: []string{"/a/b"}, Flat: true}).names(); !slices.Equal(n, []string{""}) {
+		t.Error(n)
+	}
+	if n := (Job{Srcs: []string{"/a/b", "/c/b"}}).names(); !slices.Equal(n, []string{"b", "b 2"}) {
+		t.Error("before names were kept:", n)
+	}
+}
+
+// A job with one item keeps its contents right in the version folder, through incremental and mirror runs.
+func TestFlat(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	places := fakeVols{{Pool: "a", Path: a, Name: "Pool 1"}, {Pool: "b", Path: b, Name: "b"}}
+	s := &Service{vols: &places}
+	write(t, a+"/x/f", "1")
+	write(t, a+"/x/g", "2")
+	at := filepath.Join(b, "Backup", "Pool 1")
+	for _, mode := range []string{"inc", "mirror"} {
+		j := Job{ID: mode, Name: "Photos", Mode: mode, Versions: 3, Srcs: []string{a + "/x"}, Flat: true}
+		j.From = from(j.Srcs, nil, places)
+		d := Dest{Vol: "b", Dir: "Backup"}
+		if _, err := s.copyTo(t.Context(), j, d, func(float64, int64) {}); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Remove(a + "/x/g")
+		r, err := s.copyTo(t.Context(), j, d, func(float64, int64) {})
+		write(t, a+"/x/g", "2")
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := filepath.Join(at, folder(r.vers[0])+suffix(mode))
+		if read(v+"/f") != "1" || !owned(v, mode) {
+			t.Error(mode, "content not right in the version:", v)
+		}
+		if _, err := os.Stat(v + "/g"); err == nil {
+			t.Error(mode, "deleted file still there")
+		}
+		if l := j.locate(at, r.vers[0], ""); l != v {
+			t.Error(mode, "locate:", l)
+		}
+		if want := map[string]int{"inc": 2, "mirror": 1}[mode]; len(r.vers) != want {
+			t.Error(mode, "versions:", r.vers)
+		}
 	}
 }

@@ -174,7 +174,7 @@ func (s *Service) toCloud(ctx context.Context, j Job, v *sharing.Volume, d Dest,
 	}
 	defer c.close()
 	var srcs []origin
-	for i, name := range unique(j.Srcs) {
+	for i, name := range j.names() {
 		p := j.Srcs[i]
 		if p == Sys {
 			p = filepath.Join(c.tmp, "config")

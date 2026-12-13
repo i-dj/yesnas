@@ -207,7 +207,7 @@ func (m *meter) add(sent int64) float64 {
 // rsync copies the content in from to to. link is the previous version, to which unchanged files are linked directly;
 // with exact, extras in to are deleted. how is the type of network storage. unread is the number of items without read permission; all other errors count as failure.
 func rsync(ctx context.Context, from, to, link string, exact bool, how style, step progress) (n amount, unread int, err error) {
-	args := append(how.args(), "--no-devices", "--no-specials", "--no-inc-recursive", "--info=progress2", "--stats", "--outbuf=L", "--exclude=.yesnas-trash", "--exclude=/.snapshots", "--exclude=.yesnas-upload-*", "--exclude=/lost+found")
+	args := append(how.args(), "--no-devices", "--no-specials", "--no-inc-recursive", "--info=progress2", "--stats", "--outbuf=L", "--exclude=.yesnas-trash", "--exclude=/.snapshots", "--exclude=.yesnas-upload-*", "--exclude=/lost+found", "--exclude=/"+marker)
 	if exact {
 		args = append(args, "--delete")
 	}

@@ -1,16 +1,19 @@
 package backup
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
 
+	"yesnas/internal/i18n"
 	"yesnas/internal/sharing"
 )
 
@@ -30,12 +33,58 @@ func from(srcs []string, old map[string]string, places []sharing.Volume) map[str
 		if v := volumeOf(p, places); p != Sys && v != nil {
 			name = v.Name
 		}
-		// some storage can't use these characters
-		name = strings.Join(strings.FieldsFunc(name, func(r rune) bool { return r <= ' ' || strings.ContainsRune(`\/:*?"<>|`, r) }), " ")
-		if name = strings.Trim(name, " ."); name == "" {
-			name = "Storage"
+		out[p] = clean(name, "Storage")
+	}
+	return out
+}
+
+// clean makes name usable as a folder name on any storage, some of which can't take these characters or a name ending in a dot or space; or when nothing is left.
+func clean(name, or string) string {
+	name = strings.Join(strings.FieldsFunc(name, func(r rune) bool { return r <= ' ' || strings.ContainsRune(`\/:*?"<>|`, r) }), " ")
+	return cmp.Or(strings.Trim(name, " ."), or)
+}
+
+// items decides the folder each item has in a version, keeping the names in old so incremental backups go on:
+// the storage's name for a whole storage, clearer than where it happens to be mounted, otherwise the folder's own name.
+func items(srcs []string, old map[string]string, places []sharing.Volume) map[string]string {
+	out := map[string]string{}
+	taken := func(n string) bool { return slices.Contains(slices.Collect(maps.Values(out)), n) }
+	for _, p := range srcs {
+		if n := old[p]; n != "" && !taken(n) {
+			out[p] = n
 		}
-		out[p] = name
+	}
+	for _, p := range srcs {
+		if out[p] != "" {
+			continue
+		}
+		base := filepath.Base(p)
+		if p == Sys {
+			base = i18n.DiskSysBackup
+		} else if v := volumeOf(p, places); v != nil && filepath.Clean(v.Path) == p {
+			base = clean(v.Name, base)
+		}
+		n := base
+		for i := 2; taken(n); i++ {
+			n = base + " " + strconv.Itoa(i)
+		}
+		out[p] = n
+	}
+	return out
+}
+
+// names are the folders the items have inside a version: none when the job backs up its one item straight into the version,
+// the names kept in Items, or for jobs made before those were kept, each folder's own name.
+func (j Job) names() []string {
+	switch {
+	case j.Flat && len(j.Srcs) == 1:
+		return []string{""}
+	case j.Items == nil:
+		return unique(j.Srcs)
+	}
+	out := make([]string, len(j.Srcs))
+	for i, p := range j.Srcs {
+		out[i] = cmp.Or(j.Items[p], filepath.Base(p))
 	}
 	return out
 }
