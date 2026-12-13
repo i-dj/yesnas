@@ -17,6 +17,11 @@ export type Ai = {
   state: 'none' | 'stopped' | 'starting' | 'on'
   setup: { busy: boolean; pct: number; step: string; error: string }
   /** What it computes with */ device: string
+  /** What the user chose to compute with */ use: 'auto' | 'gpu' | 'cpu'
+  /** A graphics card it can use is there */ gpu: boolean
+  /** The graphics card model */ card: string
+  /** How it is connected, e.g. PCIe 4.0 ×16; empty for built-in graphics */ link: string
+  /** Average milliseconds per image on each, once measured */ speed: { gpu?: number; cpu?: number } | null
   /** What to do if the graphics driver isn't installed properly */ hint: string
   driver: Driver | null
   model: string
@@ -42,7 +47,7 @@ export async function installDriver() {
   await loadAi()
   return ok
 }
-export async function saveAi(body: { model?: string; off?: boolean; when?: When; start?: boolean }, done = '') {
+export async function saveAi(body: { model?: string; off?: boolean; when?: When; start?: boolean; use?: 'gpu' | 'cpu' }, done = '') {
   const ok = !!(await attempt(request('/api/v1/search/ai', 'POST', body), done))
   await loadAi()
   return ok

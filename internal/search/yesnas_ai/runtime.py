@@ -201,6 +201,43 @@ def describe() -> str:
     return names.get(providers()[0], "CPU")
 
 
+_speed_path = MODEL_DIR / "speed.json"
+_speed: dict | None = None
+
+
+def _speeds() -> dict:
+    global _speed
+    if _speed is None:
+        try:
+            _speed = {k: v for k, v in json.loads(_speed_path.read_text()).items() if k in ("gpu", "cpu") and isinstance(v, (int, float))}
+        except (OSError, ValueError, AttributeError):
+            _speed = {}
+    return _speed
+
+
+def note_speed(ms: float) -> None:
+    """Average time per image on what is computing now (gpu or cpu), so the two can be compared on the web UI.
+    A slow outlier, such as the first image after a model loads, is left out once there is an average."""
+    key = "cpu" if providers()[0] == "CPUExecutionProvider" else "gpu"
+    with _lock:
+        s = _speeds()
+        old = s.get(key)
+        if old is not None and ms > old * 5:
+            return
+        s[key] = round(ms if old is None else old * 0.9 + ms * 0.1, 1)
+        try:
+            MODEL_DIR.mkdir(parents=True, exist_ok=True)
+            _speed_path.write_text(json.dumps(s))
+        except OSError:
+            pass
+
+
+def speeds() -> dict:
+    """Average milliseconds per image on the graphics card and on the CPU, for those measured"""
+    with _lock:
+        return dict(_speeds())
+
+
 def providers() -> list[str]:
     """The ones to use now: only the CPU when the settings say CPU only"""
     return ["CPUExecutionProvider"] if cpu_only() else all_providers()

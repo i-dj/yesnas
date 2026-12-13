@@ -322,6 +322,7 @@ def get_config() -> dict:
     return {
         "device": runtime.device_pref(),
         "gpu": gpu_info(),
+        "speed": runtime.speeds(),
         "threads": runtime.threads_pref(),
         "parallel": runtime.parallel_pref(),
         "parallel_auto": runtime.auto_parallel(),
@@ -406,7 +407,9 @@ def predict(image: UploadFile | None = File(None), tasks: str = Form(...)) -> di
 
     result["image"] = {"width": img.shape[1], "height": img.shape[0]}
     with _slots:
+        start = time.perf_counter()
         analyze(img, wanted, image.filename, result)
+        runtime.note_speed((time.perf_counter() - start) * 1000)
     return result
 
 

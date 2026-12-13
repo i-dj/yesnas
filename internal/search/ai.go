@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"yesnas/internal/gpu"
 	"yesnas/internal/httpx"
 	"yesnas/internal/i18n"
 	"yesnas/internal/tasks"
@@ -317,22 +318,27 @@ func (s *Service) answered(ok bool) {
 func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 	p := s.prefs()
 	out := struct {
-		State  string      `json:"state"`  // none stopped starting on
-		Setup  setupState  `json:"setup"`  // install progress
-		Device string      `json:"device"` // what it computes with, e.g. "Intel GPU · OpenVINO"
-		Hint   string      `json:"hint"`   // what to do when the GPU driver is not set up properly
-		Driver *driverView `json:"driver"` // the graphics card driver that can be installed here; null when not needed
-		Model  string      `json:"model"`
-		Off    bool        `json:"off"`
-		When   string      `json:"when"`
-		Hold   string      `json:"hold"` // why nothing is being recognized now
-		Models []model     `json:"models"`
-		Port   uint16      `json:"port"`
-		Token  string      `json:"token"`
-		Memory int         `json:"memory"` // memory of this machine, MB
-		Done   int         `json:"done"`
-		Left   int         `json:"left"`
-		Files  int         `json:"files"`
+		State  string             `json:"state"`  // none stopped starting on
+		Setup  setupState         `json:"setup"`  // install progress
+		Device string             `json:"device"` // what it computes with, e.g. "Intel GPU · OpenVINO"
+		Use    string             `json:"use"`    // what the user chose to compute with: auto, gpu or cpu
+		Gpu    bool               `json:"gpu"`    // a graphics card the service can use is there, so there is a choice
+		Card   string             `json:"card"`   // the graphics card model, e.g. Intel UHD Graphics
+		Link   string             `json:"link"`   // how it is connected, e.g. PCIe 4.0 ×16; empty for built-in graphics
+		Speed  map[string]float64 `json:"speed"`  // average milliseconds per image on gpu and cpu, those measured
+		Hint   string             `json:"hint"`   // what to do when the GPU driver is not set up properly
+		Driver *driverView        `json:"driver"` // the graphics card driver that can be installed here; null when not needed
+		Model  string             `json:"model"`
+		Off    bool               `json:"off"`
+		When   string             `json:"when"`
+		Hold   string             `json:"hold"` // why nothing is being recognized now
+		Models []model            `json:"models"`
+		Port   uint16             `json:"port"`
+		Token  string             `json:"token"`
+		Memory int                `json:"memory"` // memory of this machine, MB
+		Done   int                `json:"done"`
+		Left   int                `json:"left"`
+		Files  int                `json:"files"`
 	}{State: "none", Model: p.Model, Off: p.Off, When: p.When, Hold: s.hold(), Models: catalog, Memory: total()}
 	s.mu.Lock()
 	out.Setup = s.inst
@@ -348,6 +354,14 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 				var h struct{ Device string }
 				if s.ask(r.Context(), http.MethodGet, "/health", "", nil, &h) == nil {
 					out.Device = h.Device
+				}
+				var c struct {
+					Device string
+					Gpu    struct{ Available bool }
+					Speed  map[string]float64
+				}
+				if s.ask(r.Context(), http.MethodGet, "/config", "", nil, &c) == nil {
+					out.Use, out.Gpu, out.Card, out.Link, out.Speed = c.Device, c.Gpu.Available, gpu.Model(), gpu.Link(), c.Speed
 				}
 				out.Hint = detect().Hint
 				out.Driver = s.driver(r)
@@ -376,7 +390,8 @@ func (s *Service) setup(w http.ResponseWriter, r *http.Request) {
 		Model *string
 		Off   *bool
 		When  *string
-		Start bool // restart the recognition service
+		Start bool    // restart the recognition service
+		Use   *string // compute with the graphics card (gpu) or the processor (cpu)
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&b); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, "Invalid request")
@@ -384,6 +399,20 @@ func (s *Service) setup(w http.ResponseWriter, r *http.Request) {
 	}
 	if b.Model != nil && !slices.ContainsFunc(catalog, func(m model) bool { return m.ID == *b.Model }) {
 		httpx.Fail(w, http.StatusBadRequest, "Unknown model")
+		return
+	}
+	if b.Use != nil {
+		if !slices.Contains([]string{"auto", "gpu", "cpu"}, *b.Use) {
+			httpx.Fail(w, http.StatusBadRequest, "Unknown option")
+			return
+		}
+		// kept by the recognition service itself; the models are loaded again with it on the next image
+		body := fmt.Sprintf(`{"device":%q}`, *b.Use)
+		if err := s.ask(r.Context(), http.MethodPut, "/config", "application/json", strings.NewReader(body), nil); err != nil {
+			httpx.Fail(w, http.StatusConflict, "The recognition service isn't running")
+			return
+		}
+		httpx.JSON(w, struct{}{})
 		return
 	}
 	if b.When != nil && !tasks.ValidWhen(*b.When) {

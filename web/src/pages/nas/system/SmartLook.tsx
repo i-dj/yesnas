@@ -3,7 +3,7 @@ import { ai, installDriver, loadAi, saveAi, type Ai } from '../../../api/search'
 import { power } from '../../../api/system'
 import { WHEN, whenAt, whenText } from '../../../components/TaskControls'
 import { SettingRow, SettingsPanel } from '../../../components/Settings'
-import { Select } from '../../../components/form'
+import { Segmented, Select } from '../../../components/form'
 import { Dialog } from '../../../components/overlay'
 import { Button, Toggle } from '../../../components/ui'
 import { cn } from '../../../lib/cn'
@@ -75,8 +75,12 @@ export function SmartLook() {
     if (d?.error) return <span className="text-red-300">{t`Driver installation failed: ${d.error}`}</span>
     if (d && !d.kept) return <span className="text-orange-300">{t`Save the system to a storage pool to download the graphics driver`}</span>
     if (a?.hint) return <span className="text-orange-300">{a.hint}</span>
-    return a?.device || 'CPU'
+    // the service names the card only by maker (Intel GPU · OpenVINO); show its model in front of the engine instead
+    const dev = a?.device || 'CPU'
+    return a?.card && dev.includes(' · ') ? [a.card, a.link, ...dev.split(' · ').slice(1)].filter(Boolean).join(' · ') : dev
   }
+  // Time per image on each, so the two can be compared; shown once that one has recognized some images
+  const per = (ms?: number) => (ms ? ' ' + t`${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)} s/image` : '')
 
   return (
     <SettingsPanel id="sys-ai" title={t`Smart recognition`}>
@@ -106,6 +110,18 @@ export function SmartLook() {
             />
           </SettingRow>
           <SettingRow title={t`Acceleration`} desc={accel()}>
+            {a.gpu && (
+              <Segmented
+                size="sm"
+                label={t`Acceleration`}
+                value={a.use === 'cpu' ? 'cpu' : 'gpu'}
+                onChange={(use) => void saveAi({ use }, use === 'cpu' ? t`Recognizing with the CPU` : t`Recognizing with the graphics card`)}
+                options={[
+                  { id: 'gpu', name: t`Graphics card` + per(a.speed?.gpu) },
+                  { id: 'cpu', name: 'CPU' + per(a.speed?.cpu) },
+                ]}
+              />
+            )}
             {d && d.kept && !d.busy && !d.restart && (
               <Button size="sm" onClick={() => void getDriver()}>
                 {t`Download driver`}
