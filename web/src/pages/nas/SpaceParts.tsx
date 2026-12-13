@@ -1,6 +1,6 @@
 import { KIND_ICON, kindOf } from '../../api/files'
 import type { ReactNode } from 'react'
-import { Place } from '../../api/place'
+import { Place, usePlace } from '../../api/place'
 import type { Item, Root } from '../../api/space'
 import { byKind } from '../../api/usage'
 import { Icon } from '../../components/Icon'
@@ -78,11 +78,19 @@ function Share({ n, total }: { n: number; total: number }) {
 /** Percentage of the total: write <1% when under 1% */
 const pct = (n: number, total: number) => (n / total < 0.01 ? '<1%' : `${Math.round((n / total) * 100)}%`)
 
+/** A folder inside the storage pool being looked at, without the pool's own name in front */
+function Inner({ path }: { path: string }) {
+  const name = usePlace()(path)
+  const cut = name.indexOf('/')
+  return <>{cut > 0 ? name.slice(cut + 1) : name}</>
+}
+
 function ItemRow({ x, total, where, onOpen }: { x: Item; total?: number; where?: boolean | string; onOpen: (p: string) => void }) {
   const dir = x.kind === 'dir'
-  // where names the folder each item is in; as a path it is the storage pool being looked at, left out since it says nothing there
+  // where names the folder each item is in; as a path it is the storage pool being looked at, whose name says nothing there:
+  // only the folders inside it are shown, and nothing for its top level
   const folder = parentOf(x.path!)
-  const note = [where && folder !== where && <Place key="p" path={folder} />, idle(x.mod)].filter(Boolean)
+  const note = [where && folder !== where && (typeof where === 'string' ? <Inner key="p" path={folder} /> : <Place key="p" path={folder} />), idle(x.mod)].filter(Boolean)
   // No progress bar: file type icon on the left, size and share on the right
   const inner = (
     <>
