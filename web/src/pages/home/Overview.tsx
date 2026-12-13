@@ -64,7 +64,7 @@ export function Overview() {
   const stats: { label: string; href: string; value: ReactNode; unit: string; more?: string }[] = [
     { label: t`Containers`, href: '#/apps', value: ct ? String(ct.on) : '—', unit: ct ? t`/ ${ct.all} running` : '' },
     { label: t`Virtual machines`, href: '#/vm', value: vm?.all ? String(vm.on) : '—', unit: vm?.all ? t`/ ${vm.all} running` : t`None yet` },
-    { label: t`Backup`, href: '#/nas?tab=backup', value: bk.length ? String(bk.length) : '—', unit: !bk.length ? t`Not set up` : failed ? t`${failed} failed@count` : t('jobs', bk.length) },
+    { label: t`Backup`, href: '#/files?place=backup', value: bk.length ? String(bk.length) : '—', unit: !bk.length ? t`Not set up` : failed ? t`${failed} failed@count` : t('jobs', bk.length) },
     { label: t`Background tasks`, href: '#/tasks', value: String(going), unit: t`running` },
     { label: t`Storage`, href: '#/nas', value: vols ? <Amount text={disk(free)} /> : '—', unit: vols ? t`free` : '', more: t` · ${disk(total)} total` },
   ]

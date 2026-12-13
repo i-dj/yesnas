@@ -1,12 +1,10 @@
 import { useEffect } from 'react'
 import { disks, volumes } from '../api/live'
-import { backups } from '../api/backups'
 import { netMounts } from '../api/mounts'
 import { loadSharing, sharing } from '../api/sharing'
 import { ICON } from '../components/icons'
 import { NavRow } from '../components/NavRow'
 import { EmptyState, PageHead, Spinner, Tabs, UNDER_TITLE } from '../components/ui'
-import { appById } from '../lib/apps'
 import { cn } from '../lib/cn'
 import { t } from '../lib/i18n'
 import { usePhone } from '../lib/device'
@@ -22,7 +20,6 @@ import { SECTION_NAME, type SectionId } from './nas/system/Summary'
 import { SsoApps } from './nas/SsoApps'
 import { Users } from './nas/Users'
 import { SystemTabs } from '../components/SystemTabs'
-import { Backups } from './nas/Backups'
 
 const TABS = ['pools', 'disks', 'snaps', 'shares', 'users', 'backup', 'engine', 'system'] as const
 
@@ -38,7 +35,6 @@ export function Nas() {
   const section = useQueryParam('go')
   const [tab, setTab] = useHashTab(TABS, 'pools')
   const storage = STORAGE.includes(tab)
-  const jobs = useStore(backups)
   const layout = useStore(disks)
 
   const files = useStore(sharing)
@@ -76,7 +72,11 @@ export function Nas() {
         </div>
       )
     }
-    if (tab === 'backup') return <Backups />
+    if (tab === 'backup') {
+      // old address: backup has moved under Files
+      setTimeout(() => navigate('#/files?place=backup'), 0)
+      return loading
+    }
     if (!layout) return loading
     if (tab === 'snaps') {
       // snapshots have moved into each storage pool's page
@@ -102,7 +102,6 @@ export function Nas() {
       { id: 'pools', icon: ICON.layers, value: layout && t`${disk(free)} free` },
       { id: 'disks', icon: ICON.disk, value: layout && `${t`${layout.disks.length} drives`}${warm ? ` · ${t`Max ${warm}°C`}` : ''}` },
       { id: 'shares', icon: ICON.folder, value: files && files.shares.length + files.manual.length },
-      { id: 'backup', icon: appById('backup').icon, value: jobs.length },
     ] as const
     return (
       <main className="page pb-16">
@@ -129,7 +128,6 @@ export function Nas() {
               { id: 'pools', name: NAMES.pools, count: layout?.pools.length },
               { id: 'disks', name: NAMES.disks, count: layout?.disks.length },
               { id: 'shares', name: NAMES.shares, count: files && files.shares.length + files.manual.length },
-              { id: 'backup', name: NAMES.backup, count: jobs.length },
             ]}
           />
         </div>

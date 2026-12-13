@@ -225,7 +225,7 @@ export function CommandPalette() {
           href: x.path && !x.gone ? folder(x.path) : '#/nas?tab=shares',
         })),
         ...(share?.users ?? []).map((u) => ({ id: `user-${u.id}`, group: t`Sharing and users`, title: u.name, sub: t`Users`, icon: ICON.user, href: '#/nas?tab=users' })),
-        ...jobs.map((j) => ({ id: `job-${j.id}`, group: t`Backup`, title: j.name, sub: t`Backup job`, icon: ICON.clock, href: '#/nas?tab=backup' })),
+        ...jobs.map((j) => ({ id: `job-${j.id}`, group: t`Backup`, title: j.name, sub: t`Backup job`, icon: ICON.clock, href: '#/files?place=backup' })),
         ...CATALOG.map((a) => ({ id: `store-${a.id}`, group: STORE, title: a.name, sub: a.desc, find: a.category, icon: ICON.download, href: `#/apps?tab=store&app=${a.id}` })),
       ].filter((i) => !i.href || can(hrefNeed(i.href))),
     [ctList, layout, share, nets, machines, jobs, can],

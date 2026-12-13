@@ -22,6 +22,8 @@ import { toast } from '../lib/toast'
 import { useLast } from '../lib/hooks'
 import { dropQuery, navigate, useQueryParam } from '../lib/router'
 import { Storages } from './files/Storages'
+import { Backups } from './nas/Backups'
+import { appById } from '../lib/apps'
 import { t } from '../lib/i18n'
 import { failed } from '../lib/http'
 
@@ -96,12 +98,15 @@ export function Files() {
   const { show, menu } = useContextMenu()
   const edit = useEdit()
   const del = useEdit(3)
+  const can = useCan()
   // the location is kept in the address bar: after refresh it is still the same folder, and browser back goes to the previous folder
   const at = useQueryParam('place')
   const path = useQueryParam('path')
   /** the item to locate when coming from search */
   const aim = useQueryParam('file')
   const toPlace = PLACES.find((p) => p.id === at)?.id ?? 'mine'
+  /** Backup tasks are shown here in place of the file list */
+  const backup = at === 'backup' && can('storage')
   /** your own personal folder; "My files" opens it */
   const mine = h?.mine ?? ''
   const to = (toPlace === 'mine' && (path || mine)) || ''
@@ -245,7 +250,7 @@ export function Files() {
   // ⌘C copy, ⌘X cut, ⌘V paste, ⌘A select all; ignored while typing, with text selected or a dialog open
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
   keys.current = (e) => {
-    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || document.querySelector('[role=dialog]') || (e.target as HTMLElement).closest?.('input, textarea, select')) return
+    if (backup || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || document.querySelector('[role=dialog]') || (e.target as HTMLElement).closest?.('input, textarea, select')) return
     const k = e.key.toLowerCase()
     if ((k === 'c' || k === 'x') && picked.length && place !== 'trash' && !getSelection()?.toString()) take(picked, k === 'x')
     else if (k === 'v' && clip && canWrite) void paste(cwd)
@@ -319,7 +324,7 @@ export function Files() {
   const toggle = (id: string) => setSel((s) => (s.has(id) ? (s.delete(id), new Set(s)) : new Set(s).add(id)))
   const allOn = entries.length > 0 && entries.every((e) => sel.has(idOf(e)))
   // in the personal folder start from "My files"; in a storage pool start from the pool's name, no longer under "My files"
-  const admin = useCan()('admin')
+  const admin = can('admin')
   const inMine = !!mine && (cwd === mine || cwd.startsWith(`${mine}/`))
   const crumbs: { name: string; path: string }[] = !cwd || inMine || place !== 'mine' ? [{ name: PLACES.find((p) => p.id === place)!.name, path: '' }] : []
   if (cwd) {
@@ -512,8 +517,8 @@ export function Files() {
 
   return (
     <main className="page pb-24">
-      <PageHead title={phone && cwd ? crumbs.at(-1)!.name : t`Files`} meta={h && atTop ? t`${h.places.length} locations` : undefined}>
-        {phone ? (
+      <PageHead title={phone && backup ? t`Backup` : phone && cwd ? crumbs.at(-1)!.name : t`Files`} meta={h && atTop && !backup ? t`${h.places.length} locations` : undefined}>
+        {backup ? null : phone ? (
           <>
             {canWrite && (
               <Menu
@@ -557,7 +562,7 @@ export function Files() {
             {PLACES.map((p) => {
               // inside a storage pool on narrow screens highlight "Storage", not "My files"
               const pool = toPlace === 'mine' && !!to && !inMine
-              const on = p.id === 'storage' ? toPlace === 'storage' || pool : p.id === toPlace && !(p.id === 'mine' && pool && narrow)
+              const on = !backup && (p.id === 'storage' ? toPlace === 'storage' || pool : p.id === toPlace && !(p.id === 'mine' && pool && narrow))
               const count = p.id === 'trash' || p.id === 'shared' ? (h?.[p.id].length ?? 0) : 0
               return (
                 <button
@@ -580,12 +585,33 @@ export function Files() {
                 </button>
               )
             })}
+            {can('storage') && (
+              <button
+                type="button"
+                onClick={() => (navigate('#/files?place=backup'), setQ(''))}
+                aria-current={backup ? 'page' : undefined}
+                className={cn(
+                  'flex h-9 shrink-0 items-center gap-2.5 rounded-md px-3 text-sm transition-colors max-md:h-11 max-md:bg-transparent! max-md:px-0 max-md:font-medium',
+                  backup ? 'bg-tint/[0.06] text-ink' : 'text-sub hover:bg-tint/[0.04] hover:text-ink max-md:text-mute',
+                )}
+              >
+                <Icon d={appById('backup').icon} size={16} stroke={1.7} className="max-md:hidden" />
+                <span className="flex-1 text-left whitespace-nowrap">{t`Backup`}</span>
+              </button>
+            )}
           </nav>
-          <Storages at={inMine ? '' : to} onOpen={enter} />
+          <Storages at={inMine || backup ? '' : to} onOpen={enter} />
         </aside>
+
+        {backup && (
+          <div className="min-w-0 flex-1">
+            <Backups />
+          </div>
+        )}
 
         {/* Main area: supports drag and drop upload */}
         <section
+          hidden={backup}
           className="md:card relative min-w-0 flex-1 overflow-hidden max-md:-mx-5 lg:min-h-[60vh]"
           onContextMenu={(e) => e.defaultPrevented || (e.target as HTMLElement).closest('input') || show(e, blankMenu)}
           onDragOver={(e) => {
