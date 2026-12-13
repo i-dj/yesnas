@@ -10,7 +10,7 @@ import { t } from '../lib/i18n'
 const API = '/api/v1/uploads'
 /** No progress for this long counts as a dropped connection and resumes; after sending, waiting for the server to write to disk may take longer */
 const STALL = 45_000
-const SETTLE = 300_000
+const SETTLE = 60_000
 /** A file goes in pieces of this size, so no request carries a whole large file: Safari stopped sending the next file after one large one */
 const PIECE = 32 << 20
 /** Tries in a row that got nothing across while the system could be reached: the browser can't send this file, so say so instead of waiting forever */
@@ -101,7 +101,7 @@ class Broken extends Error {
   }
 }
 
-const send = (job: Job, url: string, body: Blob) =>
+const send = (job: Job, url: string, body: ArrayBuffer) =>
   new Promise<void>((ok, fail) => {
     const x = new XMLHttpRequest()
     let timer = setTimeout(() => x.abort(), STALL)
@@ -139,8 +139,15 @@ async function sendFile(job: Job, id: string, f: File, slot: Slot) {
     const began = Date.now()
     const from = offset
     const end = Math.min(offset + PIECE, f.size)
+    // Each piece is read into memory and that copy is sent: Safari sends a body taken straight from a picked file but never hands the answer to the page
+    let body: ArrayBuffer
     try {
-      await send(job, f.size ? `${url}?offset=${offset}&end=${end}` : `${url}?offset=0`, f.slice(offset, end))
+      body = await f.slice(offset, end).arrayBuffer()
+    } catch {
+      throw new Broken(t`Can't read this file. It may have been moved or changed`, false)
+    }
+    try {
+      await send(job, f.size ? `${url}?offset=${offset}&end=${end}` : `${url}?offset=0`, body)
       if (end === f.size) return
       offset = end
       idle = 0
