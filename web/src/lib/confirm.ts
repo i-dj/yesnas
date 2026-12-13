@@ -13,6 +13,8 @@ type ConfirmRequest = {
   requireText?: string
   /** affected items, one per line: name and a note on the right (such as size) */
   items?: { note?: string; name: string; sub?: string; meta?: string }[]
+  /** a dim last line under items, such as how many more were left out */
+  more?: string
   /** a block of code, such as what changed in a file: lines starting with + were added, - removed */
   code?: string
   /** extra checkboxes, all unchecked by default */

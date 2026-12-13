@@ -64,6 +64,7 @@ function ConfirmDialog() {
               {it.meta && <span className="shrink-0 tabular-nums text-sub">{it.meta}</span>}
             </li>
           ))}
+          {shown.more && <li className="py-2.5 text-xs text-sub">{shown.more}</li>}
         </ul>
       )}
       {shown?.code && (

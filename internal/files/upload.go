@@ -45,6 +45,8 @@ type piece struct {
 	Done     bool   `json:"done"`
 	// the browser gave up on it, such as a file it couldn't read: the batch doesn't wait for it, and choosing it again resumes it
 	Skip bool `json:"skip,omitempty"`
+	// a file with the same name is replaced instead of a number being added
+	Replace bool `json:"replace,omitempty"`
 
 	got  atomic.Int64
 	lock sync.Mutex // only one request writes at a time
@@ -81,9 +83,16 @@ func (b *batch) folder(name string) (string, string) {
 	return filepath.Dir(to), filepath.Base(to)
 }
 
-// root reserves a non-conflicting place for an uploaded folder.
-func (b *batch) root(top string) error {
+// root reserves a non-conflicting place for an uploaded folder; with merge, an existing folder of that name is used.
+func (b *batch) root(top string, merge bool) error {
 	if b.Roots[top] != "" {
+		return nil
+	}
+	if st, err := os.Lstat(filepath.Join(b.Dir, top)); merge && err == nil && st.IsDir() {
+		if b.Roots == nil {
+			b.Roots = map[string]string{}
+		}
+		b.Roots[top] = top
 		return nil
 	}
 	for {
@@ -321,7 +330,9 @@ type wanted struct {
 	Dir   string   `json:"dir"`
 	Files []*piece `json:"files"`
 	Dirs  []string `json:"dirs"` // empty folders; no file can carry them along
-	by    string
+	// files and folders, by their top name, that replace the same name: a file is overwritten, a folder is merged into
+	Replace []string `json:"replace"`
+	by      string
 }
 
 func (u *uploads) routes(mux *http.ServeMux) {
@@ -497,15 +508,17 @@ func (u *uploads) open(in wanted) (string, []slot, error) {
 	}
 	if in.Batch == "" {
 		for _, p := range fresh {
-			if top, _, inside := strings.Cut(p.Name, "/"); inside {
-				if err := b.root(top); err != nil {
+			top, _, inside := strings.Cut(p.Name, "/")
+			p.Replace = slices.Contains(in.Replace, top)
+			if inside {
+				if err := b.root(top, p.Replace); err != nil {
 					return "", nil, err
 				}
 			}
 		}
 		for _, d := range in.Dirs {
 			top, _, _ := strings.Cut(d, "/")
-			if err := b.root(top); err != nil {
+			if err := b.root(top, slices.Contains(in.Replace, top)); err != nil {
 				return "", nil, err
 			}
 			dir, _ := b.folder(d + "/x")
@@ -605,7 +618,7 @@ func (u *uploads) put(w http.ResponseWriter, r *http.Request) {
 			err = plain(os.MkdirAll(dir, 0o775))
 		}
 		if err == nil {
-			to, err = place(b.part(i), dir, name)
+			to, err = place(b.part(i), dir, name, p.Replace)
 		}
 		if err == nil {
 			u.mu.Lock()

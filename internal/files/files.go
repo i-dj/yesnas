@@ -704,11 +704,16 @@ func receive(dir, name string, body io.Reader) (string, error) {
 		tmp.Close()
 		return "", plain(err)
 	}
-	return place(tmp.Name(), dir, name)
+	return place(tmp.Name(), dir, name, false)
 }
 
-// place renames the written temporary file to its final name, adding a number on name conflicts.
-func place(tmp, dir, name string) (string, error) {
+// place renames the written temporary file to its final name, adding a number on name conflicts; with replace, a file of that name is overwritten.
+func place(tmp, dir, name string, replace bool) (string, error) {
+	if to := filepath.Join(dir, name); replace {
+		if st, err := os.Lstat(to); err == nil && st.Mode().IsRegular() {
+			return to, plain(os.Rename(tmp, to))
+		}
+	}
 	for {
 		to := vacant(filepath.Join(dir, name))
 		// hold the name with a hard link so a file that appears at the same moment is not overwritten; on unsupported file systems (exFAT and so on) just rename

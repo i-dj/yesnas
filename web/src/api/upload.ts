@@ -3,7 +3,8 @@ import { navigate } from '../lib/router'
 import { bytes } from '../lib/format'
 import { createStore, sleep } from '../lib/store'
 import { toast } from '../lib/toast'
-import { loadHome } from './files'
+import { listDir, loadHome } from './files'
+import { choose } from '../lib/confirm'
 import { request } from '../lib/http'
 import { t } from '../lib/i18n'
 
@@ -258,15 +259,40 @@ export async function upload(dir: string, from: File[] | Picked | Promise<Picked
   } catch {
     return void toast.error(t`Upload failed`, { desc: t`Can't read the folder's contents` })
   }
-  const { files: list, dirs } = picked
+  let { files: list, dirs } = picked
   if (!list.length && !dirs.length) return void toast.info(t`Nothing to upload`)
+  // Items whose names are already in the folder: ask whether to keep both, replace or skip them
+  let replace: string[] = []
+  if (!batch) {
+    const top = (x: string) => x.split('/')[0]
+    const here = await listDir(dir, true).then(
+      (l) => new Set(l.entries.map((e) => e.name)),
+      () => null,
+    )
+    const clash = [...new Set([...list.map((x) => top(x.name)), ...dirs.map(top)])].filter((n) => here?.has(n))
+    if (clash.length) {
+      const how = await choose({
+        title: clash.length === 1 ? t`"${clash[0]}" already exists` : t`${clash.length} items already exist`,
+        items: clash.slice(0, 5).map((name) => ({ name })),
+        more: clash.length > 5 ? t`${clash.length - 5} more items` : undefined,
+        cancelText: t`Skip`,
+        otherText: t`Replace@file`,
+        confirmText: t`Keep both`,
+      })
+      if (!how) {
+        list = list.filter((x) => !clash.includes(top(x.name)))
+        dirs = dirs.filter((d) => !clash.includes(top(d)))
+        if (!list.length && !dirs.length) return void toast.info(t`Nothing to upload`, { desc: t`Skipped ${clash.length} items that already exist` })
+      } else if (how.includes('other')) replace = clash
+    }
+  }
   const size = list.reduce((a, x) => a + x.file.size, 0)
   // Say the name when there is only one file or one folder
   const tops = new Set([...list.map((x) => x.name), ...dirs].map((x) => x.split('/')[0]))
   const what = tops.size === 1 ? [...tops][0] : list.length ? t`${list.length} files` : t`${tops.size} folders`
   let r: { id: string; files: Slot[] }
   try {
-    r = await request(API, 'POST', { batch, dir, dirs, files: list.map(({ name, file }) => ({ name, size: file.size, modified: file.lastModified })) })
+    r = await request(API, 'POST', { batch, dir, dirs, replace, files: list.map(({ name, file }) => ({ name, size: file.size, modified: file.lastModified })) })
   } catch (e) {
     return void toast.error(t`Upload failed`, { desc: (e as Error).message })
   }
