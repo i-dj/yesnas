@@ -125,11 +125,11 @@ export function Backups() {
         )
       },
     },
-    { key: 'mode', header: t`Type`, width: '40px', show: 'lg', cell: (j) => <span className="text-[13px] text-sub">{BACKUP_MODES[j.mode]}</span> },
+    { key: 'mode', header: t`Type`, width: '84px', show: 'lg', cell: (j) => <span className="text-[13px] text-sub">{BACKUP_MODES[j.mode]}</span> },
     {
       key: 'plan',
       header: t`Schedule@backup`,
-      width: '92px',
+      width: '112px',
       show: 'lg',
       cell: (j) => (
         <span className={cn('text-[13px] whitespace-nowrap tabular-nums', j.paused || j.schedule === MANUAL ? 'text-mute' : 'text-sub')}>{j.schedule === MANUAL ? '—' : t(j.schedule)}</span>
