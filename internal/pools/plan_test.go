@@ -99,4 +99,8 @@ func TestUnique(t *testing.T) {
 	if x := Unique(tree, "System Drive", "sda"); x != "System Drive" {
 		t.Error(x)
 	}
+	// an older install named it with a capital D
+	if x := Unique(tree, "System drive", ""); x != "System drive 3" {
+		t.Error(x)
+	}
 }

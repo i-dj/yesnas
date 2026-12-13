@@ -78,10 +78,18 @@ func taken(tree []block, name, self string) error {
 }
 
 // Unique adds a number when name is used by another storage pool; disk is the drive to be wiped, and what is on it does not count.
+// Unlike taken, drives with YesNAS installed count, and case is ignored: an older install named its pool System Drive.
 func Unique(tree []storage.Block, name, disk string) string {
 	others := slices.DeleteFunc(slices.Clone(tree), func(b block) bool { return b.Kname == disk })
+	var used func(b block, n string) bool
+	used = func(b block, n string) bool {
+		if strings.EqualFold(b.Label, n) && slices.Contains([]string{"btrfs", "ext4", "crypto_LUKS"}, b.Fstype) {
+			return true
+		}
+		return slices.ContainsFunc(b.Children, func(c block) bool { return used(c, n) })
+	}
 	out := name
-	for n := 2; taken(others, out, "") != nil && n < 100; n++ {
+	for n := 2; n < 100 && slices.ContainsFunc(others, func(b block) bool { return used(b, out) }); n++ {
 		out = fmt.Sprintf("%s %d", name, n)
 	}
 	return out
