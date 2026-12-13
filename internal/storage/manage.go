@@ -144,8 +144,9 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 const quietAfter = 30 * time.Second
 
 // changing lists the drives whose pools an operation makes disappear or appear.
+// Eject is one too: the drive powers off and drops out, which is not someone pulling it out without ejecting.
 func (s *Service) changing(action string, r request) []string {
-	if !slices.Contains([]string{"create", "format", "delete", "wipe", "expand", "replace"}, action) {
+	if !slices.Contains([]string{"create", "format", "delete", "wipe", "expand", "replace", "eject"}, action) {
 		return nil
 	}
 	out := slices.Clone(r.Disks)

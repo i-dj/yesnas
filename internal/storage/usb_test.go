@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -123,5 +124,14 @@ func TestNewlyIn(t *testing.T) {
 	swapped := pluggedIn(&Layout{Disks: []Disk{{ID: "sda", Kind: "USB", Serial: "X9"}}})
 	if !newlyIn(before, swapped, []string{"sda"}) {
 		t.Fatal("same number, other drive")
+	}
+}
+
+// Ejecting in YesNAS powers the drive off, so it drops out while its pool still looked mounted: that is not unplugging without ejecting.
+func TestEjectIsQuiet(t *testing.T) {
+	s := New(nil, nil, nil)
+	s.layout.Store(usbLayout(Pool{ID: "u1", Name: "YesNAS-USB", FS: "exfat", Disks: []string{"sda"}, Mount: "/mnt/pool3"}))
+	if got := s.changing("eject", request{Pool: "u1"}); !slices.Contains(got, "sda") {
+		t.Fatalf("eject changes %v", got)
 	}
 }
