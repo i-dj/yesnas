@@ -279,6 +279,7 @@ export function UserDialog({ s, user, onClose }: { s: Sharing; user: User | 'new
             {tab === 'data' && <DataEditor admin={admin} value={f.perm} from={from} files={over(f.perm, from).apps.files} onChange={(perm) => setF({ ...f, perm })} />}
             {tab === 'safety' && (
               <SafetyEditor
+                admin={admin}
                 value={f.perm}
                 from={from}
                 name={f.name}

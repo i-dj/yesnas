@@ -145,6 +145,7 @@ export default {
   'SSH needs an English username. Change the username to use it': '用户名是中文时不能用 SSH，改成英文用户名后可以',
   '{0} is already used by the system. Choose another username to use SSH': '{0} 是系统已经在用的名字，换个用户名才能用 SSH',
   'Sign in to the server command line as {0} with the web password': '用 {0} 和网页密码登录服务器命令行',
+  'Admins can always sign in over SSH and use sudo, with the web password': '管理员始终可以用 SSH 登录并使用 sudo，密码和网页密码一样',
   'SSH access': 'SSH 登录',
   'When off, sign-in works only on the local network or over Tailscale': '关掉后只能在内网或 Tailscale 里登录',
   Allow: '允许',

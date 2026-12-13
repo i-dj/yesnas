@@ -79,17 +79,19 @@ const FEATURE_ICON: Record<Feature, string> = {
 }
 
 /** Security: SSH and remote login */
-export function SafetyEditor({ value, onChange, from, name, account }: { value: Own; onChange: (v: Own) => void; from?: Access; name?: string; account?: string }) {
+export function SafetyEditor({ value, onChange, from, name, account, admin }: { value: Own; onChange: (v: Own) => void; from?: Access; name?: string; account?: string; admin?: boolean }) {
   const login = (name ?? '').trim().toLowerCase()
   // SSH works only if the system account equals the web username; it cannot be used with a Chinese name or a name that clashes with a system account
   const valid = /^[a-z_][a-z0-9_-]{0,31}$/.test(login) && !/^nas-\d+$/.test(login)
-  const sshDesc = !login
-    ? t`Sign in to the server command line with the web username and password`
-    : !valid
-      ? t`SSH needs an English username. Change the username to use it`
-      : account?.startsWith('nas-')
-        ? t`${login} is already used by the system. Choose another username to use SSH`
-        : t`Sign in to the server command line as ${login} with the web password`
+  const sshDesc = admin
+    ? t`Admins can always sign in over SSH and use sudo, with the web password`
+    : !login
+      ? t`Sign in to the server command line with the web username and password`
+      : !valid
+        ? t`SSH needs an English username. Change the username to use it`
+        : account?.startsWith('nas-')
+          ? t`${login} is already used by the system. Choose another username to use SSH`
+          : t`Sign in to the server command line as ${login} with the web password`
   const rows = [
     { key: 'ssh' as const, name: t`SSH access`, desc: sshDesc, icon: appById('term').icon },
     { key: 'remote' as const, name: t`Remote access`, desc: t`When off, sign-in works only on the local network or over Tailscale`, icon: ICON.globe },
@@ -104,8 +106,9 @@ export function SafetyEditor({ value, onChange, from, name, account }: { value: 
     <div>
       {rows.map((r) => {
         const own = value[r.key]
+        const fixed = admin && r.key === 'ssh'
         const inherit = !!from && own === undefined
-        const on = inherit ? !!from[r.key] : !!own
+        const on = fixed || (inherit ? !!from[r.key] : !!own)
         return (
           <div key={r.key} className="flex items-center gap-3.5 border-t border-edge py-3 first:border-t-0 first:pt-0">
             <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg transition-colors', on ? 'bg-accent/10 text-accent' : 'bg-field text-mute')}>
@@ -114,11 +117,11 @@ export function SafetyEditor({ value, onChange, from, name, account }: { value: 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-sm font-medium">
                 {r.name}
-                {from && !inherit && <span title={t`Custom@perm`} className="size-1.5 rounded-full bg-accent" />}
+                {from && !inherit && !fixed && <span title={t`Custom@perm`} className="size-1.5 rounded-full bg-accent" />}
               </div>
               <div className="mt-0.5 text-xs leading-[18px] text-mute">{r.desc}</div>
             </div>
-            {from ? (
+            {fixed ? null : from ? (
               <Select<string>
                 size="sm"
                 label={r.name}

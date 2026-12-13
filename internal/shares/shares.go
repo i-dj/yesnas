@@ -570,7 +570,11 @@ func current(id int64) []string {
 
 // account creates the system account, renames it when the user is renamed, allows or denies system login per SSH permission, and switches its share password on or off per whether the user is enabled.
 func account(ctx context.Context, u User) error {
-	if u.linked() != "" {
+	if x := u.linked(); x != "" {
+		// other real-person accounts on a server keep the rights the server gave them
+		if Owner(x) {
+			return sudo(ctx, x, u.Admin && u.On, false)
+		}
 		return nil
 	}
 	name := u.account()
@@ -595,6 +599,9 @@ func account(ctx context.Context, u User) error {
 		}
 	}
 	if err := shell(ctx, u, name); err != nil {
+		return err
+	}
+	if err := sudo(ctx, name, u.Admin && u.On, true); err != nil {
 		return err
 	}
 	if !slices.Contains(samba(ctx), name) {

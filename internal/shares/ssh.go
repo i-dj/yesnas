@@ -26,8 +26,9 @@ func shell(ctx context.Context, u User, name string) error {
 		return err
 	}
 	want, home := "/usr/sbin/nologin", "/nonexistent"
-	// when the user name is Chinese or clashes with a system account, the system account name does not match the web one; SSH is not enabled
-	if u.SSH && u.On && name == strings.ToLower(u.Name) {
+	// when the user name is Chinese or clashes with a system account, the system account name does not match the web one; SSH is not enabled.
+	// Administrators of YesNAS are administrators of the system too: they can always log in with SSH
+	if (u.SSH || u.Admin) && u.On && name == strings.ToLower(u.Name) {
 		want, home = "/bin/bash", "/home/"+name
 	}
 	if x.HomeDir == home && loginShell(name) == want {
@@ -107,6 +108,28 @@ func denySSH(ctx context.Context, users []User) error {
 		return fmt.Errorf("Invalid SSH settings: %s", strings.TrimSpace(string(out)))
 	}
 	return exec.CommandContext(ctx, "systemctl", "reload", "ssh").Run()
+}
+
+// adminGroup is the group whose members can use sudo with their own password (Ubuntu's sudoers)
+const adminGroup = "sudo"
+
+// sudo puts a YesNAS administrator's system account in the sudo group; drop takes others out of it,
+// only for accounts YesNAS made, never for one the system or a person set up.
+func sudo(ctx context.Context, name string, admin, drop bool) error {
+	in := false
+	b, _ := os.ReadFile("/etc/group")
+	for l := range strings.Lines(string(b)) {
+		if f := strings.Split(strings.TrimSpace(l), ":"); len(f) == 4 && f[0] == adminGroup {
+			in = slices.Contains(strings.Split(f[3], ","), name)
+		}
+	}
+	switch {
+	case admin && !in:
+		return exec.CommandContext(ctx, "usermod", "-aG", adminGroup, name).Run()
+	case !admin && in && drop:
+		return exec.CommandContext(ctx, "gpasswd", "-d", name, adminGroup).Run()
+	}
+	return nil
 }
 
 func canSudo(name string) bool {
