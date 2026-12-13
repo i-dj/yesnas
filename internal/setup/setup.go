@@ -63,6 +63,13 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		}
 		s.use(w, r)
 	})
+	mux.HandleFunc("POST /api/v1/auth/wizard/restart", func(w http.ResponseWriter, r *http.Request) {
+		if !s.open() || !s.fresh(r.Context()) {
+			httpx.Fail(w, http.StatusForbidden, "Already set up")
+			return
+		}
+		s.restart(w, r)
+	})
 	mux.HandleFunc("POST /api/v1/auth/wizard/update", func(w http.ResponseWriter, r *http.Request) {
 		if !s.open() || !s.fresh(r.Context()) {
 			httpx.Fail(w, http.StatusForbidden, "Already set up")
@@ -124,6 +131,7 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request) {
 		Spare uint64         `json:"spare"` // unused space on the USB stick
 		Mem   uint64         `json:"mem"`
 		Found []savedView    `json:"found"` // systems saved earlier, found at boot
+		Lost  *lostView      `json:"lost,omitempty"`
 		Ver   string         `json:"version"`
 	}{Disks: []disk{}, Pools: []storage.Pool{}, Parts: []storage.Disk{}, USB: usb, Mem: memory(), Found: []savedView{}, Ver: update.Version}
 	if usb {
@@ -157,6 +165,13 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	others := 0
+	for _, b := range tree {
+		if _, _, ok := pools.Installed(b); ok && !(usb && b.Kname == boot.Kname) {
+			others++
+		}
+	}
+	out.Lost = s.lost(now.Pools, others)
 	for _, f := range foundSystems() {
 		v := savedView{Pool: f.pool, Used: f.used, Name: f.pool[:8]}
 		if i := slices.IndexFunc(now.Pools, func(p storage.Pool) bool { return p.ID == f.pool }); i >= 0 {

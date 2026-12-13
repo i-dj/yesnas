@@ -22,9 +22,16 @@ insmod fat
 insmod regexp
 set timeout=4
 set default=0
-# Find the drive holding this boot file first: with a USB stick and an installed drive both present, use whichever booted
-regexp --set=1:disk '^\(?(hd[0-9]+)' "$cmdpath"
-search --no-floppy --file --set=root --hint="$disk," /live/filesystem.squashfs
+# Start the system on the drive holding this boot file, not on another drive with YesNAS on it (a USB stick left in, an older install).
+# GRUB isn't always told which drive it started from, so the ID of the drive's system partition is written in place of the mark
+# below: in make-usb.sh for the USB stick, and when installing to a drive (internal/pools/medium.go). Keep the mark's length.
+set mine=@@YESNAS-MEDIUM@@
+set root=
+if regexp '^[0-9A-F]{4}-[0-9A-F]{4}$' "$mine"; then search --no-floppy --fs-uuid --set=root "$mine"; fi
+if [ -z "$root" ]; then
+    regexp --set=1:disk '^\(?(hd[0-9]+)' "$cmdpath"
+    search --no-floppy --file --set=root --hint="$disk," /live/filesystem.squashfs
+fi
 # Tell the system which drive it is, so another drive with YesNAS on it is not mixed up
 probe --set=medium --fs-uuid $root
 # How it runs (from memory or from the drive) is chosen in the first YesNAS setup
@@ -54,11 +61,21 @@ data_mb=$(( $(du -sm usb-files | cut -f1) + 160 ))
 esp_mb=40
 truncate -s "${data_mb}M" data.fat
 truncate -s "${esp_mb}M" esp.fat
-mkfs.fat -F 32 -n YesNAS-USB data.fat
+volid=$(od -An -N4 -tx4 /dev/urandom | tr -d ' ' | tr a-f A-F)
+mkfs.fat -F 32 -n YesNAS-USB -i "$volid" data.fat
 mkfs.fat -F 32 -n EFI esp.fat
 mcopy -i data.fat -s usb-files/config.ini usb-files/live ::
 mmd -i esp.fat ::/EFI ::/EFI/BOOT
-mcopy -i esp.fat BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI
+# the stick's own boot file starts the system on the stick; the copy in live/ keeps the mark for installs
+python3 - BOOTX64.EFI usb-boot.efi "${volid:0:4}-${volid:4:4}" <<'PY'
+import sys
+src, dst, medium = sys.argv[1:]
+mark = b"@@YESNAS-MEDIUM@@"
+data = open(src, "rb").read()
+assert data.count(mark) == 1, "the boot settings must hold the mark once, uncompressed"
+open(dst, "wb").write(data.replace(mark, medium.encode().ljust(len(mark))))
+PY
+mcopy -i esp.fat usb-boot.efi ::/EFI/BOOT/BOOTX64.EFI
 
 image=/src/dist/yesnas-ubuntu-amd64-usb.img
 python3 - "$image" "$data_mb" "$esp_mb" <<'PY'

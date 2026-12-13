@@ -219,14 +219,24 @@ func (m *Manager) installOn(ctx context.Context, tree []block, disk, name string
 		}
 		return errors.Join(do(), run(context.WithoutCancel(ctx), "umount", tmp))
 	}
+	boot, err := pinnedBoot(ctx, efi, sysDev)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(boot)
 	if err := mounted(efiDev, func() error {
 		if err := os.MkdirAll(tmp+"/EFI/BOOT", 0o755); err != nil {
 			return err
 		}
-		return copyFiles(map[string]string{efi: tmp + "/EFI/BOOT/BOOTX64.EFI"}, nil)
+		return copyFiles(map[string]string{boot: tmp + "/EFI/BOOT/BOOTX64.EFI"}, nil)
 	}); err != nil {
 		return err
 	}
+	defer func() {
+		if err == nil {
+			bootFirst(context.WithoutCancel(ctx), efiDev)
+		}
+	}()
 	return mounted(sysDev, func() error {
 		if err := os.Mkdir(tmp+"/live", 0o755); err != nil {
 			return err
@@ -402,14 +412,20 @@ func updateSystem(ctx context.Context, tree []block, disk string) (err error) {
 	}); err != nil {
 		return err
 	}
+	boot, err := pinnedBoot(ctx, efi, sysPart)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(boot)
 	if err := mounted(efiPart, func() error {
 		if err := os.MkdirAll(tmp+"/EFI/BOOT", 0o755); err != nil {
 			return err
 		}
-		return swap(map[string]string{efi: tmp + "/EFI/BOOT/BOOTX64.EFI"}, nil)
+		return swap(map[string]string{boot: tmp + "/EFI/BOOT/BOOTX64.EFI"}, nil)
 	}); err != nil {
 		return err
 	}
+	bootFirst(context.WithoutCancel(ctx), efiPart)
 	// the next start is from the drive, not the USB stick; see sameBoot in internal/admin
 	_ = os.MkdirAll(filepath.Dir(InstalledMark), 0o700)
 	return os.WriteFile(InstalledMark, nil, 0o600)

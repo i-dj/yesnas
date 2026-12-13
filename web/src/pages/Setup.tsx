@@ -1,7 +1,23 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { navigate } from '../lib/router'
 import { account, submit } from '../api/auth'
-import { rebootNow, sameZone, setupInfo, setupJob, startSetup, adoptSaved, updateDrive, wizard, type Choice, type Mode, type Saved, type SetupInfo, type SetupJob } from '../api/setup'
+import {
+  rebootNow,
+  restartWizard,
+  sameZone,
+  setupInfo,
+  setupJob,
+  startSetup,
+  adoptSaved,
+  updateDrive,
+  wizard,
+  type Choice,
+  type Lost,
+  type Mode,
+  type Saved,
+  type SetupInfo,
+  type SetupJob,
+} from '../api/setup'
 import { nameError } from '../api/sharing'
 import { Checkbox } from '../components/form'
 import { ConfirmHost } from '../components/ConfirmHost'
@@ -81,7 +97,9 @@ export function Setup() {
           {step !== 'run' && <LangSwitch onBefore={() => sessionStorage.setItem(RESUME, JSON.stringify({ step, mode, choice }))} />}
         </div>
       </header>
-      {step === 'welcome' && <Welcome lost={me?.storage === 'unavailable'} found={info && !fresh ? info.found : []} ready={!!info} onFresh={() => setFresh(true)} onNext={() => setStep('mode')} />}
+      {step === 'welcome' && (
+        <Welcome lost={me?.storage === 'unavailable' ? info?.lost : undefined} found={info && !fresh ? info.found : []} ready={!!info} onFresh={() => setFresh(true)} onNext={() => setStep('mode')} />
+      )}
       {step === 'mode' && (
         <ModePage
           info={info}
@@ -127,7 +145,7 @@ function LangSwitch({ onBefore }: { onBefore: () => void }) {
 
 /* ——— 1. Welcome ——— */
 
-function Welcome({ lost, found, ready, onFresh, onNext }: { lost: boolean; found: Saved[]; ready: boolean; onFresh: () => void; onNext: () => void }) {
+function Welcome({ lost, found, ready, onFresh, onNext }: { lost?: Lost; found: Saved[]; ready: boolean; onFresh: () => void; onNext: () => void }) {
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
   const [since, setSince] = useState(0)
@@ -165,6 +183,7 @@ function Welcome({ lost, found, ready, onFresh, onNext }: { lost: boolean; found
     if (ok) (onFresh(), onNext())
   }
   if (since) return <Restarting since={since} unplug={false} />
+  if (lost) return <LostSystem lost={lost} onAgain={onNext} />
   if (found.length && greeted)
     return (
       <div className="relative flex flex-1 flex-col items-center px-6 pt-[clamp(8px,9vh,110px)] text-center">
@@ -200,7 +219,6 @@ function Welcome({ lost, found, ready, onFresh, onNext }: { lost: boolean; found
         {t`Welcome to YesNAS`}
       </h1>
       <p className="mt-4 animate-rise text-[17px] text-sub [animation-delay:240ms]">{t`Your data, in your own hands.`}</p>
-      {lost && <p className="mt-4 max-w-md text-[13px] text-orange-300">{t`Couldn't find the pool your system was saved on. Check the drives and restart, or continue to set up again.`}</p>}
       <button
         type="button"
         autoFocus
@@ -824,6 +842,62 @@ function Foot({ onBack, onNext, next, off, busy, extra }: { onBack: () => void; 
         <Big onClick={onNext} off={off} busy={busy}>
           {next}
         </Big>
+      </div>
+    </div>
+  )
+}
+
+/** The system was saved on a pool but didn't start from it. Setting up again isn't offered first: it is how a drive gets erased by mistake */
+function LostSystem({ lost, onAgain }: { lost: Lost; onAgain: () => void }) {
+  const [since, setSince] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const restart = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      await restartWizard()
+    } catch (e) {
+      setBusy(false)
+      return setErr((e as Error).message)
+    }
+    setSince(Date.now())
+    // wait for it to go down, then come back up
+    let down = false
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 2500))
+      const res = await fetch('/api/v1/auth', { signal: AbortSignal.timeout(4000) }).catch(() => null)
+      if (!res?.ok) down = true
+      else if (down) return location.reload()
+    }
+  }
+  const again = async () => {
+    const ok = await confirm({
+      title: t`Set up again?`,
+      desc: t`Setup starts from the beginning. A drive is only erased when you choose it and confirm.`,
+      confirmText: t`Set up again`,
+    })
+    if (ok) onAgain()
+  }
+  if (since) return <Restarting since={since} unplug={false} />
+  const why = lost.here
+    ? t`The storage pool ${lost.name ?? ''} is connected, but the system saved on it is gone.`
+    : lost.others
+      ? t`This computer has another drive with YesNAS on it and may have started the wrong one. Choose the right drive in the computer's boot menu, or check that all drives are connected, then restart.`
+      : t`The storage pool it was saved on isn't connected. Check that all drives are connected, then restart.`
+  return (
+    <div className="relative flex flex-1 flex-col items-center px-6 pt-[clamp(8px,9vh,110px)] text-center">
+      <img src="/brand/logo.svg" alt="" className="relative size-16 animate-rise" />
+      <h1 className="mt-8 animate-rise text-[clamp(30px,5vw,42px)] leading-tight font-semibold tracking-tight [animation-delay:120ms]">{t`Can't find the saved system`}</h1>
+      <p className="mt-3 max-w-md animate-rise text-[15px] leading-6 text-sub [animation-delay:240ms]">{why}</p>
+      {err && <p className="mt-4 max-w-md text-[13px] text-red-300">{err}</p>}
+      <div className="mt-10 flex animate-rise flex-col items-center gap-6 [animation-delay:360ms]">
+        {!lost.here && (
+          <Big onClick={() => void restart()} busy={busy}>
+            {t`Restart`}
+          </Big>
+        )}
+        {lost.here ? <Big onClick={() => void again()}>{t`Set up again`}</Big> : <Plain onClick={() => void again()}>{t`Set up again`}</Plain>}
       </div>
     </div>
   )

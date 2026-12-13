@@ -35,6 +35,7 @@ func init() {
 		"The pool isn't the last partition on the drive, so it can't make room for the system": "存储池不是这块硬盘上的最后一个分区，无法腾出空间装系统",
 		"The pool doesn't have enough free space to make room for the system":                  "存储池剩余空间不够，无法腾出空间装系统",
 		"The boot partitions weren't created":                                                  "没能创建启动分区",
+		"Couldn't read the ID of %s":                                                           "读不到 %s 的分区 ID",
 		"Couldn't read the drive's partition table":                                            "读取不了硬盘的分区表",
 		"Couldn't find the pool's partition in the drive's partition table":                    "在硬盘的分区表里找不到存储池所在的分区",
 		"Couldn't shrink the pool: %w":                                                         "没能缩小存储池：%w",

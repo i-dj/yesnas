@@ -14,8 +14,14 @@ export type SetupInfo = {
   spare: number
   mem: number
   found: Saved[]
+  /** The system was saved on a pool but didn't start from it */
+  lost?: Lost
   version: string
 }
+/** Why the saved system didn't start: its pool isn't connected (here false), or the pool is connected but the system in it is gone; others counts other drives with YesNAS installed */
+export type Lost = { pool: string; name?: string; here: boolean; others: number }
+/** Restart after checking the drives, before any account exists */
+export const restartWizard = () => request('/api/v1/auth/wizard/restart', 'POST', {})
 /** A system saved earlier on a pool, found by a new USB stick at boot; used is in Unix seconds */
 export type Saved = { pool: string; name: string; used: number }
 /** fresh: erase the systems saved earlier first */
