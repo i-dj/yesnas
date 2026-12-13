@@ -3,6 +3,7 @@ package storage
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"yesnas/internal/events"
 )
@@ -24,24 +25,13 @@ func TestWatchUSB(t *testing.T) {
 	var n notes
 	s := New(nil, &n, nil)
 	photos := Pool{ID: "u1", Name: "Photos", FS: "exfat", Disks: []string{"sda"}, Mount: "/mnt/pool3"}
-	inside := Pool{ID: "h1", Name: "Data", FS: "ext4", Disks: []string{"sdb"}}
+	inside := Pool{ID: "h1", Name: "Data", FS: "ext4", Disks: []string{"sdb"}, Mount: "/mnt/pool2"}
 
-	s.watchUSB(usbLayout(photos, inside)) // already plugged in at boot: no warning
+	s.watchUSB(usbLayout(photos, inside)) // already plugged in at boot
+	s.watchUSB(usbLayout(inside))         // pulled
+	s.watchUSB(usbLayout(photos, inside)) // plugged in again
 	if len(n) != 0 {
-		t.Fatalf("startup noted %v", n)
-	}
-	s.watchUSB(usbLayout(inside)) // pulled while mounted
-	if len(n) != 1 || !strings.Contains(n[0], "was unplugged without ejecting") {
-		t.Fatalf("unplug: %v", n)
-	}
-	s.watchUSB(usbLayout(photos, inside)) // plugged in again (already mounted)
-	if len(n) != 2 || !strings.Contains(n[1], "External drive Photos connected (500 GB)") {
-		t.Fatalf("plug: %v", n)
-	}
-	s.markEject("u1")
-	s.watchUSB(usbLayout(inside)) // pulled after ejecting: no warning
-	if len(n) != 2 {
-		t.Fatalf("eject then unplug noted: %v", n)
+		t.Fatalf("plugging and pulling drives noted %v", n)
 	}
 
 	// an empty external drive is announced once
@@ -49,7 +39,7 @@ func TestWatchUSB(t *testing.T) {
 	l.Disks = append(l.Disks, Disk{ID: "sdc", Kind: "USB", Empty: true, Model: "Samsung T7 ", Serial: "S1", Size: 2e12})
 	s.watchUSB(l)
 	s.watchUSB(l)
-	if len(n) != 3 || !strings.Contains(n[2], "empty external drive Samsung T7 (2.0 TB)") {
+	if len(n) != 1 || !strings.Contains(n[0], "empty external drive Samsung T7 (2.0 TB)") {
 		t.Fatalf("blank: %v", n)
 	}
 }
@@ -65,5 +55,20 @@ func TestUSBPools(t *testing.T) {
 	got := autoPools(l)
 	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "b" {
 		t.Fatalf("autoPools = %v", got)
+	}
+}
+
+// A drive whose pool YesNAS itself deletes turns empty: that is not someone plugging in an empty drive.
+func TestQuietWhileChanging(t *testing.T) {
+	var n notes
+	s := New(nil, &n, nil)
+	full := usbLayout(Pool{ID: "u1", Name: "Photos", FS: "exfat", Disks: []string{"sda"}, Mount: "/mnt/pool3"})
+	s.watchUSB(full)
+	s.hush([]string{"sda"}, time.Now().Add(time.Minute))
+	empty := usbLayout()
+	empty.Disks[0].Empty, empty.Disks[0].Serial = true, "S0"
+	s.watchUSB(empty)
+	if len(n) != 0 {
+		t.Fatalf("own delete noted %v", n)
 	}
 }

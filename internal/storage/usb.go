@@ -13,7 +13,7 @@ import (
 	"yesnas/internal/events"
 )
 
-// Drives: found as soon as they appear, ones with data are mounted automatically, and a warning is shown when one is pulled without ejecting.
+// Drives: found as soon as they appear, and ones with data are mounted automatically, without a notice.
 // This covers drives inside the machine and plugged in alike; a pool the user unmounted stays unmounted (the root component remembers it).
 
 // Removable is the source of external drive events in the log; the web page shows a prompt based on it.
@@ -27,17 +27,24 @@ var mountable = []string{"ext4", "ext3", "xfs", "btrfs", "f2fs", "ntfs", "exfat"
 
 type usbState struct {
 	mu       sync.Mutex
-	ready    bool                // the first drive read is done; ones already plugged in before are not announced
-	pools    map[string]usbSeen  // storage pool number → what it looked like last time
-	blank    map[string]bool     // empty USB drives (number + serial number)
-	ejecting map[string]bool     // being ejected; no warning when pulled
-	mounting map[string]bool     // being mounted automatically
-	tried    map[string]struct{} // already automatically mounted since this plug-in (not mounted again after unmount)
+	ready    bool                 // the first drive read is done; ones already plugged in before are not announced
+	pools    map[string]bool      // storage pools seen last time
+	blank    map[string]bool      // empty USB drives (number + serial number)
+	mounting map[string]bool      // being mounted automatically
+	tried    map[string]struct{}  // already automatically mounted since this plug-in (not mounted again after unmount)
+	quiet    map[string]time.Time // drive → until when YesNAS itself is changing it (create, format, delete…); it is not announced as a new empty drive meanwhile
 }
 
-type usbSeen struct {
-	name    string
-	mounted bool
+// hush keeps the notices about these drives quiet until the given time: a drive whose pool YesNAS deletes becomes empty, which is not someone plugging in an empty drive.
+func (s *Service) hush(disks []string, until time.Time) {
+	s.usb.mu.Lock()
+	defer s.usb.mu.Unlock()
+	if s.usb.quiet == nil {
+		s.usb.quiet = map[string]time.Time{}
+	}
+	for _, d := range disks {
+		s.usb.quiet[d] = until
+	}
 }
 
 // autoPools are the storage pools that can be mounted automatically: on any drive that has power, not the system drive, not encrypted (that needs its password), and the file system is recognized.
@@ -59,52 +66,37 @@ func autoPools(l *Layout) []Pool {
 	return out
 }
 
-// watchUSB compares two consecutive drive reads: a newly plugged-in drive with data is mounted, an empty one prompts to create a storage pool, and a mounted one that is pulled triggers a warning.
+// watchUSB compares two consecutive drive reads: a newly plugged-in drive with data is mounted quietly, and an empty external one prompts to create a storage pool.
 func (s *Service) watchUSB(l *Layout) {
 	u := &s.usb
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.pools == nil {
-		u.pools, u.blank, u.ejecting, u.mounting, u.tried = map[string]usbSeen{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]struct{}{}
+		u.pools, u.blank, u.mounting, u.tried = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]struct{}{}
 	}
-	sizes, usb := map[string]uint64{}, map[string]bool{}
-	for _, d := range l.Disks {
-		sizes[d.ID], usb[d.ID] = d.Size, d.Kind == "USB"
+	if u.quiet == nil {
+		u.quiet = map[string]time.Time{}
 	}
-	now := map[string]usbSeen{}
+	t := time.Now()
+	for d, until := range u.quiet {
+		if !t.Before(until) {
+			delete(u.quiet, d)
+		}
+	}
+	now := map[string]bool{}
 	for _, p := range autoPools(l) {
-		now[p.ID] = usbSeen{p.Name, p.Mount != ""}
-		if _, ok := u.pools[p.ID]; ok {
+		now[p.ID] = true
+		if u.pools[p.ID] || p.Mount != "" || p.Doing != "" || u.mounting[p.ID] {
 			continue
 		}
-		// newly plugged in (or already plugged in when the program started)
-		var size uint64
-		for _, id := range p.Disks {
-			size += sizes[id]
-		}
-		ext := slices.ContainsFunc(p.Disks, func(id string) bool { return usb[id] })
-		switch {
-		case p.Mount != "":
-			if u.ready {
-				s.rec.Record(events.OK, Removable, connected(p.Name, size, ext))
-			}
-		case p.Doing == "" && !u.mounting[p.ID]:
-			if _, done := u.tried[p.ID]; !done {
-				u.tried[p.ID], u.mounting[p.ID] = struct{}{}, true
-				go s.mountUSB(p.ID, p.Name, size, u.ready, ext)
-			}
+		if _, done := u.tried[p.ID]; !done {
+			u.tried[p.ID], u.mounting[p.ID] = struct{}{}, true
+			go s.mountUSB(p.ID, p.Name)
 		}
 	}
-	for id, was := range u.pools {
-		if _, ok := now[id]; ok {
-			continue
-		}
-		delete(u.tried, id) // mount again automatically when plugged in again
-		switch {
-		case u.ejecting[id]:
-			delete(u.ejecting, id)
-		case was.mounted:
-			s.rec.Record(events.Warn, Removable, fmt.Sprintf("%s was unplugged without ejecting. Files being written may be incomplete.", was.name))
+	for id := range u.pools {
+		if !now[id] {
+			delete(u.tried, id) // mount again automatically when plugged in again
 		}
 	}
 	u.pools = now
@@ -116,7 +108,7 @@ func (s *Service) watchUSB(l *Layout) {
 		}
 		key := d.ID + "/" + d.Serial
 		blank[key] = true
-		if u.ready && !u.blank[key] {
+		if u.ready && !u.blank[key] && !t.Before(u.quiet[d.ID]) {
 			s.rec.Record(events.Info, Removable, fmt.Sprintf("An empty external drive %s (%s) was connected. You can create a storage pool on it in Storage.", strings.TrimSpace(d.Model), human(d.Size)))
 		}
 	}
@@ -124,8 +116,8 @@ func (s *Service) watchUSB(l *Layout) {
 	u.ready = true
 }
 
-// mountUSB hands over to the root component to mount, same as clicking "Mount" on the web page.
-func (s *Service) mountUSB(id, name string, size uint64, tell, ext bool) {
+// mountUSB hands over to the root component to mount, same as clicking "Mount" on the web page. Only a failure is told.
+func (s *Service) mountUSB(id, name string) {
 	defer func() {
 		s.usb.mu.Lock()
 		delete(s.usb.mounting, id)
@@ -147,31 +139,9 @@ func (s *Service) mountUSB(id, name string, size uint64, tell, ext bool) {
 	var out struct{ Message string }
 	err := AskHelper(ctx, "mount", fmt.Appendf(nil, `{"pool":%q,"auto":true}`, id), &out)
 	slog.Info("auto mount", "pool", id, "err", err)
-	switch {
-	case err != nil && err.Error() == LeftUnmounted:
-	case err != nil:
+	if err != nil && err.Error() != LeftUnmounted {
 		s.rec.Record(events.Warn, Removable, fmt.Sprintf("Couldn't mount drive %s: %s", name, err))
-	case tell:
-		s.rec.Record(events.OK, Removable, connected(name, size, ext))
 	}
-}
-
-// connected is the notice for a drive that appeared and is mounted.
-func connected(name string, size uint64, ext bool) string {
-	if ext {
-		return fmt.Sprintf("External drive %s connected (%s)", name, human(size))
-	}
-	return fmt.Sprintf("Drive %s connected (%s)", name, human(size))
-}
-
-// ejecting records the storage pools being ejected, so no warning is shown when they are pulled.
-func (s *Service) markEject(id string) {
-	s.usb.mu.Lock()
-	defer s.usb.mu.Unlock()
-	if s.usb.ejecting == nil {
-		s.usb.ejecting = map[string]bool{}
-	}
-	s.usb.ejecting[id] = true
 }
 
 // wake makes the drive list be read again immediately.

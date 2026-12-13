@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"yesnas/internal/tasks"
 )
@@ -154,6 +155,7 @@ func (s *Service) settle(l Layout) func(key string, start int64) error {
 			return tasks.ErrPending
 		}
 		delete(s.jobs, key)
+		s.hush(w.Disks, time.Now().Add(quietAfter))
 		s.poke()
 		return l.outcome(w.job)
 	}

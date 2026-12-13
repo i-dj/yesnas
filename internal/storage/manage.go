@@ -81,9 +81,6 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 	}
 	var req request
 	_ = json.Unmarshal(body, &req)
-	if action == "eject" {
-		s.markEject(req.Pool)
-	}
 	if err := s.blocked(req); err != nil {
 		httpx.Fail(w, http.StatusConflict, err.Error())
 		return
@@ -101,10 +98,16 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 			gone = l.Pools[i].Mount
 		}
 	}
+	// a drive whose pool YesNAS deletes turns empty: not announced as a newly plugged-in empty drive
+	changed := s.changing(action, req)
+	s.hush(changed, time.Now().Add(24*time.Hour))
 	end := s.begin(action, req)
 	out, err := CallHelper(ctx, action, body)
 	err = friendly(err, s.target(req))
 	end(err)
+	if out.Key == "" {
+		s.hush(changed, time.Now().Add(quietAfter))
+	}
 	if err != nil {
 		s.poke()
 		s.rec.Record(events.Error, "Storage", fmt.Sprintf("%s failed: %s", what, err))
@@ -126,6 +129,26 @@ func (s *Service) manage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, LayoutIn(i18n.Lang(r), s.withJobs(l)))
+}
+
+// quietAfter is how long after YesNAS changed a drive its pools may still come and go without a notice.
+const quietAfter = 30 * time.Second
+
+// changing lists the drives whose pools an operation makes disappear or appear.
+func (s *Service) changing(action string, r request) []string {
+	if !slices.Contains([]string{"create", "format", "delete", "wipe", "expand", "replace"}, action) {
+		return nil
+	}
+	out := slices.Clone(r.Disks)
+	if l := s.Layout(); l != nil {
+		if i := slices.IndexFunc(l.Pools, func(p Pool) bool { return p.ID == r.Pool }); i >= 0 {
+			out = append(out, l.Pools[i].Disks...)
+			if l.Pools[i].Spare != "" {
+				out = append(out, l.Pools[i].Spare)
+			}
+		}
+	}
+	return out
 }
 
 // request holds the few fields examined here; the rest is forwarded as is to the root component.
