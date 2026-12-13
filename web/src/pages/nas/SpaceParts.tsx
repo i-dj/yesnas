@@ -78,9 +78,11 @@ function Share({ n, total }: { n: number; total: number }) {
 /** Percentage of the total: write <1% when under 1% */
 const pct = (n: number, total: number) => (n / total < 0.01 ? '<1%' : `${Math.round((n / total) * 100)}%`)
 
-function ItemRow({ x, total, where, onOpen }: { x: Item; total?: number; where?: boolean; onOpen: (p: string) => void }) {
+function ItemRow({ x, total, where, onOpen }: { x: Item; total?: number; where?: boolean | string; onOpen: (p: string) => void }) {
   const dir = x.kind === 'dir'
-  const note = [where && <Place key="p" path={parentOf(x.path!)} />, idle(x.mod)].filter(Boolean)
+  // where names the folder each item is in; as a path it is the storage pool being looked at, left out since it says nothing there
+  const folder = parentOf(x.path!)
+  const note = [where && folder !== where && <Place key="p" path={folder} />, idle(x.mod)].filter(Boolean)
   // No progress bar: file type icon on the left, size and share on the right
   const inner = (
     <>
@@ -115,7 +117,7 @@ function ItemRow({ x, total, where, onOpen }: { x: Item; total?: number; where?:
 }
 
 /** total is the total used for the percentage, e.g. how much this level or the whole storage pool uses */
-export function ItemList({ list, total, where, onOpen, more }: { list: Item[]; total?: number; where?: boolean; onOpen: (p: string) => void; more?: ReactNode }) {
+export function ItemList({ list, total, where, onOpen, more }: { list: Item[]; total?: number; where?: boolean | string; onOpen: (p: string) => void; more?: ReactNode }) {
   return (
     <>
       {list.map((x) => (
