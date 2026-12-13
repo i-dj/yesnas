@@ -8,6 +8,19 @@ import (
 	"time"
 )
 
+func TestNeed(t *testing.T) {
+	if got := need(""); !slices.Equal(got, basePkgs) {
+		t.Error("no runtime kept:", got)
+	}
+	got := need("onnxruntime-openvino")
+	if len(got) != len(basePkgs)+1 || got[len(got)-1] != "onnxruntime-openvino" || len(need("onnxruntime")) != len(basePkgs)+1 {
+		t.Error("with runtime:", got)
+	}
+	if slices.Contains(basePkgs, "onnxruntime-openvino") {
+		t.Error("basePkgs changed:", basePkgs)
+	}
+}
+
 func TestExcerpt(t *testing.T) {
 	body, norm := tidy("合 同 编号：A-12\n\n甲方 Hello  World")
 	if norm != "合同编号：a-12甲方helloworld" {

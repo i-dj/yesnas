@@ -37,6 +37,7 @@ type prefs struct {
 	When  string `json:"when"` // when to recognize: empty means any time, or night, idle
 	Port  uint16 `json:"port"` // port of the recognition service on this machine, 0 if not installed
 	Pkg   string `json:"pkg"`  // the ONNX Runtime installed, so a newly installed graphics driver can be put to use
+	Libs  string `json:"libs"` // the libraries installed, so ones a newer version needs are added after an update
 }
 
 // fetched is the download progress.

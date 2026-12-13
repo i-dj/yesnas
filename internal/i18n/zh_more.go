@@ -20,6 +20,7 @@ func init() {
 		"Installing the driver":                                                                "正在安装驱动",
 		"Couldn't install the driver: %s":                                                      "无法安装驱动：%s",
 		"Switching to the graphics card":                                                       "正在切换到显卡识别",
+		"Updating libraries for the recognition service":                                       "正在更新识别程序要用的库",
 		"The saved system is used from the next restart":                                       "重启后使用之前保存的系统",
 		"Erased the old saved system":                                                          "已删除之前保存的旧系统",
 		"Starting from the saved system. Restarting":                                           "使用之前保存的系统，正在重启",

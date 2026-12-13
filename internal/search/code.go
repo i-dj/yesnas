@@ -60,19 +60,20 @@ func putCode() (changed bool, err error) {
 	return changed, nil
 }
 
-// updateCode puts this version's code in place when the program starts, and restarts a running recognition service
-// when the code changed, such as after an update.
+// updateCode puts this version's code and libraries in place when the program starts, and restarts a running recognition service
+// when either changed, such as after an update.
 func (s *Service) updateCode(ctx context.Context) {
 	if !s.installed() {
 		return
 	}
+	libs := s.topUp(ctx)
 	changed, err := putCode()
 	if err != nil {
 		slog.Warn("recognition service code", "err", err)
 		return
 	}
 	old, _ := os.ReadFile(unitFile())
-	if !changed && strings.Contains(string(old), "WorkingDirectory="+codeDir()+"\n") {
+	if !changed && !libs && strings.Contains(string(old), "WorkingDirectory="+codeDir()+"\n") {
 		return
 	}
 	if err := s.writeUnit(ctx, s.prefs()); err != nil {

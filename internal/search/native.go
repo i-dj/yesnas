@@ -28,6 +28,14 @@ const (
 
 var basePkgs = []string{"fastapi>=0.115", "uvicorn>=0.32", "python-multipart>=0.0.18", "numpy>=2.0", "opencv-python-headless>=4.10", "pillow>=11", "tokenizers>=0.20", "rapidocr>=3.0"}
 
+// need is the libraries the runtime environment should have: the shared ones, then the ONNX Runtime chosen for the graphics card.
+func need(pkg string) []string {
+	if pkg == "" { // installed before the choice was kept; leave its ONNX Runtime as it is
+		return basePkgs
+	}
+	return append(slices.Clone(basePkgs), pkg)
+}
+
 // runtime is the ONNX Runtime to install for this machine's graphics card, and what to do when its driver is not set up.
 type runtime struct {
 	Pkg  string
@@ -247,7 +255,7 @@ func (s *Service) installNow(ctx context.Context, p prefs) error {
 		return err
 	}
 	s.step(40, "Downloading libraries for the recognition service")
-	if err := run("Couldn't download dependencies: %s", append([]string{"pip", "install", "-q", "--python", venvPython()}, append(basePkgs, g.Pkg)...)...); err != nil {
+	if err := run("Couldn't download dependencies: %s", append([]string{"pip", "install", "-q", "--python", venvPython()}, need(g.Pkg)...)...); err != nil {
 		return err
 	}
 	s.step(90, "Starting the recognition service")
@@ -269,10 +277,50 @@ func (s *Service) installNow(ctx context.Context, p prefs) error {
 		return fmt.Errorf("Couldn't start the recognition service: %s", out)
 	}
 	s.mu.Lock()
-	s.ai.Port, s.ai.Pkg = p.Port, g.Pkg
+	s.ai.Port, s.ai.Pkg, s.ai.Libs = p.Port, g.Pkg, strings.Join(need(g.Pkg), " ")
 	p = s.ai
 	s.mu.Unlock()
 	return s.store.Save(ctx, key, p)
+}
+
+// topUp adds the libraries a newer version needs to an environment set up by an older one, so its code can start after an online update.
+// It tells whether anything was installed. On failure the environment stays as it was, and it is tried again at the next start.
+func (s *Service) topUp(ctx context.Context) bool {
+	p := s.prefs()
+	want := strings.Join(need(p.Pkg), " ")
+	if p.Libs == want {
+		return false
+	}
+	s.mu.Lock()
+	if s.inst.Busy {
+		s.mu.Unlock()
+		return false
+	}
+	s.inst = setupState{Busy: true, Pct: 50, Step: "Updating libraries for the recognition service"}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.inst = setupState{}
+		s.mu.Unlock()
+	}()
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	bin, err := s.uv(ctx)
+	if err == nil {
+		if out, e := exec.CommandContext(ctx, bin, append([]string{"pip", "install", "-q", "--python", venvPython()}, need(p.Pkg)...)...).CombinedOutput(); e != nil {
+			err = fmt.Errorf("%s", last(out, e))
+		}
+	}
+	if err != nil {
+		slog.Warn("recognition service libraries", "err", err)
+		return false
+	}
+	s.mu.Lock()
+	s.ai.Libs = want
+	p = s.ai
+	s.mu.Unlock()
+	_ = s.store.Save(ctx, key, p)
+	return true
 }
 
 // restart restarts the recognition service (and rewrites the service file from the current settings).
