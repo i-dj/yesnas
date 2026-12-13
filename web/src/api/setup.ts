@@ -6,7 +6,16 @@ import type { Disk, Pool } from './types'
 /** Setup wizard of the USB stick system */
 export type Mode = 'disk' | 'memory' | 'usb'
 /** install means the system can be installed on this drive, used means it has content and must be erased before use; spare is unused space on the boot USB stick */
-export type SetupInfo = { disks: (Disk & { install: boolean; used: boolean })[]; pools: Pool[]; parts: Disk[]; usb: boolean; spare: number; mem: number; found: Saved[]; version: string }
+export type SetupInfo = {
+  disks: (Disk & { install: boolean; used: boolean; yesnas: boolean })[]
+  pools: Pool[]
+  parts: Disk[]
+  usb: boolean
+  spare: number
+  mem: number
+  found: Saved[]
+  version: string
+}
 /** A system saved earlier on a pool, found by a new USB stick at boot; used is in Unix seconds */
 export type Saved = { pool: string; name: string; used: number }
 /** fresh: erase the systems saved earlier first */
@@ -22,6 +31,8 @@ export const startSetup = (c: Choice) => request('/api/v1/setup', 'POST', c)
 export const setupJob = () => request<SetupJob>('/api/v1/setup')
 /** Start from a saved system that was found; the server restarts right away */
 export const adoptSaved = (pool: string) => request('/api/v1/auth/wizard/use', 'POST', { pool })
+/** Put this USB stick's system on a drive that already has YesNAS installed, keeping its files and settings, then restart */
+export const updateDrive = (disk: string) => request(account.get()?.name ? '/api/v1/setup/update' : '/api/v1/auth/wizard/update', 'POST', { disk })
 /** How the USB system runs now and from the next restart; empty when it isn't the USB system */
 export type RunMode = { now: '' | Mode; next: '' | Mode; kept: boolean }
 export const runMode = () => request<RunMode>('/api/v1/setup/runmode')

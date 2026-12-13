@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { navigate } from '../lib/router'
 import { account, submit } from '../api/auth'
-import { rebootNow, sameZone, setupInfo, setupJob, startSetup, adoptSaved, wizard, type Choice, type Mode, type Saved, type SetupInfo, type SetupJob } from '../api/setup'
+import { rebootNow, sameZone, setupInfo, setupJob, startSetup, adoptSaved, updateDrive, wizard, type Choice, type Mode, type Saved, type SetupInfo, type SetupJob } from '../api/setup'
 import { nameError } from '../api/sharing'
 import { Checkbox } from '../components/form'
 import { ConfirmHost } from '../components/ConfirmHost'
@@ -401,25 +401,69 @@ const eraseNote = (d: SetupDisk) => (d.empty ? '' : d.old?.what ? t`${d.old.what
 /** When the system goes on an internal drive, the name of the storage pool on it */
 const SYSTEM = t`System Drive`
 
-/** Internal system drive: pick a drive */
+/** Internal system drive: pick a drive. One with YesNAS installed can just have its system updated, keeping everything on it */
 function DiskPage({ info, onBack, onNext }: { info: SetupInfo; onBack: () => void; onNext: (c: Choice) => void }) {
-  const list = info.disks.filter((d) => d.install).sort(byBay)
-  const [picked, setPicked] = useState(() => (list.find((d) => d.empty) ?? (list.length === 1 ? list[0] : undefined))?.id)
+  const list = info.disks.filter((d) => d.install || d.yesnas).sort(byBay)
+  const [picked, setPicked] = useState(() => (list.find((d) => d.yesnas) ?? list.find((d) => d.empty) ?? (list.length === 1 ? list[0] : undefined))?.id)
+  const [format, setFormat] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [since, setSince] = useState(0)
+  const d = list.find((x) => x.id === picked)
+  // a drive with YesNAS keeps its contents unless formatting is ticked
+  const keep = !!d?.yesnas && !format
   const next = async () => {
-    const d = list.find((x) => x.id === picked)
-    if (d && (await confirmErase([d]))) onNext({ mode: 'disk', disk: d.id, name: SYSTEM })
+    if (!d) return
+    if (!keep) {
+      if (await confirmErase([d])) onNext({ mode: 'disk', disk: d.id, name: SYSTEM })
+      return
+    }
+    setBusy(true)
+    setErr('')
+    try {
+      await updateDrive(d.id)
+      setSince(Date.now())
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
   }
+  if (since) return <Restarting since={since} unplug />
   return (
     <Panel
       title={t`Install on which drive?`}
       desc={t`The system takes only a few GB. The rest is for your data.`}
-      foot={<Foot onBack={onBack} onNext={() => void next()} next={t`Continue`} off={!picked} />}
+      foot={<Foot onBack={onBack} onNext={() => void next()} next={keep ? t`Update system` : t`Continue`} off={!picked || busy} busy={busy} />}
     >
       <div role="radiogroup" aria-label={t`Drives`} className="space-y-4">
-        {list.map((d) => (
-          <Row key={d.id} on={d.id === picked} onClick={() => setPicked(d.id)} name={diskName(d)} sub={diskInfo(d)} meta={size(d.size)} warn={eraseNote(d)} />
+        {list.map((x) => (
+          <Row
+            key={x.id}
+            on={x.id === picked}
+            onClick={() => (setPicked(x.id), setFormat(false))}
+            name={diskName(x)}
+            sub={diskInfo(x)}
+            meta={size(x.size)}
+            warn={x.yesnas && !(x.id === picked && format) ? '' : eraseNote(x)}
+          >
+            {x.id === picked && x.yesnas && (
+              <div className="space-y-2 px-6 pb-5 pl-[50px] text-[13px] leading-5">
+                <Checkbox checked={format} onChange={setFormat}>
+                  {t`Format this drive`}
+                </Checkbox>
+                <p className="text-sub">
+                  {format
+                    ? t`Everything on the drive is erased, including the YesNAS installed on it.`
+                    : t`Only the system is updated to this USB stick's version. Files, accounts and settings on the drive are kept.`}
+                </p>
+                {format && !x.install && <p className="text-orange-300">{t`Its storage pool is in use. It is unmounted before formatting.`}</p>}
+              </div>
+            )}
+          </Row>
         ))}
       </div>
+      {err && <p className="mt-4 text-center text-[13px] text-red-300">{err}</p>}
     </Panel>
   )
 }

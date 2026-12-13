@@ -63,6 +63,20 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		}
 		s.use(w, r)
 	})
+	mux.HandleFunc("POST /api/v1/auth/wizard/update", func(w http.ResponseWriter, r *http.Request) {
+		if !s.open() || !s.fresh(r.Context()) {
+			httpx.Fail(w, http.StatusForbidden, "Already set up")
+			return
+		}
+		s.update(w, r)
+	})
+	mux.HandleFunc("POST /api/v1/setup/update", func(w http.ResponseWriter, r *http.Request) {
+		if !s.open() {
+			httpx.Fail(w, http.StatusConflict, "Already set up")
+			return
+		}
+		s.update(w, r)
+	})
 	mux.HandleFunc("GET /api/v1/setup/info", s.info)
 	mux.HandleFunc("GET /api/v1/setup/runmode", func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, runModeNow(r.Context())) })
 	mux.HandleFunc("GET /api/v1/setup/drive", s.driveStatus)
@@ -87,6 +101,7 @@ func (s *Service) Active() bool {
 type disk struct {
 	storage.Disk
 	Install bool `json:"install"` // the system can be installed here
+	YesNAS  bool `json:"yesnas"`  // has YesNAS installed: its system can be updated, keeping its files and settings
 	Used    bool `json:"used"`    // has content; must be cleared before it can be used to create a storage pool
 }
 
@@ -118,8 +133,9 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request) {
 		if at < 0 || usb && d.ID == boot.Kname {
 			continue
 		}
-		x := disk{Disk: d, Install: tree[at].Installable(tree), Used: !d.Empty && (d.Old != nil || tree[at].Unused(tree))}
-		if x.Install || x.Used || d.Empty {
+		_, _, yesnas := pools.Installed(tree[at])
+		x := disk{Disk: d, Install: tree[at].Installable(tree), YesNAS: yesnas, Used: !d.Empty && (d.Old != nil || tree[at].Unused(tree))}
+		if x.Install || x.Used || x.YesNAS || d.Empty {
 			out.Disks = append(out.Disks, x)
 		}
 	}
@@ -172,6 +188,33 @@ func foundSystems() []saved {
 		out = append(out, x)
 	}
 	return out
+}
+
+// update puts this USB stick's system on a drive that already has YesNAS installed, then restarts from that drive.
+// The drive keeps its own settings, accounts and files.
+func (s *Service) update(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Disk string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil || in.Disk == "" {
+		httpx.Fail(w, http.StatusBadRequest, "Invalid request")
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	if !storage.HelperReady(ctx) {
+		httpx.Fail(w, http.StatusServiceUnavailable, "The storage component isn't running. Try again shortly.")
+		return
+	}
+	var out struct{ Message string }
+	b, _ := json.Marshal(map[string][]string{"disks": {in.Disk}})
+	if err := s.ask(ctx, "refresh", b, &out); err != nil {
+		httpx.Fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	s.rec.Record(events.Info, source, out.Message)
+	if _, err := storage.CallHelper(ctx, "system/reboot", []byte("{}")); err != nil {
+		httpx.Fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	httpx.JSON(w, map[string]bool{"ok": true})
 }
 
 // use starts from a saved system that was found: write it to the boot USB stick and restart.

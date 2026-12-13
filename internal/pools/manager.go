@@ -107,6 +107,8 @@ func (m *Manager) do(ctx context.Context, action string, r Request) (string, err
 		return "Erased drive " + disk, erase(ctx, tree, disk)
 	case "install":
 		return "Installed the system on drive " + disk, m.install(ctx, tree, disk, r.Name)
+	case "refresh":
+		return "Updated the system on drive " + disk, updateSystem(ctx, tree, disk)
 	case "bootdrive":
 		return "Made drive " + disk + " the boot drive", m.bootDrive(ctx, tree, disk, r.Name, r.Rest)
 	case "stick":

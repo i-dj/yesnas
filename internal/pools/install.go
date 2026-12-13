@@ -156,6 +156,13 @@ func (m *Manager) installOn(ctx context.Context, tree []block, disk, name string
 		return errors.New("The selected drive wasn't found. Refresh and try again.")
 	}
 	d := tree[at]
+	if _, _, yesnas := Installed(d); yesnas && !d.Installable(tree) {
+		// a drive with YesNAS installed often has its storage pool mounted; formatting it for a fresh install unmounts that first
+		if tree, err = unmountPools(ctx, tree, d); err != nil {
+			return err
+		}
+		d = tree[slices.IndexFunc(tree, func(b block) bool { return b.Kname == disk })]
+	}
 	if !d.Installable(tree) {
 		return errors.New("This drive is in use or too small for the system")
 	}
@@ -252,6 +259,140 @@ func (m *Manager) installOn(ctx context.Context, tree []block, disk, name string
 		}
 		return persist(ctx, id, "--config", tmp+"/config.ini")
 	})
+}
+
+// Installed finds an earlier YesNAS install on a drive: its boot partition and its system partition, neither in use.
+// The storage pool after them, with the saved system, accounts and files, is not looked at.
+func Installed(d block) (efi, sys string, ok bool) {
+	if d.Type != "disk" || d.Tran == "usb" {
+		return "", "", false
+	}
+	for _, c := range d.Children {
+		if c.Fstype != "vfat" || slices.ContainsFunc(c.Mountpoints, func(m string) bool { return m != "" }) {
+			continue
+		}
+		switch c.Label {
+		case "EFI":
+			efi = "/dev/" + c.Kname
+		case "YesNAS":
+			sys = "/dev/" + c.Kname
+		}
+	}
+	return efi, sys, efi != "" && sys != ""
+}
+
+// unmountPools unmounts the storage pools on a drive, but not the one the system is saved on; it returns the drives read again.
+func unmountPools(ctx context.Context, tree []block, d block) ([]block, error) {
+	seen := map[string]bool{}
+	var walk func(b block) error
+	walk = func(b block) error {
+		if b.Fstype == "btrfs" && b.UUID != "" && !seen[b.UUID] {
+			seen[b.UUID] = true
+			if b.UUID == storage.KeptPool() {
+				return errors.New("The system is saved on a storage pool on this drive, so it can't be formatted")
+			}
+			t, err := find(tree, b.UUID)
+			if err != nil {
+				return err
+			}
+			if len(t.mounts) > 0 {
+				if err := unmount(ctx, t); err != nil {
+					return err
+				}
+			}
+		}
+		for _, c := range b.Children {
+			if err := walk(c); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := walk(d); err != nil {
+		return nil, err
+	}
+	return storage.ReadBlocks(ctx)
+}
+
+// updateSystem replaces the system on a drive with YesNAS installed by the one on this USB stick.
+// Its settings, the saved system and the storage pool stay as they are: only the boot file and the system files change.
+func updateSystem(ctx context.Context, tree []block, disk string) (err error) {
+	at := slices.IndexFunc(tree, func(b block) bool { return b.Kname == disk })
+	if at < 0 {
+		return errors.New("The selected drive wasn't found. Refresh and try again.")
+	}
+	efiPart, sysPart, ok := Installed(tree[at])
+	if !ok {
+		return errors.New("This drive doesn't have YesNAS installed")
+	}
+	src, err := medium()
+	if err != nil {
+		return err
+	}
+	efi := src + "/live/BOOTX64.EFI"
+	if _, err := os.Stat(efi); err != nil {
+		return errors.New("The boot USB is missing its boot file. Write it again.")
+	}
+	_ = os.Remove(ProgressFile)
+	tmp, err := os.MkdirTemp("/run", "yesnas-install-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	mounted := func(dev string, do func() error) error {
+		if err := run(ctx, "mount", dev, tmp); err != nil {
+			return err
+		}
+		return errors.Join(do(), run(context.WithoutCancel(ctx), "umount", tmp))
+	}
+	// each file is written next to the old one first and swapped in after, so a failure leaves the old system working
+	swap := func(files map[string]string, step func(float64)) error {
+		staged := map[string]string{}
+		for from, to := range files {
+			staged[from] = to + ".new"
+		}
+		if err := copyFiles(staged, step); err != nil {
+			for _, to := range staged {
+				_ = os.Remove(to)
+			}
+			return err
+		}
+		for _, to := range files {
+			if err := os.Rename(to+".new", to); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := mounted(sysPart, func() error {
+		if err := os.MkdirAll(tmp+"/live", 0o755); err != nil {
+			return err
+		}
+		list, err := os.ReadDir(src + "/live")
+		if err != nil {
+			return err
+		}
+		files := map[string]string{}
+		for _, f := range list {
+			if f.Type().IsRegular() {
+				files[src+"/live/"+f.Name()] = tmp + "/live/" + f.Name()
+			}
+		}
+		return swap(files, report)
+	}); err != nil {
+		return err
+	}
+	if err := mounted(efiPart, func() error {
+		if err := os.MkdirAll(tmp+"/EFI/BOOT", 0o755); err != nil {
+			return err
+		}
+		return swap(map[string]string{efi: tmp + "/EFI/BOOT/BOOTX64.EFI"}, nil)
+	}); err != nil {
+		return err
+	}
+	// the next start is from the drive, not the USB stick; see sameBoot in internal/admin
+	_ = os.MkdirAll(filepath.Dir(InstalledMark), 0o700)
+	return os.WriteFile(InstalledMark, nil, 0o600)
 }
 
 // erase wipes a drive that is not in use, whether or not it has a storage pool; confirmed in the wizard.
