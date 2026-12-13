@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"yesnas/internal/i18n"
 )
 
 const (
@@ -47,8 +49,31 @@ func (m *Manager) browse(ctx context.Context, x *saved) (Reply, error) {
 	slices.Sort(list)
 	slices.Sort(files)
 	list = slices.Compact(list)
+	// hidden files go last, so the limit leaves out those first
+	slices.SortStableFunc(files, func(a, b string) int { return cmpBool(hidden(a), hidden(b)) })
 	n := min(len(files), maxFiles)
-	return Reply{Dirs: list[:min(len(list), maxDirs)], Files: files[:n], More: len(files) - n}, nil
+	out := Reply{Dirs: list[:min(len(list), maxDirs)], Files: files[:n], More: len(files) - n, Hidden: []string{}}
+	for _, x := range append(slices.Clone(out.Dirs), out.Files...) {
+		if hidden(x) {
+			out.Hidden = append(out.Hidden, x)
+		}
+	}
+	return out, nil
+}
+
+// hidden says whether the picker leaves a name out unless asked: dot names and the ransomware decoys YesNAS puts in its shares.
+func hidden(name string) bool {
+	return strings.HasPrefix(name, ".") || slices.Contains(i18n.DecoyNames, name)
+}
+
+func cmpBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
 }
 
 func (x *saved) shares(ctx context.Context) ([]string, error) {
@@ -119,7 +144,6 @@ func (m *Manager) look(ctx context.Context, x *saved, dir string) (dirs, files [
 	}
 	for _, e := range items {
 		switch {
-		case strings.HasPrefix(e.Name(), "."):
 		case e.IsDir():
 			dirs = append(dirs, e.Name())
 		case e.Type().IsRegular():
@@ -162,7 +186,7 @@ func parseList(out string) (dirs, files []string) {
 		l = strings.TrimRight(l, "\r\n")
 		name, folder := strings.CutSuffix(l, "/")
 		switch {
-		case name == "" || strings.HasPrefix(name, "."):
+		case name == "" || name == "." || name == "..":
 		case folder:
 			dirs = append(dirs, name)
 		default:

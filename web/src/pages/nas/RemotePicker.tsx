@@ -40,6 +40,7 @@ export function RemotePicker({
   const [error, setError] = useState('')
   const [again, setAgain] = useState(0)
   const [fresh, setFresh] = useState<string[]>([]) // Newly created, not yet on the server
+  const [all, setAll] = useState(false) // also list hidden files and folders
   const top = base || (kind === 'nfs' || kind === 'sftp' ? '/' : '')
   const join = (list: string[]) => (list.length ? (top && !top.endsWith('/') ? `${top}/` : top) + list.join('/') : top)
   const path = join(at)
@@ -50,6 +51,7 @@ export function RemotePicker({
     setAt([])
     setFresh([])
     setAgain(0)
+    setAll(false)
   }, [open])
   useEffect(() => {
     if (!open) return
@@ -70,7 +72,9 @@ export function RemotePicker({
   const need = !base && at.length === 0 && (kind === 'smb' || kind === 's3' || kind === 'nfs')
   const prefix = path && !path.endsWith('/') ? `${path}/` : path
   const added = fresh.filter((p) => p.startsWith(prefix) && !p.slice(prefix.length).includes('/')).map((p) => p.slice(prefix.length))
-  const dirs = [...added, ...(here?.dirs ?? []).filter((d) => !added.includes(d))]
+  const veiled = (n: string) => !!here?.hidden?.includes(n)
+  const dirs = [...added, ...(here?.dirs ?? []).filter((d) => !added.includes(d) && (all || !veiled(d)))]
+  const files = here ? here.files.filter((f) => all || !veiled(f)) : []
   const add = async () => {
     const name = (
       await prompt({
@@ -117,6 +121,18 @@ export function RemotePicker({
               </span>
             ))}
           </div>
+          {!!here?.hidden?.length && (
+            <button
+              type="button"
+              title={t`Show hidden files`}
+              aria-label={t`Show hidden files`}
+              aria-pressed={all}
+              onClick={() => setAll(!all)}
+              className={cn('flex size-7 shrink-0 items-center justify-center rounded-md transition-colors', all ? 'bg-track text-ink' : 'text-sub hover:text-ink')}
+            >
+              <Icon d={ICON.eye} size={14} stroke={1.8} />
+            </button>
+          )}
           {create && !need && here && (
             <button type="button" onClick={() => void add()} className="flex shrink-0 items-center gap-1.5 text-sub transition-colors hover:text-ink">
               <Icon d={ICON.plus} size={13} stroke={1.8} />
@@ -124,7 +140,7 @@ export function RemotePicker({
             </button>
           )}
         </div>
-        {here && dirs.length + here.files.length > 0 ? (
+        {here && dirs.length + files.length > 0 ? (
           <ul className="min-h-0 flex-1 overflow-y-auto p-2" aria-label={t`Folder`}>
             {dirs.map((d) => (
               <li key={d}>
@@ -133,13 +149,13 @@ export function RemotePicker({
                   onClick={() => setAt([...at, d])}
                   className="group flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] transition-colors hover:bg-tint/[0.05]"
                 >
-                  <Icon d={ICON.folder} size={15} stroke={1.7} className="shrink-0 text-accent/80" />
-                  <span className="flex-1 truncate">{d}</span>
+                  <Icon d={ICON.folder} size={15} stroke={1.7} className={cn('shrink-0', veiled(d) ? 'text-mute' : 'text-accent/80')} />
+                  <span className={cn('flex-1 truncate', veiled(d) && 'text-sub')}>{d}</span>
                   <Icon d={ICON.chevronRight} size={13} stroke={2} className="text-mute opacity-0 transition-opacity group-hover:opacity-100" />
                 </button>
               </li>
             ))}
-            <FileRows {...here} />
+            <FileRows {...here} files={files} />
           </ul>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-[13px] text-sub">

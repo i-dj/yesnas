@@ -617,7 +617,7 @@ func (s *Service) dirs(path, ext string, all bool) (inside, error) {
 	sys := s.secret()
 	for _, e := range list {
 		n := e.Name()
-		hide := strings.HasPrefix(n, ".") || slices.Contains(sys, filepath.Join(v.Path, dir, n))
+		hide := strings.HasPrefix(n, ".") || slices.Contains(shares.Decoys, n) || slices.Contains(sys, filepath.Join(v.Path, dir, n))
 		switch {
 		case n == "lost+found" || n == ".yesnas" || strings.HasPrefix(n, ".yesnas-"):
 		case e.IsDir() && hide:

@@ -70,6 +70,7 @@ type Reply struct {
 	Dirs   []string `json:"dirs,omitempty"`   // only for the dirs operation
 	Files  []string `json:"files,omitempty"`  // files inside, for people to see only
 	More   int      `json:"more,omitempty"`   // number of files not listed
+	Hidden []string `json:"hidden,omitempty"` // dirs and files above that are hidden: dot names and ransomware decoys
 	Public string   `json:"public,omitempty"` // only for the pubkey operation
 	Config string   `json:"config,omitempty"` // only for the config operation: rclone's config, which must not be sent to the browser
 	Key    string   `json:"key,omitempty"`    // private key, written as keyMark in the config

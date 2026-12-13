@@ -21,7 +21,11 @@ func TestBrowse(t *testing.T) {
 
 func TestParseList(t *testing.T) {
 	dirs, files := parseList("Ca fé/\n.git/\na b.txt\n.DS_Store\n\nMovies ü/\r\n")
-	if strings.Join(dirs, "|") != "Ca fé|Movies ü" || strings.Join(files, "|") != "a b.txt" {
+	// hidden names are kept: the picker shows them on request
+	if strings.Join(dirs, "|") != "Ca fé|.git|Movies ü" || strings.Join(files, "|") != "a b.txt|.DS_Store" {
 		t.Error(dirs, files)
+	}
+	if !hidden(".git") || !hidden("~~zz 请勿修改-YesNAS 防勒索.xlsx") || hidden("a b.txt") {
+		t.Error("hidden")
 	}
 }

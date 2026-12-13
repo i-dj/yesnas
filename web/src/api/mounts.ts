@@ -67,7 +67,8 @@ export async function mountAction(action: 'save' | 'save?mount=0' | 'on' | 'off'
 }
 
 /** A share or folder on the server and the files in it; throws the reason on failure */
-export const remoteInside = (m: MountInput) => request<Partial<Inside>>('/api/v1/mounts/dirs', 'POST', m).then((r): Inside => ({ dirs: r.dirs ?? [], files: r.files ?? [], more: r.more ?? 0 }))
+export const remoteInside = (m: MountInput) =>
+  request<Partial<Inside>>('/api/v1/mounts/dirs', 'POST', m).then((r): Inside => ({ dirs: r.dirs ?? [], files: r.files ?? [], more: r.more ?? 0, hidden: r.hidden ?? [] }))
 
 /** Which account the cloud drive is signed in as; the server remembers it once known */
 export const loadAccount = (id: string) => request('/api/v1/mounts/account', 'POST', { id }).then(loadMounts, () => {})
