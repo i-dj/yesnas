@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { useEdit } from '../../../api/access'
-import { cpuTemp, heat, HEAT, host, metrics } from '../../../api/live'
+import { cpuTemp, disks, heat, HEAT, host, metrics } from '../../../api/live'
 import { remote } from '../../../api/remote'
 import { driveJob, rebootNow, runMode, setupInfo, toDrive, type Mode, type RunMode, type SetupInfo, type SetupJob } from '../../../api/setup'
 import { sharing } from '../../../api/sharing'
@@ -204,13 +204,14 @@ const MODE_DESC: Record<Mode, string> = {
 function RunModeRow() {
   const [m, setM] = useState<RunMode | null>(null)
   const [install, setInstall] = useState(false)
+  const kept = useStore(disks)?.pools.find((p) => p.kept)
   useEffect(() => {
     runMode().then(setM, () => setM(null))
   }, [])
   if (!m?.now) return null
   return (
     <SettingRow title={t`Run mode@system`} desc={MODE_DESC[m.now]}>
-      <span className="text-[13px] text-sub">{MODE_NAME[m.now]}</span>
+      <span className="text-[13px] text-sub">{kept && m.now !== 'disk' ? t`${MODE_NAME[m.now]} · saved on ${kept.name}` : MODE_NAME[m.now]}</span>
       {m.now !== 'disk' && (
         <Button size="sm" onClick={() => setInstall(true)}>
           {t`Install to internal drive…`}

@@ -10,7 +10,7 @@ import { Icon } from '../../components/Icon'
 import { ICON } from '../../components/icons'
 import { Menu, useContextMenu, type MenuItem } from '../../components/overlay'
 import { Stats } from '../../components/Stats'
-import { Button, Dot } from '../../components/ui'
+import { Badge, Button, Dot } from '../../components/ui'
 import { usePoll } from '../../lib/hooks'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
@@ -130,7 +130,12 @@ export function Pools({ layout, page }: { layout: Layout; page?: string }) {
                 items={itemsOf(p)}
                 onMenu={show}
                 dot={<Dot tone={health.tone} />}
-                title={p.enc && <Icon d={ICON.lock} size={12} stroke={1.9} className="shrink-0 text-mute" />}
+                title={
+                  <>
+                    {p.enc && <Icon d={ICON.lock} size={12} stroke={1.9} className="shrink-0 text-mute" />}
+                    {p.kept && <Badge>{t`System`}</Badge>}
+                  </>
+                }
                 // Only a green dot when normal; the reason is written only when abnormal
                 note={health.tone === 'ok' ? <span className="sr-only">{health.text}</span> : <span className={TONE_TEXT[health.tone]}>{health.text}</span>}
                 value={

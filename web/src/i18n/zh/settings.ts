@@ -567,4 +567,5 @@ export default {
   'YesNAS {0} available': 'YesNAS {0} 可更新',
   'Update available': '有更新',
   'Running from memory; restarting goes back to the version on the USB drive': '从内存运行，重启电脑后会回到 U 盘里的版本',
+  '{0} · saved on {1}': '{0} · 保存在 {1}',
 } satisfies Dict

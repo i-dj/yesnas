@@ -29,8 +29,7 @@ import { disk as size, ymdhm } from '../lib/format'
 import { applyPrefs, cachedPrefs, isEn, t, type Lang } from '../lib/i18n'
 import { useStore } from '../lib/store'
 import { fieldCls, Label, Message } from './Login'
-import { byBay, LEVELS, modelOf, poolCap, recommend, suit } from './nas/poolUtils'
-import { RaidPicker } from './nas/RaidPicker'
+import { byBay, modelOf } from './nas/poolUtils'
 import { DriveShape } from './nas/DriveShape'
 
 type Step = 'welcome' | 'mode' | 'place' | 'account' | 'run'
@@ -75,7 +74,9 @@ export function Setup() {
     setStep('run')
   }
 
-  const at = ['mode', 'place', 'account'].indexOf(step)
+  // running from memory has no drive step
+  const path: Step[] = mode === 'disk' ? ['mode', 'place', 'account'] : ['mode', 'account']
+  const at = path.indexOf(step)
   return (
     <main className="relative flex min-h-svh flex-col overflow-x-clip bg-canvas">
       <Wave className={cn('pointer-events-none fixed inset-0 size-full transition-opacity duration-1000', step === 'welcome' ? 'opacity-100' : 'opacity-0')} />
@@ -89,8 +90,8 @@ export function Setup() {
         </span>
         <div className="flex items-center gap-5 sm:gap-8">
           {at >= 0 && (
-            <div className="flex gap-1.5" role="img" aria-label={t`Step ${at + 1} of 3`}>
-              {[0, 1, 2].map((i) => (
+            <div className="flex gap-1.5" role="img" aria-label={t`Step ${at + 1} of ${path.length}`}>
+              {path.map((_, i) => (
                 <span key={i} className={cn('h-1 rounded-full transition-all duration-500', i === at ? 'w-6 bg-accent' : i < at ? 'w-3 bg-accent/50' : 'w-3 bg-track')} />
               ))}
             </div>
@@ -107,16 +108,12 @@ export function Setup() {
           mode={mode}
           onMode={setMode}
           onBack={() => setStep('welcome')}
-          onNext={() => setStep('place')}
-          onSkip={() => (me?.name ? wizard.set('closed') : (setChoice(null), setStep('account')))}
+          // running from memory starts as it is; where to keep it is chosen later, from the notice at the top of the page
+          onNext={() => (mode === 'disk' ? setStep('place') : me?.name ? wizard.set('closed') : (setChoice(null), setStep('account')))}
         />
       )}
-      {step === 'place' && mode && info && (
-        <PlacePage key={mode} info={info} mode={mode} onBack={() => setStep('mode')} onNext={(c) => (setChoice({ ...c, fresh }), setStep(account.get()?.name ? 'run' : 'account'))} />
-      )}
-      {step === 'account' && (
-        <AccountPage fixed={me?.admin_name} warn={choice ? '' : t`Nothing is saved. You will set up again after a restart.`} onBack={() => setStep(choice ? 'place' : 'mode')} onDone={finish} />
-      )}
+      {step === 'place' && mode && info && <PlacePage info={info} onBack={() => setStep('mode')} onNext={(c) => (setChoice({ ...c, fresh }), setStep(account.get()?.name ? 'run' : 'account'))} />}
+      {step === 'account' && <AccountPage fixed={me?.admin_name} onBack={() => setStep(choice ? 'place' : 'mode')} onDone={finish} />}
       {step === 'run' && <RunPage choice={choice} onRetry={() => setStep('mode')} />}
       <ConfirmHost />
     </main>
@@ -273,21 +270,7 @@ const MODES: { id: Mode; art: ReactNode; name: string; tag: string; mem: string;
   },
 ]
 
-function ModePage({
-  info,
-  mode,
-  onMode,
-  onBack,
-  onNext,
-  onSkip,
-}: {
-  info: SetupInfo | null
-  mode: Mode | null
-  onMode: (m: Mode) => void
-  onBack: () => void
-  onNext: () => void
-  onSkip: () => void
-}) {
+function ModePage({ info, mode, onMode, onBack, onNext }: { info: SetupInfo | null; mode: Mode | null; onMode: (m: Mode) => void; onBack: () => void; onNext: () => void }) {
   // too little memory to load the system into: the memory choice runs from the USB stick instead
   const low = !!info && info.mem < 4e9
   const drives = !info || info.disks.some((d) => d.install)
@@ -300,11 +283,7 @@ function ModePage({
   }, [info, mode, best, low, onMode])
   const off = () => (info && !info.usb ? t`Boot USB stick not found` : '')
   return (
-    <Panel
-      title={t`Where should YesNAS run?`}
-      wide
-      foot={<Foot onBack={onBack} onNext={onNext} next={t`Continue`} off={!mode || !info || !!off()} extra={<Plain onClick={onSkip}>{t`Try without saving`}</Plain>} />}
-    >
+    <Panel title={t`Where should YesNAS run?`} wide foot={<Foot onBack={onBack} onNext={onNext} next={t`Continue`} off={!mode || !info || !!off()} />}>
       <div
         role="radiogroup"
         aria-label={t`Run mode`}
@@ -379,33 +358,12 @@ function ModePage({
 
 /* ——— Where the system lives ——— */
 
-function PlacePage({ info, mode, onBack, onNext }: { info: SetupInfo; mode: Mode; onBack: () => void; onNext: (c: Choice) => void }) {
-  const name = (() => {
-    let n = 1
-    while (info.pools.some((p) => p.name === t`Pool ${n}`)) n++
-    return t`Pool ${n}`
-  })()
-  return mode === 'disk' ? <DiskPage info={info} onBack={onBack} onNext={onNext} /> : <KeepPage info={info} mode={mode} name={name} onBack={onBack} onNext={onNext} />
+function PlacePage({ info, onBack, onNext }: { info: SetupInfo; onBack: () => void; onNext: (c: Choice) => void }) {
+  return <DiskPage info={info} onBack={onBack} onNext={onNext} />
 }
 
 type SetupDisk = SetupInfo['disks'][number]
 const diskName = (d: SetupDisk) => [d.bay, modelOf(d)].filter(Boolean).join(' · ')
-
-/** The drives a storage pool is made of, one per line with serial number */
-const poolDisks = (info: SetupInfo, p: SetupInfo['pools'][number]) => {
-  const list = (info.parts ?? []).filter((d) => p.disks.includes(d.id)).sort(byBay)
-  if (!list.length) return ''
-  return (
-    <>
-      {list.map((d) => (
-        <span key={d.id} className="block">
-          <span className="block">{[d.bay, modelOf(d)].filter(Boolean).join(' ')}</span>
-          {d.serial && <span className="block font-mono text-[12px] text-mute">SN {d.serial}</span>}
-        </span>
-      ))}
-    </>
-  )
-}
 
 /** Serial number and temperature, leaving out what can't be read */
 const diskInfo = (d: SetupDisk) => [d.serial && `SN ${d.serial}`, d.temp > 0 && `${d.temp} °C`].filter(Boolean).join(' · ')
@@ -485,83 +443,6 @@ function DiskPage({ info, onBack, onNext }: { info: SetupInfo; onBack: () => voi
         ))}
       </div>
       {err && <p className="mt-4 text-center text-[13px] text-red-300">{err}</p>}
-    </Panel>
-  )
-}
-
-/** Memory and USB: pick where the system's accounts, settings and data are kept */
-function KeepPage({ info, mode, name, onBack, onNext }: { info: SetupInfo; mode: Mode; name: string; onBack: () => void; onNext: (c: Choice) => void }) {
-  const drives = info.disks.filter((d) => d.empty || d.used).sort(byBay)
-  const best = recommend(drives.filter((d) => d.empty))
-  const [at, setAt] = useState(() => (info.pools.length ? info.pools[0].id : best ? 'new' : info.spare ? 'stick' : drives.length ? 'new' : ''))
-  const [picked, setPicked] = useState(() => best?.disks.map((d) => d.id) ?? [])
-  const [chosen, setChosen] = useState('')
-  const sel = drives.filter((d) => picked.includes(d.id))
-  const sizes = sel.map((d) => d.size)
-  const fits = LEVELS.filter((l) => sel.length >= l.min && sel.length <= l.max)
-  const level = fits.some((l) => l.id === chosen) ? chosen : suit(sel.length)
-  const next = async () => {
-    if (at === 'stick') return onNext({ mode, where: 'stick', name: 'YesNAS-USB' })
-    if (at !== 'new') {
-      const p = info.pools.find((x) => x.id === at)
-      const ok = await confirm({ title: t`Keep the system on ${p?.name ?? ''}?`, desc: t`Files on it aren't affected. Another YesNAS system saved there would be replaced.`, confirmText: t`Continue` })
-      return ok && onNext({ mode, where: 'pool', pool: at })
-    }
-    if (await confirmErase(sel)) onNext({ mode, where: 'new', name, level, disks: sel.map((d) => d.id) })
-  }
-  return (
-    <Panel
-      title={t`Where should the system be saved?`}
-      desc={t`Accounts, settings and apps live here and survive restarts.`}
-      foot={<Foot onBack={onBack} onNext={() => void next()} next={t`Continue`} off={!at || (at === 'new' && !fits.length)} />}
-    >
-      <div role="radiogroup" aria-label={t`Save location`} className="space-y-4">
-        {info.pools.map((p) => (
-          <Row
-            key={p.id}
-            on={at === p.id}
-            onClick={() => setAt(p.id)}
-            name={p.name}
-            sub={poolDisks(info, p) || t`Existing storage pool`}
-            meta={[p.disks.length > 1 && p.level, size(p.size)].filter(Boolean).join(' · ')}
-          />
-        ))}
-        {info.spare > 0 && (
-          <Row on={at === 'stick'} onClick={() => setAt('stick')} name={t`Free space on the boot USB stick`} sub={t`Uses no drive, but frequent writes wear the stick`} meta={size(info.spare)} />
-        )}
-        {drives.length > 0 && (
-          <Row
-            on={at === 'new'}
-            onClick={() => setAt('new')}
-            name={t`New storage pool`}
-            sub={t`One or more drives, with RAID if you like`}
-            meta={at === 'new' && sel.length ? size(poolCap(level, sizes)) : ''}
-          >
-            {at === 'new' && (
-              <div className="px-6 pb-7">
-                <div className="border-t border-tint/[0.06]">
-                  {drives.map((d) => (
-                    <div key={d.id} className="flex items-center gap-6 border-b border-tint/[0.06] py-4">
-                      <div className="min-w-0 flex-1">
-                        <Checkbox checked={picked.includes(d.id)} onChange={(on) => setPicked((x) => (on ? [...x, d.id] : x.filter((id) => id !== d.id)))}>
-                          <span className="block truncate text-[15px]">{diskName(d)}</span>
-                          <span className="mt-1 block truncate text-[13px] text-sub">{diskInfo(d)}</span>
-                          {!d.empty && <span className="mt-1 block truncate text-[13px] text-orange-300">{eraseNote(d)}</span>}
-                        </Checkbox>
-                      </div>
-                      <span className="shrink-0 font-mono text-[13px] text-sub">{size(d.size)}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-8">
-                  <RaidPicker sizes={sizes} level={level} onChange={setChosen} roomy />
-                </div>
-              </div>
-            )}
-          </Row>
-        )}
-        {!info.pools.length && !info.spare && !drives.length && <p className="text-sm text-orange-300">{t`No drive or USB space available. Plug in a drive, then go back and try again.`}</p>}
-      </div>
     </Panel>
   )
 }
@@ -649,7 +530,7 @@ function Row({
 
 /* ——— 3. Admin ——— */
 
-function AccountPage({ fixed, warn, onBack, onDone }: { fixed?: string; warn: string; onBack: () => void; onDone: () => void }) {
+function AccountPage({ fixed, onBack, onDone }: { fixed?: string; onBack: () => void; onDone: () => void }) {
   const [name, setName] = useState(fixed ?? '')
   const [pass, setPass] = useState('')
   const [again, setAgain] = useState('')
@@ -673,7 +554,7 @@ function AccountPage({ fixed, warn, onBack, onDone }: { fixed?: string; warn: st
   return (
     <Panel
       title={t`Create admin`}
-      desc={warn ? <span className="text-orange-300">{warn}</span> : t`Used to sign in to YesNAS and SSH.`}
+      desc={t`Used to sign in to YesNAS and SSH.`}
       narrow
       foot={<Foot onBack={onBack} onNext={() => form.current?.requestSubmit()} next={t`Finish`} off={!name.trim() || !pass || !again} busy={busy} />}
     >

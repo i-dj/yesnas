@@ -274,8 +274,11 @@ export default {
   'Accounts, settings and the database are copied to this pool, and the database pauses for a few seconds. From then on the system starts from here and nothing is lost on restart.':
     '账号、设置和数据库会复制到这个存储池，数据库会停几秒。以后从这里开机，重启也不会丢。',
   "The pool that keeps the system wasn't found. Changes made now are lost on restart.": '没找到保存系统的存储池，这次开机的改动重启后会丢失。',
-  'Temporary mode: accounts, settings and the database are only in memory and are lost on restart.': '临时模式：账号、设置和数据库只在内存里，重启后会丢失。',
-  'Keep on {0}': '保存到 {0}',
-  'Keep it when you create a pool': '建存储池时可以保存',
+  'Choose where to keep the system. Until you do, settings are lost on restart.': '请选择系统存放位置。未设置时，重启后配置将丢失。',
+  'Choose storage pool': '选择存储池',
+  'Where should the system be kept?': '把系统保存到哪个存储池？',
+  Busy: '正在处理',
+  'Not Btrfs': '不是 Btrfs',
+  "The system can only be kept on a Btrfs pool that isn't encrypted. Create one on the Drives page.": '系统只能保存在没加密的 Btrfs 存储池上，可以在硬盘页新建一个。',
   'The browser stopped sending this file. Choose it again to continue': '浏览器没有继续发送这个文件。重新选择它即可继续',
 } satisfies Dict
