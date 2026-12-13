@@ -2,7 +2,6 @@ import { containers, host } from '../../../api/live'
 import { channelCount, notify } from '../../../api/notify'
 import { remote } from '../../../api/remote'
 import { power } from '../../../api/system'
-import { Icon } from '../../../components/Icon'
 import { NavRow } from '../../../components/NavRow'
 import { usePhone } from '../../../lib/device'
 import { ICON } from '../../../components/icons'
@@ -34,8 +33,6 @@ export const SECTION_NAME: Record<SectionId, string> = {
 }
 
 type Tone = 'on' | 'off' | 'info' | 'warn'
-
-const TONE: Record<Tone, string> = { on: 'bg-ok/10 text-ok', off: 'bg-field text-mute', info: 'bg-accent/10 text-accent', warn: 'bg-warn/15 text-orange-300' }
 
 /** Overview: device info and power actions; each small block below is a miniature of a settings group, click to jump to it */
 export function Summary({ s, onPick, active }: Props & { onPick: (id: SectionId) => void; active?: SectionId }) {
@@ -72,7 +69,13 @@ export function Summary({ s, onPick, active }: Props & { onPick: (id: SectionId)
   const net = s.ifaces[0]
   const services = [share?.service.smb && 'SMB', share?.service.nfs && 'NFS'].filter(Boolean).join(t`, `)
   const items: { id: SectionId; icon: string; label: string; value: string; tone: Tone }[] = [
-    { id: 'general', icon: ICON.gear, label: SECTION_NAME.general, value: `${s.timezone.split('/').pop()!.replace(/_/g, ' ')} · ${s.ntp ? t`Auto time` : t`Manual time`}`, tone: s.ntp ? 'on' : 'warn' },
+    {
+      id: 'general',
+      icon: ICON.gear,
+      label: SECTION_NAME.general,
+      value: `${s.timezone.split('/').pop()!.replace(/_/g, ' ')} · ${s.ntp ? t`Auto time` : t`Manual time`}`,
+      tone: s.ntp ? 'on' : 'warn',
+    },
     { id: 'network', icon: ICON.globe, label: SECTION_NAME.network, value: net?.ip || t`Not connected`, tone: net?.ip ? 'on' : 'warn' },
     { id: 'remote', icon: ICON.cloud, label: SECTION_NAME.remote, value: out.value + (r?.upnp.on ? ' · UPnP' : ''), tone: out.tone },
     { id: 'security', icon: ICON.shield, label: SECTION_NAME.security, value: s.ssh ? t`SSH on` : s.web.force ? t`Require HTTPS` : t`HTTPS not required`, tone: s.web.force && !s.ssh ? 'on' : 'warn' },
@@ -90,7 +93,15 @@ export function Summary({ s, onPick, active }: Props & { onPick: (id: SectionId)
       id: 'update',
       icon: ICON.download,
       label: SECTION_NAME.update,
-      value: s.release.latest ? t`YesNAS ${s.release.latest.version} available` : u.running ? t`Installing` : u.reboot ? t`Restart to finish updating` : u.packages.length ? t`${u.packages.length} updates available` : t`Up to date`,
+      value: s.release.latest
+        ? t`YesNAS ${s.release.latest.version} available`
+        : u.running
+          ? t`Installing`
+          : u.reboot
+            ? t`Restart to finish updating`
+            : u.packages.length
+              ? t`${u.packages.length} updates available`
+              : t`Up to date`,
       tone: s.release.latest || u.running || u.reboot || u.packages.length ? 'info' : 'on',
     },
     { id: 'power', icon: ICON.bolt, label: SECTION_NAME.power, value: t`No UPS connected`, tone: 'off' },
@@ -120,25 +131,23 @@ export function Summary({ s, onPick, active }: Props & { onPick: (id: SectionId)
       </div>
     )
 
-  // On a computer: the menu on the left; device and power actions are at the top of "General"
+  // On a computer: a plain list on the left, a thin rail beside it and the current group marked on the rail; device and power actions are at the top of "General"
   return (
-    <aside className="card md:sticky md:top-20">
-      <nav aria-label={t`Settings@system`} className="p-2">
-        {[...items, { id: 'ai' as const, icon: ICON.search, label: SECTION_NAME.ai, value: '', tone: 'off' as Tone }].map((it) => (
+    <aside className="pt-1 md:sticky md:top-20">
+      <div className="mb-3 text-[13px] font-medium">{t`Settings@system`}</div>
+      <nav aria-label={t`Settings@system`} className="border-l border-edge">
+        {[...items, { id: 'ai' as const, label: SECTION_NAME.ai }].map((it) => (
           <button
             key={it.id}
             type="button"
             aria-current={active === it.id ? 'page' : undefined}
             onClick={() => onPick(it.id)}
-            className={cn('flex w-full min-w-0 items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors', active === it.id ? 'bg-tint/[0.07]' : 'hover:bg-tint/[0.035]')}
+            className={cn(
+              '-ml-px block w-full truncate border-l-2 py-[7px] pl-4 text-left text-[15px] transition-colors',
+              active === it.id ? 'border-accent font-medium text-ink' : 'border-transparent text-sub hover:text-ink',
+            )}
           >
-            <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-md', TONE[it.tone])}>
-              <Icon d={it.icon} size={15} stroke={1.7} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className={cn('block truncate text-[13px]', active === it.id ? 'font-medium text-ink' : 'text-ink-2')}>{it.label}</span>
-              {it.value && <span className="block truncate text-xs text-sub">{it.value}</span>}
-            </span>
+            {it.label}
           </button>
         ))}
       </nav>
