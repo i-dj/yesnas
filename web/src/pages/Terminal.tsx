@@ -28,6 +28,10 @@ function SidePanel(props: Parameters<typeof FilePanel>[0]) {
 }
 
 const MAX_TABS = 8
+/** sidebar: a window with a panel on its left */
+const SIDE = 'M4 5h16v14H4zM9 5v14'
+const FULL = 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'
+const UNFULL = 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5'
 
 let seq = 1
 
@@ -53,6 +57,16 @@ export function Terminal() {
   const who = me ? `${me.user}@${me.host}` : '…'
   const [panel, setPanel] = useState(() => localStorage.getItem('term.files') !== '0')
   const togglePanel = () => setPanel((v) => (localStorage.setItem('term.files', v ? '0' : '1'), !v))
+  // Fill the browser window rather than system full screen: there Esc would be taken by the browser and not reach programs like vim
+  const [full, setFull] = useState(false)
+  useEffect(() => {
+    if (!full) return
+    const root = document.documentElement
+    const was = root.style.scrollbarGutter
+    root.style.scrollbarGutter = 'auto'
+    return () => void (root.style.scrollbarGutter = was)
+  }, [full])
+  const toggleFull = () => (setFull((v) => !v), requestAnimationFrame(() => api(active).current?.focus()))
 
   useEffect(() => {
     request<{ user: string; host: string; home: string }>('/api/v1/terminal').then(setMe, () => {})
@@ -106,7 +120,7 @@ export function Terminal() {
     <main className="page flex h-[calc(100dvh-57px)] flex-col pb-6 max-md:pb-3">
       <PageHead title={t`Terminal`} meta={me ? `${me.user}@${ip}` : undefined} />
       <section
-        className="card relative mt-6 flex min-h-0 flex-1 flex-col overflow-hidden bg-term"
+        className={cn('flex min-h-0 flex-col overflow-hidden bg-term', full ? 'fixed inset-0 z-50' : 'card relative mt-6 flex-1')}
         onDragEnter={(e) => e.dataTransfer.types.includes('Files') && setDrag((n) => n + 1)}
         onDragLeave={() => setDrag((n) => Math.max(0, n - 1))}
         onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
@@ -152,7 +166,7 @@ export function Terminal() {
               panel ? 'bg-tint/[0.07] text-ink' : 'text-sub hover:bg-tint/[0.06] hover:text-ink',
             )}
           >
-            <Icon d={ICON.folder} size={14} stroke={1.8} />
+            <Icon d={SIDE} size={15} stroke={1.8} />
           </button>
           <div role="tablist" aria-label={t`Terminal sessions`} className="flex min-w-0 flex-1 items-end gap-0.5 overflow-hidden">
             {tabs.map((tab) => {
@@ -238,6 +252,15 @@ export function Terminal() {
             <span className="size-1.5 rounded-full bg-ok" />
             {tabs.length > 1 ? t`${tabs.length} sessions` : t`Connected`}
           </span>
+          <button
+            type="button"
+            title={full ? t`Exit full screen` : t`Full screen`}
+            aria-label={full ? t`Exit full screen` : t`Full screen`}
+            onClick={toggleFull}
+            className="mb-1 flex size-7 shrink-0 items-center justify-center rounded-md text-sub transition-colors hover:bg-tint/[0.06] hover:text-ink"
+          >
+            <Icon d={full ? UNFULL : FULL} size={15} stroke={1.9} />
+          </button>
         </div>
         <div className="flex min-h-0 flex-1">
           {panel && (
