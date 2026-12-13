@@ -34,18 +34,26 @@ func roomNeed(size uint64) uint64 {
 	return (64 + system + 2) * mib
 }
 
+var (
+	errNotKept = errors.New("The system isn't saved on a pool yet")
+	errNotHere = errors.New("The system isn't saved on this drive")
+)
+
 // keptOn finds the pool the system is saved on, if it is a plain partition on drive d.
 func keptOn(tree []block, d block) (*target, error) {
 	uuid := storage.KeptPool()
 	if uuid == "" {
-		return nil, errors.New("The system isn't saved on a pool yet")
+		return nil, errNotKept
 	}
 	t, err := find(tree, uuid)
 	if err != nil {
 		return nil, err
 	}
 	if !slices.ContainsFunc(t.members, func(m member) bool { return m.disk.Kname == d.Kname }) {
-		return nil, errors.New("The system isn't saved on this drive")
+		return nil, errNotHere
+	}
+	if len(t.members) == 1 && t.members[0].node.Type == "disk" {
+		return nil, errors.New("The pool uses the whole drive and has no partition table")
 	}
 	if len(t.members) != 1 || t.md != "" || t.enc || t.fs != "btrfs" || t.members[0].node.Type != "part" || len(t.mounts) == 0 {
 		return nil, errors.New("Only a Btrfs pool on one partition, not encrypted, can make room for the system")
@@ -56,17 +64,21 @@ func keptOn(tree []block, d block) (*target, error) {
 	return t, nil
 }
 
-// CanMakeRoom says the system can be installed on drive d by taking space from the pool the system is saved on there.
-func CanMakeRoom(tree []block, d block) bool {
+// MakeRoom says whether the system can be installed on drive d by taking space from the pool the system is saved on there;
+// when that pool is on d but can't, why says the reason. Both are empty for a drive without that pool.
+func MakeRoom(tree []block, d block) (ok bool, why string) {
 	t, err := keptOn(tree, d)
+	if errors.Is(err, errNotKept) || errors.Is(err, errNotHere) {
+		return false, ""
+	}
 	if err != nil {
-		return false
+		return false, err.Error()
 	}
 	var st syscall.Statfs_t
-	if syscall.Statfs(t.mounts[0], &st) != nil {
-		return false
+	if syscall.Statfs(t.mounts[0], &st) != nil || st.Bavail*uint64(st.Bsize) < roomNeed(d.Size)+roomSpare {
+		return false, "The pool doesn't have enough free space to make room for the system"
 	}
-	return st.Bavail*uint64(st.Bsize) >= roomNeed(d.Size)+roomSpare
+	return true, ""
 }
 
 type table struct {

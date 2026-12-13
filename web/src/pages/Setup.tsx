@@ -382,12 +382,12 @@ const diskName = (d: SetupDisk) => [d.bay, modelOf(d)].filter(Boolean).join(' ·
 const poolDisks = (info: SetupInfo, p: SetupInfo['pools'][number]) => {
   const list = (info.parts ?? []).filter((d) => p.disks.includes(d.id)).sort(byBay)
   if (!list.length) return ''
-  const lines = list.map((d) => [[d.bay, modelOf(d)].filter(Boolean).join(' '), d.serial && `SN ${d.serial}`].filter(Boolean).join(' · '))
   return (
     <>
-      {lines.map((x, i) => (
-        <span key={i} className="block">
-          {x}
+      {list.map((d) => (
+        <span key={d.id} className="block">
+          <span className="block">{[d.bay, modelOf(d)].filter(Boolean).join(' ')}</span>
+          {d.serial && <span className="block font-mono text-[12px] text-mute">SN {d.serial}</span>}
         </span>
       ))}
     </>

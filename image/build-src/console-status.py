@@ -155,9 +155,10 @@ class BootFrom:
             info = json.loads(subprocess.run(["lsblk", "-Jdno", "TRAN,MODEL", "/dev/" + disk], capture_output=True, text=True, timeout=5).stdout)["blockdevices"][0]
         except (OSError, subprocess.SubprocessError, ValueError, LookupError):
             return ""
-        what = "USB stick" if info.get("tran") == "usb" else "Internal drive"
+        if info.get("tran") == "usb":
+            return paint("USB stick", WHITE)
         model = " ".join((info.get("model") or "").split())
-        return paint(what, WHITE) + (paint("  " + model, GRAY) if model else "")
+        return paint("Internal drive", WHITE) + (paint("  " + model, GRAY) if model else "")
 
 
 boot_from = BootFrom()
@@ -166,18 +167,18 @@ boot_from = BootFrom()
 def storage_line():
     state = read("/run/live/yesnas-storage-status", "temporary").split()[0]
     if Path("/run/live/yesnas-persist-pending").exists():
-        return field("Storage", paint("Saved to a pool, used after restart", WARN))
+        return field("Storage", paint("Saved, used after restart", WARN))
     if state == "active":
         return field("Storage", paint("Saved on a pool", OK))
     if Path("/run/live/yesnas-found").is_file() and read("/run/live/yesnas-found", ""):
-        return field("Storage", paint("Found a saved system, choose in the browser", WARN))
+        return field("Storage", paint("Saved system found", WARN))
     if state == "unavailable":
-        return field("Storage", paint("Pool not found, running in memory", FAIL))
-    return field("Storage", paint("Temporary, changes are lost on restart", WARN))
+        return field("Storage", paint("Pool not found, not saved", FAIL))
+    return field("Storage", paint("Temporary, not saved", WARN))
 
 
 def ports():
-    """With two or more wired ports, one row each: cable plugged in or not, address, and whether the IP is static."""
+    """With two or more wired ports, one row naming them, gray when no cable is plugged in; empty when all have an address."""
     wired = []
     for device in sorted(sys_net.iterdir()):
         if (device / "device").exists() and read(device / "type") == "1" and not (
@@ -188,16 +189,18 @@ def ports():
         return []
     found = {link["ifname"]: [a["local"] for a in link["addr_info"]] for link in ipv4_addresses()}
     static = read(runtime / "static-ethernet-port", "")
-    rows = []
+    shown, calm = [], True
     for name in wired:
         if read(sys_net / name / "carrier", "0") != "1":
-            value = paint("No cable", GRAY)
+            shown.append(paint(name + " no cable", GRAY))
         elif found.get(name):
-            value = ", ".join(found[name]) + (paint("  static", GRAY) if name == static else "")
+            shown.append(paint(name, WHITE) + (paint(" static", GRAY) if name == static else ""))
         else:
-            value = paint("Waiting for an address", WARN)
-        rows.append(field(name, value))
-    return rows
+            shown.append(paint(name + " waiting", WARN))
+            calm = False
+    if calm and all(read(sys_net / name / "carrier", "0") == "1" for name in wired):
+        return []
+    return [field("Network", "   ".join(shown))]
 
 
 def web_state():
@@ -392,7 +395,7 @@ def display(monitor, columns=80, height=25, details=None):
         link = [paint(progress, GRAY)]
     else:
         link = [paint("Waiting for a network address…", WARN)]
-    hint = paint("Press ", GRAY) + paint("Enter", WHITE) + paint(" to set up network or system storage", GRAY)
+    hint = paint("Enter", WHITE) + paint("  Network and storage settings", GRAY)
     blocks = [[title], link, errors + rows, [hint]]
     blocks = [block for block in blocks if block]
     used = sum(map(len, blocks))

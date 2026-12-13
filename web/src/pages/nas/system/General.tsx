@@ -294,7 +294,7 @@ function InstallDrive({ kept, onClose }: { kept: boolean; onClose: () => void })
       title={t`Install to internal drive`}
       desc={
         kept
-          ? t`Makes the drive start the system, so the USB stick is no longer needed. Your accounts, settings and data stay where they are. Once installed, it can't go back to running from the USB stick or memory.`
+          ? t`After installing, the boot USB stick can be removed. Accounts, settings and data stay where they are, and it can't go back to running from the USB stick or memory.`
           : t`Installs the system on the drive and keeps your accounts, settings and data there. Once installed, it can't go back to running from the USB stick or memory.`
       }
       footer={
@@ -319,9 +319,18 @@ function InstallDrive({ kept, onClose }: { kept: boolean; onClose: () => void })
           <p className="mt-3 text-[12px] text-mute">{t`Don't turn off or unplug the USB stick`}</p>
         </div>
       ) : !info && !err ? null : list.length === 0 ? (
-        <Callout tone="warn" title={t`No drive can be used`}>
-          {t`Plug in an unused drive. The system takes about 4 GB.`}
-        </Callout>
+        (() => {
+          const why = info?.disks.find((d) => d.why)?.why
+          return why ? (
+            <Callout tone="warn" title={t`Can't install on this drive`}>
+              {t`${why}. Write the boot USB stick again and choose Start fresh. Starting fresh erases this drive.`}
+            </Callout>
+          ) : (
+            <Callout tone="warn" title={t`No drive can be used`}>
+              {t`Plug in an unused drive. The system takes about 4 GB.`}
+            </Callout>
+          )
+        })()
       ) : (
         <div className="space-y-5">
           <Field label={t`Drive`}>{(id) => <Select id={id} value={disk} onChange={setDisk} options={list.map((d) => ({ id: d.id, name: d.bay, sub: modelOf(d), hint: size(d.size) }))} />}</Field>

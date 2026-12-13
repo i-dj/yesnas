@@ -277,8 +277,8 @@ export default {
   'Install to internal drive…': '安装到内置硬盘…',
   'Install to internal drive': '安装到内置硬盘',
   'Installed on the internal drive': '已安装到内置硬盘',
-  "Makes the drive start the system, so the USB stick is no longer needed. Your accounts, settings and data stay where they are. Once installed, it can't go back to running from the USB stick or memory.":
-    '把这块硬盘做成启动盘，之后就不再需要 U 盘。账户、设置和数据都留在原来的位置。装好后不能再改回从 U 盘或内存运行。',
+  "After installing, the boot USB stick can be removed. Accounts, settings and data stay where they are, and it can't go back to running from the USB stick or memory.":
+    '安装后可拔出启动 U 盘。账号、设置和数据保留原位，无法切回 U 盘或内存运行。',
   "Installs the system on the drive and keeps your accounts, settings and data there. Once installed, it can't go back to running from the USB stick or memory.":
     '把系统安装到这块硬盘，账户、设置和数据也保存在上面。装好后不能再改回从 U 盘或内存运行。',
   'Erase and install': '清空并安装',
@@ -287,6 +287,8 @@ export default {
   'The storage pool on this drive makes room for the system': '这块硬盘上的存储池会给系统腾出空间',
   "It gives up about 4 GB of free space at the end of the drive. Its files, accounts and settings stay. Don't turn off the power while installing.":
     '从硬盘末尾让出大约 4 GB 剩余空间，上面的文件、账户和设置都保留。安装时请不要断电。',
+  "Can't install on this drive": '无法安装到此硬盘',
+  '{0}. Write the boot USB stick again and choose Start fresh. Starting fresh erases this drive.': '{0}。请重新制作启动 U 盘，选择「全新安装」。全新安装会清空此硬盘。',
   'Plug in an unused drive. The system takes about 4 GB.': '请接入一块没在使用的硬盘，系统大约占 4 GB。',
   'Make a storage pool in the space left on the drive': '剩余空间建成存储池',
   'Everything on this drive will be erased': '这块硬盘上的所有内容都会被清空',
