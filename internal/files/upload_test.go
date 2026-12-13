@@ -64,7 +64,7 @@ func TestResume(t *testing.T) {
 	small := `{"name":"b.txt","size":2,"modified":6}`
 
 	_, o := start("", big, small)
-	if code, _ := call("PUT", "/"+o.ID+"/1?offset=0", []byte("hi")); code != 200 {
+	if code, _ := call("PUT", "/"+o.ID+"/1?offset=0", []byte("hi")); code != 204 {
 		t.Fatal(code)
 	}
 	// send part and then stall, like a network loss: the server does not know the connection is gone yet
@@ -100,7 +100,7 @@ func TestResume(t *testing.T) {
 	if code, _ := call("PUT", "/"+o.ID+"/0?offset=0", data); code != 412 {
 		t.Error("wrong offset accepted", code)
 	}
-	if code, _ := call("PUT", fmt.Sprintf("/%s/0?offset=%d", o.ID, sent), data[sent:]); code != 200 {
+	if code, _ := call("PUT", fmt.Sprintf("/%s/0?offset=%d", o.ID, sent), data[sent:]); code != 204 {
 		t.Fatal(code)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "a.bin")); !bytes.Equal(got, data) {
@@ -149,7 +149,7 @@ func TestUploadFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if put(id, 0, "1") != 200 || put(id, 1, "22") != 200 {
+	if put(id, 0, "1") != 204 || put(id, 1, "22") != 204 {
 		t.Fatal("put failed")
 	}
 	u.report(time.Second)
@@ -161,7 +161,7 @@ func TestUploadFolder(t *testing.T) {
 	if err != nil || again != id || !slots[0].Done || !slots[1].Done || slots[2].Done {
 		t.Fatal(again, slots, err)
 	}
-	if put(id, 2, "333") != 200 {
+	if put(id, 2, "333") != 204 {
 		t.Fatal("put failed")
 	}
 	for name, want := range map[string]string{"a.txt": "1", "2024/a.txt": "22", "2024/été/b.txt": "333"} {

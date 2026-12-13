@@ -41,14 +41,15 @@ func TestUploadInPieces(t *testing.T) {
 	for at := 0; at < len(data); at += 3000 {
 		end := min(at+3000, len(data))
 		code, b := call("PUT", fmt.Sprintf("/%s/0?offset=%d&end=%d", o.ID, at, end), data[at:end])
-		if code != 200 {
+		if code != 204 || len(b) != 0 {
 			t.Fatal(at, code, string(b))
 		}
 		if end < len(data) {
 			var s slot
-			_ = json.Unmarshal(b, &s)
+			_, got := call("GET", fmt.Sprintf("/%s/0?peek=1", o.ID), nil)
+			_ = json.Unmarshal(got, &s)
 			if s.Offset != int64(end) || s.Done {
-				t.Fatal(at, string(b))
+				t.Fatal(at, string(got))
 			}
 			if _, err := os.Stat(filepath.Join(dir, "p.bin")); err == nil {
 				t.Fatal("placed before the last piece")

@@ -101,21 +101,41 @@ class Broken extends Error {
   }
 }
 
-const send = (job: Job, url: string, body: ArrayBuffer) =>
+/** After a piece is sent and no answer has come, ask the server this often whether it arrived */
+const ASK = 3000
+
+const send = (job: Job, url: string, body: Uint8Array<ArrayBuffer>, landed: () => Promise<boolean>) =>
   new Promise<void>((ok, fail) => {
     const x = new XMLHttpRequest()
+    let over = false
+    let asking = 0
     let timer = setTimeout(() => x.abort(), STALL)
     const later = (ms: number) => {
       clearTimeout(timer)
       timer = setTimeout(() => x.abort(), ms)
     }
+    const end = () => {
+      over = true
+      clearTimeout(timer)
+      clearInterval(asking)
+      job.stop = () => {}
+    }
     x.open('PUT', url)
     x.upload.onprogress = () => later(STALL)
-    x.upload.onload = () => later(SETTLE)
+    x.upload.onload = () => {
+      later(SETTLE)
+      // Safari sometimes never hands the server's answer to the page although the server has the whole piece: ask the server instead of waiting
+      asking = window.setInterval(async () => {
+        if (over || !(await landed()) || over) return
+        end()
+        x.abort()
+        ok()
+      }, ASK)
+    }
     x.onloadend = () => {
-      clearTimeout(timer)
-      job.stop = () => {}
-      if (x.status === 200) return ok()
+      if (over) return
+      end()
+      if (x.status === 200 || x.status === 204) return ok()
       let why = ''
       try {
         why = JSON.parse(x.responseText).error ?? ''
@@ -140,14 +160,21 @@ async function sendFile(job: Job, id: string, f: File, slot: Slot) {
     const from = offset
     const end = Math.min(offset + PIECE, f.size)
     // Each piece is read into memory and that copy is sent: Safari sends a body taken straight from a picked file but never hands the answer to the page
-    let body: ArrayBuffer
+    let body: Uint8Array<ArrayBuffer>
     try {
-      body = await f.slice(offset, end).arrayBuffer()
+      body = new Uint8Array(await f.slice(offset, end).arrayBuffer())
     } catch {
       throw new Broken(t`Can't read this file. It may have been moved or changed`, false)
     }
     try {
-      await send(job, f.size ? `${url}?offset=${offset}&end=${end}` : `${url}?offset=0`, body)
+      // the last piece counts once the file is in place, the others once the server holds them
+      const landed = async () => {
+        const s = (await fetch(`${url}?peek=1`, { signal: AbortSignal.timeout(5000) })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)) as Slot | null
+        return !!s && (s.done || (end < f.size && s.offset >= end))
+      }
+      await send(job, f.size ? `${url}?offset=${offset}&end=${end}` : `${url}?offset=0`, body, landed)
       if (end === f.size) return
       offset = end
       idle = 0

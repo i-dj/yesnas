@@ -347,6 +347,12 @@ func (u *uploads) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+upBase+"/{id}/{n}", func(w http.ResponseWriter, r *http.Request) {
 		if b, i := u.find(r); b == nil {
 			httpx.Fail(w, http.StatusNotFound, "Upload canceled")
+		} else if r.URL.Query().Has("peek") {
+			// only looking, while a piece may still be arriving: Safari sometimes never hands the page the answer to a piece the server already has
+			u.mu.Lock()
+			done := b.Files[i].Done
+			u.mu.Unlock()
+			httpx.JSON(w, slot{Index: i, Offset: b.size(i), Done: done})
 		} else {
 			b.Files[i].stop() // the old connection may have dropped without being noticed yet
 			b.Files[i].lock.Lock()
@@ -568,7 +574,7 @@ func (u *uploads) put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if done {
-		httpx.JSON(w, struct{}{})
+		received(w, body)
 		return
 	}
 	offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
@@ -589,7 +595,7 @@ func (u *uploads) put(w http.ResponseWriter, r *http.Request) {
 	full, err := write(b.part(i), offset, stop, body)
 	if err == nil && full && stop < p.Size { // one piece arrived; the page sends the next
 		p.got.Store(stop)
-		httpx.JSON(w, slot{Index: i, Offset: stop})
+		received(w, body)
 		return
 	}
 	if err == nil && full {
@@ -610,7 +616,7 @@ func (u *uploads) put(w http.ResponseWriter, r *http.Request) {
 			if dir == b.Dir { // files in a folder are not recorded one by one as recently used
 				u.done(r.Context(), to)
 			}
-			httpx.JSON(w, map[string]string{"path": to})
+			received(w, body)
 			return
 		}
 	}
@@ -623,6 +629,15 @@ func (u *uploads) put(w http.ResponseWriter, r *http.Request) {
 	b.err = fmt.Sprintf("%s: %s", p.Name, err.Error())
 	u.mu.Unlock()
 	httpx.Fail(w, http.StatusConflict, err.Error())
+}
+
+// received answers a piece that arrived. The request is read to its end first and the answer has no body:
+// Safari sometimes never hands the page an answer that came before the end of the request was read, or one with a body.
+func received(w http.ResponseWriter, body *patient) {
+	_, _ = io.Copy(io.Discard, io.LimitReader(body, 1<<20))
+	_ = body.rc.SetReadDeadline(time.Time{})
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // write writes from offset up to size and returns whether it finished.
