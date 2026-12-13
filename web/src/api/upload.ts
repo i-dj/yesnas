@@ -101,8 +101,8 @@ class Broken extends Error {
   }
 }
 
-/** After a piece is sent and no answer has come, ask the server this often whether it arrived */
-const ASK = 3000
+/** After a piece is sent and no answer has come, ask the server this often whether it arrived (ms) */
+const ASK = 300
 
 const send = (job: Job, url: string, body: Uint8Array<ArrayBuffer>, landed: () => Promise<boolean>) =>
   new Promise<void>((ok, fail) => {
@@ -117,7 +117,7 @@ const send = (job: Job, url: string, body: Uint8Array<ArrayBuffer>, landed: () =
     const end = () => {
       over = true
       clearTimeout(timer)
-      clearInterval(asking)
+      clearTimeout(asking)
       job.stop = () => {}
     }
     x.open('PUT', url)
@@ -125,12 +125,15 @@ const send = (job: Job, url: string, body: Uint8Array<ArrayBuffer>, landed: () =
     x.upload.onload = () => {
       later(SETTLE)
       // Safari sometimes never hands the server's answer to the page although the server has the whole piece: ask the server instead of waiting
-      asking = window.setInterval(async () => {
-        if (over || !(await landed()) || over) return
+      const ask = async () => {
+        if (over) return
+        if (!(await landed())) return void (asking = window.setTimeout(ask, ASK))
+        if (over) return
         end()
         x.abort()
         ok()
-      }, ASK)
+      }
+      asking = window.setTimeout(ask, ASK)
     }
     x.onloadend = () => {
       if (over) return
