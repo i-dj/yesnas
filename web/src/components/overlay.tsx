@@ -356,8 +356,9 @@ export function Popover({
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ top: number; left?: number; right?: number; max: number } | null>(null)
 
-  useLayoutEffect(() => {
-    if (!open || !anchor.current) return
+  // Place the popover by its button; also run again when the page scrolls, so it moves with the button instead of closing
+  const place = useCallback(() => {
+    if (!anchor.current) return
     const r = anchor.current.getBoundingClientRect()
     const h = Math.min(ref.current?.offsetHeight ?? 240, window.innerHeight - 16)
     const w = width ?? ref.current?.offsetWidth ?? 0
@@ -374,7 +375,11 @@ export function Popover({
         ? { right: Math.max(8, window.innerWidth - edge), max: Math.max(8, edge) - 8 }
         : { left: Math.max(8, r.left), max: window.innerWidth - Math.max(8, r.left) - 8 }),
     })
-  }, [open, anchor, align, width, minWidth, mounted])
+  }, [anchor, align, width])
+
+  useLayoutEffect(() => {
+    if (open) place()
+  }, [open, place, minWidth, mounted])
 
   useEffect(() => {
     if (!open) return
@@ -388,8 +393,18 @@ export function Popover({
       e.stopPropagation()
       onClose()
     }
-    // close on page scroll (except scrolling inside the popover itself)
-    const onScroll = (e: Event) => !(e.target instanceof Node && ref.current?.contains(e.target)) && onClose()
+    // When the page scrolls the popover follows its button, so a small nudge of the trackpad doesn't close it;
+    // it closes only once the button has scrolled out of sight. Scrolling inside the popover itself is ignored.
+    let frame = 0
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && ref.current?.contains(e.target)) return
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const r = anchor.current?.getBoundingClientRect()
+        if (!r || r.bottom < 0 || r.top > window.innerHeight) onClose()
+        else place()
+      })
+    }
     window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('resize', onScroll)
@@ -401,8 +416,9 @@ export function Popover({
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('resize', onScroll)
       window.removeEventListener('scroll', onScroll, true)
+      cancelAnimationFrame(frame)
     }
-  }, [open, onClose, anchor])
+  }, [open, onClose, anchor, place])
 
   if (!mounted) return null
   return createPortal(
