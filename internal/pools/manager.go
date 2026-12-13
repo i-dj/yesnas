@@ -29,6 +29,8 @@ type Request struct {
 	System bool   `json:"system"`
 	Mode   string `json:"mode"` // run from memory or from the USB stick, see runMode
 	Rest   bool   `json:"rest"` // bootdrive: make a storage pool in the space left on the drive
+	// Auto: mounted on its own when the drive appears; refused for a pool the user unmounted
+	Auto bool `json:"auto"`
 }
 
 type Result struct {
@@ -143,10 +145,20 @@ func (m *Manager) do(ctx context.Context, action string, r Request) (string, err
 		if len(t.mounts) > 0 {
 			return "", errors.New("Already mounted")
 		}
+		if r.Auto && leftUnmounted(t.uuid) {
+			return "", errors.New(storage.LeftUnmounted)
+		}
 		dir, err := m.mount(ctx, t)
+		if err == nil {
+			keepUnmounted(t.uuid, false)
+		}
 		return fmt.Sprintf("Mounted %s at %s", name, dir), err
 	case "unmount":
-		return name + " unmounted", unmount(ctx, t)
+		err := unmount(ctx, t)
+		if err == nil {
+			keepUnmounted(t.uuid, true)
+		}
+		return name + " unmounted", err
 	case "eject":
 		return name + " ejected. You can unplug it now", eject(ctx, t)
 	case "rename":

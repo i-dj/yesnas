@@ -57,13 +57,13 @@ func TestWatchUSB(t *testing.T) {
 func TestUSBPools(t *testing.T) {
 	l := usbLayout(
 		Pool{ID: "a", FS: "exfat", Disks: []string{"sda"}},
-		Pool{ID: "b", FS: "ext4", Disks: []string{"sdb"}},             // a drive inside the machine
+		Pool{ID: "b", FS: "ext4", Disks: []string{"sdb"}},             // a drive inside the machine is mounted too
 		Pool{ID: "c", FS: "exfat", Disks: []string{"sda"}, Enc: true}, // encrypted
 		Pool{ID: "d", FS: "swap", Disks: []string{"sda"}},             // unrecognized
 		Pool{ID: "e", FS: "ext4", Disks: []string{"sda", "nvme0n1"}},  // spans the system drive
 	)
-	got := usbPools(l)
-	if len(got) != 1 || got[0].ID != "a" {
-		t.Fatalf("usbPools = %v", got)
+	got := autoPools(l)
+	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "b" {
+		t.Fatalf("autoPools = %v", got)
 	}
 }

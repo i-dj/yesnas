@@ -13,11 +13,14 @@ import (
 	"yesnas/internal/events"
 )
 
-// External drives: found as soon as plugged in, ones with data are mounted automatically, and a warning is shown when one is pulled without ejecting.
-// Only USB drives are handled; drives inside the machine are never mounted automatically, to avoid disturbing storage pools.
+// Drives: found as soon as they appear, ones with data are mounted automatically, and a warning is shown when one is pulled without ejecting.
+// This covers drives inside the machine and plugged in alike; a pool the user unmounted stays unmounted (the root component remembers it).
 
 // Removable is the source of external drive events in the log; the web page shows a prompt based on it.
 const Removable = "External storage"
+
+// LeftUnmounted is the root component's answer to an automatic mount of a pool the user unmounted.
+const LeftUnmounted = "Left unmounted by the user"
 
 // file systems that can be mounted directly, same as the root component
 var mountable = []string{"ext4", "ext3", "xfs", "btrfs", "f2fs", "ntfs", "exfat", "vfat"}
@@ -37,21 +40,18 @@ type usbSeen struct {
 	mounted bool
 }
 
-// usbPools are the external drives that can be mounted automatically: all drives involved are USB, not the system drive, an array or encrypted, and the file system is recognized.
-func usbPools(l *Layout) []Pool {
-	kind := map[string]string{}
+// autoPools are the storage pools that can be mounted automatically: on any drive that has power, not the system drive, not encrypted (that needs its password), and the file system is recognized.
+func autoPools(l *Layout) []Pool {
+	system := map[string]bool{}
 	for _, d := range l.Disks {
-		kind[d.ID] = d.Kind
-		if d.System {
-			kind[d.ID] = "system"
-		}
+		system[d.ID] = d.System
 	}
 	var out []Pool
 	for _, p := range l.Pools {
-		if p.System || p.Kept || p.Array || p.Enc || len(p.Disks) == 0 || !slices.Contains(mountable, p.FS) {
+		if p.System || p.Kept || p.Enc || len(p.Disks) == 0 || !slices.Contains(mountable, p.FS) {
 			continue
 		}
-		if slices.ContainsFunc(p.Disks, func(id string) bool { return kind[id] != "USB" }) {
+		if slices.ContainsFunc(p.Disks, func(id string) bool { return system[id] }) {
 			continue
 		}
 		out = append(out, p)
@@ -67,12 +67,12 @@ func (s *Service) watchUSB(l *Layout) {
 	if u.pools == nil {
 		u.pools, u.blank, u.ejecting, u.mounting, u.tried = map[string]usbSeen{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]struct{}{}
 	}
-	sizes := map[string]uint64{}
+	sizes, usb := map[string]uint64{}, map[string]bool{}
 	for _, d := range l.Disks {
-		sizes[d.ID] = d.Size
+		sizes[d.ID], usb[d.ID] = d.Size, d.Kind == "USB"
 	}
 	now := map[string]usbSeen{}
-	for _, p := range usbPools(l) {
+	for _, p := range autoPools(l) {
 		now[p.ID] = usbSeen{p.Name, p.Mount != ""}
 		if _, ok := u.pools[p.ID]; ok {
 			continue
@@ -82,15 +82,16 @@ func (s *Service) watchUSB(l *Layout) {
 		for _, id := range p.Disks {
 			size += sizes[id]
 		}
+		ext := slices.ContainsFunc(p.Disks, func(id string) bool { return usb[id] })
 		switch {
 		case p.Mount != "":
 			if u.ready {
-				s.rec.Record(events.OK, Removable, fmt.Sprintf("External drive %s connected (%s)", p.Name, human(size)))
+				s.rec.Record(events.OK, Removable, connected(p.Name, size, ext))
 			}
 		case p.Doing == "" && !u.mounting[p.ID]:
 			if _, done := u.tried[p.ID]; !done {
 				u.tried[p.ID], u.mounting[p.ID] = struct{}{}, true
-				go s.mountUSB(p.ID, p.Name, size, u.ready)
+				go s.mountUSB(p.ID, p.Name, size, u.ready, ext)
 			}
 		}
 	}
@@ -124,7 +125,7 @@ func (s *Service) watchUSB(l *Layout) {
 }
 
 // mountUSB hands over to the root component to mount, same as clicking "Mount" on the web page.
-func (s *Service) mountUSB(id, name string, size uint64, tell bool) {
+func (s *Service) mountUSB(id, name string, size uint64, tell, ext bool) {
 	defer func() {
 		s.usb.mu.Lock()
 		delete(s.usb.mounting, id)
@@ -137,14 +138,23 @@ func (s *Service) mountUSB(id, name string, size uint64, tell bool) {
 		return
 	}
 	var out struct{ Message string }
-	err := AskHelper(ctx, "mount", fmt.Appendf(nil, `{"pool":%q}`, id), &out)
-	slog.Info("usb: mount", "pool", id, "err", err)
+	err := AskHelper(ctx, "mount", fmt.Appendf(nil, `{"pool":%q,"auto":true}`, id), &out)
+	slog.Info("auto mount", "pool", id, "err", err)
 	switch {
+	case err != nil && err.Error() == LeftUnmounted:
 	case err != nil:
-		s.rec.Record(events.Warn, Removable, fmt.Sprintf("Couldn't mount external drive %s: %s", name, err))
+		s.rec.Record(events.Warn, Removable, fmt.Sprintf("Couldn't mount drive %s: %s", name, err))
 	case tell:
-		s.rec.Record(events.OK, Removable, fmt.Sprintf("External drive %s connected (%s)", name, human(size)))
+		s.rec.Record(events.OK, Removable, connected(name, size, ext))
 	}
+}
+
+// connected is the notice for a drive that appeared and is mounted.
+func connected(name string, size uint64, ext bool) string {
+	if ext {
+		return fmt.Sprintf("External drive %s connected (%s)", name, human(size))
+	}
+	return fmt.Sprintf("Drive %s connected (%s)", name, human(size))
 }
 
 // ejecting records the storage pools being ejected, so no warning is shown when they are pulled.
