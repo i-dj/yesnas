@@ -156,14 +156,21 @@ func (m *Manager) installOn(ctx context.Context, tree []block, disk, name string
 		return errors.New("The selected drive wasn't found. Refresh and try again.")
 	}
 	d := tree[at]
-	if _, _, yesnas := Installed(d); yesnas && !d.Installable(tree) {
+	// the drive holding the pool the system is saved on: that pool gives up space at the end of the drive for the system
+	room := false
+	if kept && !d.Installable(tree) {
+		if _, err := keptOn(tree, d); err == nil {
+			room, rest = true, false
+		}
+	}
+	if _, _, yesnas := Installed(d); yesnas && !room && !d.Installable(tree) {
 		// a drive with YesNAS installed often has its storage pool mounted; formatting it for a fresh install unmounts that first
 		if tree, err = unmountPools(ctx, tree, d); err != nil {
 			return err
 		}
 		d = tree[slices.IndexFunc(tree, func(b block) bool { return b.Kname == disk })]
 	}
-	if !d.Installable(tree) {
+	if !room && !d.Installable(tree) {
 		return errors.New("This drive is in use or too small for the system")
 	}
 	others := slices.DeleteFunc(slices.Clone(tree), func(b block) bool { return b.Kname == disk })
@@ -180,31 +187,18 @@ func (m *Manager) installOn(ctx context.Context, tree []block, disk, name string
 	if _, err := os.Stat(efi); err != nil {
 		return errors.New("The boot USB is missing its boot file. Write it again.")
 	}
-	if err := wipeWhole(ctx, d); err != nil {
-		return err
-	}
-	system := 4096
-	if d.Size < 32e9 {
-		system = 2048
-	}
-	script := fmt.Sprintf("label: gpt\nsize=64MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=EFI\nsize=%dMiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=YesNAS\n", system)
-	parts := 2
-	if rest {
-		script += "type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=Pool\n"
-		parts = 3
-	}
-	if err := sfdisk(ctx, script, "--wipe=always", "--wipe-partitions=always", "/dev/"+disk); err != nil {
-		return err
-	}
-	for n := 1; n <= parts; n++ {
-		if err := waitPart(ctx, part(disk, n)); err != nil {
+	efiDev, sysDev := part(disk, 1), part(disk, 2)
+	if room {
+		if efiDev, sysDev, err = makeRoom(ctx, tree, d); err != nil {
 			return err
 		}
-	}
-	if err := run(ctx, "mkfs.fat", "-F", "32", "-n", "EFI", part(disk, 1)); err != nil {
+	} else if err := partition(ctx, d, rest); err != nil {
 		return err
 	}
-	if err := run(ctx, "mkfs.fat", "-F", "32", "-n", "YesNAS", part(disk, 2)); err != nil {
+	if err := run(ctx, "mkfs.fat", "-F", "32", "-n", "EFI", efiDev); err != nil {
+		return err
+	}
+	if err := run(ctx, "mkfs.fat", "-F", "32", "-n", "YesNAS", sysDev); err != nil {
 		return err
 	}
 	id := ""
@@ -225,7 +219,7 @@ func (m *Manager) installOn(ctx context.Context, tree []block, disk, name string
 		}
 		return errors.Join(do(), run(context.WithoutCancel(ctx), "umount", tmp))
 	}
-	if err := mounted(part(disk, 1), func() error {
+	if err := mounted(efiDev, func() error {
 		if err := os.MkdirAll(tmp+"/EFI/BOOT", 0o755); err != nil {
 			return err
 		}
@@ -233,7 +227,7 @@ func (m *Manager) installOn(ctx context.Context, tree []block, disk, name string
 	}); err != nil {
 		return err
 	}
-	return mounted(part(disk, 2), func() error {
+	return mounted(sysDev, func() error {
 		if err := os.Mkdir(tmp+"/live", 0o755); err != nil {
 			return err
 		}
@@ -259,6 +253,32 @@ func (m *Manager) installOn(ctx context.Context, tree []block, disk, name string
 		}
 		return persist(ctx, id, "--config", tmp+"/config.ini")
 	})
+}
+
+// partition wipes drive d and makes its boot and system partitions, and with rest a partition for a pool in the space left.
+func partition(ctx context.Context, d block, rest bool) error {
+	if err := wipeWhole(ctx, d); err != nil {
+		return err
+	}
+	system := 4096
+	if d.Size < 32e9 {
+		system = 2048
+	}
+	script := fmt.Sprintf("label: gpt\nsize=64MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=EFI\nsize=%dMiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=YesNAS\n", system)
+	parts := 2
+	if rest {
+		script += "type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=Pool\n"
+		parts = 3
+	}
+	if err := sfdisk(ctx, script, "--wipe=always", "--wipe-partitions=always", "/dev/"+d.Kname); err != nil {
+		return err
+	}
+	for n := 1; n <= parts; n++ {
+		if err := waitPart(ctx, part(d.Kname, n)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Installed finds an earlier YesNAS install on a drive: its boot partition and its system partition, neither in use.

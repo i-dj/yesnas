@@ -284,6 +284,9 @@ export default {
   'Erase and install': '清空并安装',
   'Install progress': '安装进度',
   'No drive can be used': '没有可用的硬盘',
+  'The storage pool on this drive makes room for the system': '这块硬盘上的存储池会给系统腾出空间',
+  "It gives up about 4 GB of free space at the end of the drive. Its files, accounts and settings stay. Don't turn off the power while installing.":
+    '从硬盘末尾让出大约 4 GB 剩余空间，上面的文件、账户和设置都保留。安装时请不要断电。',
   'Plug in an unused drive. The system takes about 4 GB.': '请接入一块没在使用的硬盘，系统大约占 4 GB。',
   'Make a storage pool in the space left on the drive': '剩余空间建成存储池',
   'Everything on this drive will be erased': '这块硬盘上的所有内容都会被清空',

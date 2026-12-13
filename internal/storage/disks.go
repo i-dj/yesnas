@@ -69,11 +69,11 @@ type Layout struct {
 
 // Block is a device reported by lsblk; Children are the partitions, LVM or RAID on it.
 type Block struct {
-	Kname, Type, Model, Serial, Tran, Fstype, Label, UUID, Parttypename string
-	Size                                                                uint64
-	Rota, Ro                                                            bool
-	Mountpoints                                                         []string
-	Children                                                            []Block
+	Kname, Type, Model, Serial, Tran, Fstype, Label, UUID, Parttypename, Pttype string
+	Size                                                                        uint64
+	Rota, Ro                                                                    bool
+	Mountpoints                                                                 []string
+	Children                                                                    []Block
 }
 
 // Empty means the whole drive has no partitions and no file system.
@@ -89,7 +89,7 @@ func ReadBlocks(ctx context.Context) ([]Block, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "lsblk", "--json", "--bytes", "--tree", "--output",
-		"NAME,KNAME,TYPE,MODEL,SERIAL,TRAN,FSTYPE,LABEL,UUID,PARTTYPENAME,SIZE,ROTA,RO,MOUNTPOINTS").Output()
+		"NAME,KNAME,TYPE,MODEL,SERIAL,TRAN,FSTYPE,LABEL,UUID,PARTTYPENAME,PTTYPE,SIZE,ROTA,RO,MOUNTPOINTS").Output()
 	if err != nil {
 		return nil, err
 	}

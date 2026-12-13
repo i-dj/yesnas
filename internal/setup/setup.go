@@ -102,6 +102,7 @@ type disk struct {
 	storage.Disk
 	Install bool `json:"install"` // the system can be installed here
 	YesNAS  bool `json:"yesnas"`  // has YesNAS installed: its system can be updated, keeping its files and settings
+	Room    bool `json:"room"`    // holds the pool the system is saved on, which can give up space for the system
 	Used    bool `json:"used"`    // has content; must be cleared before it can be used to create a storage pool
 }
 
@@ -135,7 +136,8 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _, yesnas := pools.Installed(tree[at])
 		x := disk{Disk: d, Install: tree[at].Installable(tree), YesNAS: yesnas, Used: !d.Empty && (d.Old != nil || tree[at].Unused(tree))}
-		if x.Install || x.Used || x.YesNAS || d.Empty {
+		x.Room = !x.Install && pools.CanMakeRoom(tree, tree[at])
+		if x.Install || x.Used || x.YesNAS || x.Room || d.Empty {
 			out.Disks = append(out.Disks, x)
 		}
 	}

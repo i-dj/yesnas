@@ -234,7 +234,7 @@ function InstallDrive({ kept, onClose }: { kept: boolean; onClose: () => void })
     setupInfo().then(
       (x) => {
         setInfo(x)
-        const list = x.disks.filter((d) => d.install).sort(byBay)
+        const list = x.disks.filter((d) => d.install || d.room).sort(byBay)
         setDisk((list.find((d) => d.empty) ?? list[0])?.id ?? '')
       },
       (e: Error) => setErr(e.message),
@@ -246,7 +246,7 @@ function InstallDrive({ kept, onClose }: { kept: boolean; onClose: () => void })
     const j = await driveJob().catch(() => null)
     if (j?.steps.length) setJob(j)
   }, 1000)
-  const list = (info?.disks ?? []).filter((d) => d.install).sort(byBay)
+  const list = (info?.disks ?? []).filter((d) => d.install || d.room).sort(byBay)
   const picked = list.find((d) => d.id === disk)
   const start = async () => {
     if (!picked) return
@@ -301,8 +301,8 @@ function InstallDrive({ kept, onClose }: { kept: boolean; onClose: () => void })
         running ? undefined : info && list.length === 0 ? (
           <Button onClick={onClose}>{t`Close`}</Button>
         ) : (
-          <DialogActions onCancel={onClose} disabled={!picked} variant="danger" onClick={start}>
-            {t`Erase and install`}
+          <DialogActions onCancel={onClose} disabled={!picked} variant={picked?.room ? 'primary' : 'danger'} onClick={start}>
+            {picked?.room ? t`Install` : t`Erase and install`}
           </DialogActions>
         )
       }
@@ -325,14 +325,22 @@ function InstallDrive({ kept, onClose }: { kept: boolean; onClose: () => void })
       ) : (
         <div className="space-y-5">
           <Field label={t`Drive`}>{(id) => <Select id={id} value={disk} onChange={setDisk} options={list.map((d) => ({ id: d.id, name: d.bay, sub: modelOf(d), hint: size(d.size) }))} />}</Field>
-          {kept && (
-            <Checkbox checked={rest} onChange={setRest}>
-              {t`Make a storage pool in the space left on the drive`}
-            </Checkbox>
+          {picked?.room ? (
+            <Callout tone="info" title={t`The storage pool on this drive makes room for the system`}>
+              {t`It gives up about 4 GB of free space at the end of the drive. Its files, accounts and settings stay. Don't turn off the power while installing.`}
+            </Callout>
+          ) : (
+            <>
+              {kept && (
+                <Checkbox checked={rest} onChange={setRest}>
+                  {t`Make a storage pool in the space left on the drive`}
+                </Checkbox>
+              )}
+              <Callout tone="warn" title={t`Everything on this drive will be erased`}>
+                {picked && !picked.empty ? (picked.old?.what ? t`${picked.old.what}, will be erased` : t`Existing data will be erased`) : t`This can't be undone.`}
+              </Callout>
+            </>
           )}
-          <Callout tone="warn" title={t`Everything on this drive will be erased`}>
-            {picked && !picked.empty ? (picked.old?.what ? t`${picked.old.what}, will be erased` : t`Existing data will be erased`) : t`This can't be undone.`}
-          </Callout>
         </div>
       )}
       {failed && <p className="mt-4 text-[13px] text-red-300">{failed}</p>}
