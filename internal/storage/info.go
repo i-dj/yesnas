@@ -93,9 +93,55 @@ func positions(disks []Disk) {
 	bayNumbers(disks, where)
 }
 
-// ataPort is the kernel's SATA port in a drive's sysfs path, e.g. ata3 is port 3. Empty ports have numbers too,
-// so a drive in the third port is SATA 3 even when the first is empty, matching the labels on the board.
+// ataPort is the kernel's SATA port in a drive's sysfs path, e.g. /ata6/. The kernel numbers the ports of every SATA
+// controller in one sequence, in the order the controllers start, so ata6 can be the third port on the board when a
+// three-port add-on controller started first. The board's own number is worked out by sataPorts instead.
 var ataPort = regexp.MustCompile(`/ata(\d+)/`)
+
+// portPath splits a port's sysfs path into its controller and kernel number.
+var portPath = regexp.MustCompile(`^(.*)/ata(\d+)/`)
+
+// ataPorts lists every SATA port in the system, empty ones included, as kernel port number → its controller's sysfs path.
+var ataPorts = func() map[int]string {
+	out := map[int]string{}
+	links, _ := filepath.Glob("/sys/class/ata_port/ata*")
+	for _, l := range links {
+		real, err := filepath.EvalSymlinks(l)
+		if err != nil {
+			continue
+		}
+		if m := portPath.FindStringSubmatch(real + "/"); m != nil {
+			n, _ := strconv.Atoi(m[2])
+			out[n] = m[1]
+		}
+	}
+	return out
+}
+
+// sataPorts maps each kernel port number to the number printed on the board: ports are counted per controller, and
+// controllers in PCI address order, so the chipset's own ports (the lowest address) are SATA 1, 2, 3… and an add-on
+// card's ports follow. Empty ports keep their number, so an empty first port doesn't shift the others.
+func sataPorts(all map[int]string) map[int]int {
+	byCtl := map[string][]int{}
+	for n, ctl := range all {
+		byCtl[ctl] = append(byCtl[ctl], n)
+	}
+	ctls := make([]string, 0, len(byCtl))
+	for c := range byCtl {
+		ctls = append(ctls, c)
+	}
+	slices.Sort(ctls)
+	out, next := map[int]int{}, 1
+	for _, c := range ctls {
+		ns := byCtl[c]
+		slices.Sort(ns)
+		for _, n := range ns {
+			out[n] = next
+			next++
+		}
+	}
+	return out
+}
 
 // bayNumbers gives each drive its position from its sysfs path (where).
 func bayNumbers(disks []Disk, where map[string]string) {
@@ -114,10 +160,18 @@ func bayNumbers(disks []Disk, where map[string]string) {
 	}
 	// SATA drives on a known port take that port's number first; the rest (SAS cards and the like) count on from the numbers left free
 	used := map[string]bool{}
+	var board map[int]int
 	for _, i := range order {
 		if g := group(disks[i]); g == "SATA" {
 			if m := ataPort.FindStringSubmatch(where[disks[i].ID]); m != nil {
-				disks[i].Bay = g + " " + m[1]
+				if board == nil {
+					board = sataPorts(ataPorts())
+				}
+				n, _ := strconv.Atoi(m[1])
+				if b := board[n]; b > 0 {
+					n = b
+				}
+				disks[i].Bay = fmt.Sprintf("%s %d", g, n)
 				used[disks[i].Bay] = true
 			}
 		}
