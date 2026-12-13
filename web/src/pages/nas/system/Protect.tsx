@@ -52,6 +52,8 @@ export function Protect({ s }: Props) {
   const [busy, setBusy] = useState('')
   const [all, setAll] = useState(false)
   const [bans, setBans] = useState(false)
+  // Alerts: the latest few, the rest folded
+  const [more, setMore] = useState(false)
   useMinute()
   const phase = x?.virus.phase
   // Refresh progress every few seconds while downloading or scanning
@@ -112,14 +114,23 @@ export function Protect({ s }: Props) {
         .map((f) => (
           <InfectedRow key={f.id} f={f} />
         ))}
-      {x.alerts.map((a) => (
+      {(more ? x.alerts : x.alerts.slice(0, FOLD)).map((a) => (
         <AlertRow key={a.id} a={a} />
       ))}
-      {x.alerts.filter((a) => !a.done).length > 2 && (
-        <div className="border-t border-edge px-5 py-2.5 text-right">
-          <button type="button" onClick={() => void acceptAlert('all')} className="text-xs text-sub transition-colors hover:text-ink">
-            {t`All of these were me`}
-          </button>
+      {(x.alerts.length > FOLD || x.alerts.filter((a) => !a.done).length > 2) && (
+        <div className="flex items-center justify-between gap-4 border-t border-edge px-5 py-2.5">
+          {x.alerts.length > FOLD ? (
+            <button type="button" onClick={() => setMore(!more)} className="text-xs text-sub transition-colors hover:text-ink">
+              {more ? t`Show less` : t`${x.alerts.length - FOLD} more`}
+            </button>
+          ) : (
+            <span />
+          )}
+          {x.alerts.filter((a) => !a.done).length > 2 && (
+            <button type="button" onClick={() => void acceptAlert('all')} className="text-xs text-sub transition-colors hover:text-ink">
+              {t`All of these were me`}
+            </button>
+          )}
         </div>
       )}
 
@@ -354,6 +365,9 @@ const HANDLED = {
 }
 const handled = (a: Alert) => (a.kind !== 'file' ? HANDLED[a.kind] : a.how === 'new' ? t`Removed. It no longer takes effect.` : t`Reverted.`)
 
+/** How many alerts show before the rest are folded */
+const FOLD = 3
+
 function AlertRow({ a }: { a: Alert }) {
   const [busy, setBusy] = useState(false)
   const bad = a.level === 'bad'
@@ -369,10 +383,13 @@ function AlertRow({ a }: { a: Alert }) {
   return (
     <div className={cn('flex items-start gap-4 border-t border-edge px-5 py-3.5 first:border-t-0', a.done ? '' : bad ? 'bg-red-500/[0.06]' : !info && 'bg-orange-300/[0.05]')}>
       <span className="min-w-0 flex-1">
-        <span className={cn('block text-sm', a.done || info ? 'text-ink' : bad ? 'text-red-300' : 'text-orange-300')}>{a.title}</span>
-        <span className="mt-0.5 block text-xs text-mute">
-          {a.subject && <span className="text-ink-2">{a.subject} · </span>}
-          {cnTime(a.at)}
+        {/* Title and time on one line, so each alert takes two lines */}
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
+          <span className={cn('text-sm', a.done || info ? 'text-ink' : bad ? 'text-red-300' : 'text-orange-300')}>{a.title}</span>
+          <span className="text-xs text-mute">
+            {a.subject && <span className="text-ink-2">{a.subject} · </span>}
+            {cnTime(a.at)}
+          </span>
         </span>
         {a.done ? <span className="mt-1 block text-xs leading-5 text-ok">{handled(a)}</span> : <span className="mt-1 block text-xs leading-5 break-all text-sub">{a.text}</span>}
       </span>
