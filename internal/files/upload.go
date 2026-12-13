@@ -540,7 +540,7 @@ func (u *uploads) find(r *http.Request) (*batch, int) {
 	return nil, 0
 }
 
-// put writes from offset onward. Data already received is kept even if the connection drops.
+// put writes from offset onward, up to end when given (a piece of the file) or to the end of the file. Data already received is kept even if the connection drops.
 // The web page decides what to do by status code: 412 wrong position and 408 connection interrupted can both be retried; anything else is a real failure.
 func (u *uploads) put(w http.ResponseWriter, r *http.Request) {
 	b, i := u.find(r)
@@ -576,8 +576,22 @@ func (u *uploads) put(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusPreconditionFailed, "Invalid position")
 		return
 	}
+	stop := p.Size
+	if e := r.URL.Query().Get("end"); e != "" {
+		end, err := strconv.ParseInt(e, 10, 64)
+		if err != nil || end <= offset || end > p.Size {
+			httpx.Fail(w, http.StatusBadRequest, "Invalid position")
+			return
+		}
+		stop = end
+	}
 	p.got.Store(offset)
-	full, err := write(b.part(i), offset, p.Size, body)
+	full, err := write(b.part(i), offset, stop, body)
+	if err == nil && full && stop < p.Size { // one piece arrived; the page sends the next
+		p.got.Store(stop)
+		httpx.JSON(w, slot{Index: i, Offset: stop})
+		return
+	}
 	if err == nil && full {
 		var to string
 		dir, name := b.folder(p.Name)

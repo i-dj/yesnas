@@ -277,4 +277,5 @@ export default {
   'Temporary mode: accounts, settings and the database are only in memory and are lost on restart.': '临时模式：账号、设置和数据库只在内存里，重启后会丢失。',
   'Keep on {0}': '保存到 {0}',
   'Keep it when you create a pool': '建存储池时可以保存',
+  'The browser stopped sending this file. Choose it again to continue': '浏览器没有继续发送这个文件。重新选择它即可继续',
 } satisfies Dict

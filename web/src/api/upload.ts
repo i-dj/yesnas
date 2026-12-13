@@ -11,6 +11,10 @@ const API = '/api/v1/uploads'
 /** No progress for this long counts as a dropped connection and resumes; after sending, waiting for the server to write to disk may take longer */
 const STALL = 45_000
 const SETTLE = 300_000
+/** A file goes in pieces of this size, so no request carries a whole large file: Safari stopped sending the next file after one large one */
+const PIECE = 32 << 20
+/** Tries in a row that got nothing across while the system could be reached: the browser can't send this file, so say so instead of waiting forever */
+const TRIES = 5
 
 /** Content to upload; file names inside folders carry the path, e.g. Photos/2024/a.jpg */
 type Item = { name: string; file: File }
@@ -128,12 +132,19 @@ const send = (job: Job, url: string, body: Blob) =>
 async function sendFile(job: Job, id: string, f: File, slot: Slot) {
   const url = `${API}/${id}/${slot.index}`
   let { offset, done } = slot
+  let idle = 0
   for (let wait = 1000; !done;) {
     while (job.paused && !job.gone) await new Promise<void>((r) => (job.wake = r))
     if (job.gone) throw new Broken(t`Canceled`, false, 404)
     const began = Date.now()
+    const from = offset
+    const end = Math.min(offset + PIECE, f.size)
     try {
-      return await send(job, `${url}?offset=${offset}`, f.slice(offset))
+      await send(job, f.size ? `${url}?offset=${offset}&end=${end}` : `${url}?offset=0`, f.slice(offset, end))
+      if (end === f.size) return
+      offset = end
+      idle = 0
+      continue
     } catch (e) {
       if (!(e as Broken).retry) throw e
     }
@@ -158,6 +169,8 @@ async function sendFile(job: Job, id: string, f: File, slot: Slot) {
       }
       if (res && res.status < 500) throw new Broken(res.status === 401 ? t`Your session expired. Sign in again and choose the same files to continue` : t`Upload canceled`, false, res.status)
     }
+    if (done || offset > from) idle = 0
+    else if (++idle >= TRIES) throw new Broken(t`The browser stopped sending this file. Choose it again to continue`, false)
   }
 }
 
