@@ -1,9 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { channelCount, notify, PUSH_KINDS, pushKey, saveNotify, testNotify, type MailSettings, type Notify as Config, type PushKind } from '../../../api/notify'
-import { CheckRow, SettingRow } from '../../../components/Settings'
-import { Field, Input, Select } from '../../../components/form'
+import { Checkbox, Field, Input, Select } from '../../../components/form'
 import { Dialog } from '../../../components/overlay'
-import { Button, Callout, CardTitle, Toggle } from '../../../components/ui'
+import { Button, Callout, CardTitle } from '../../../components/ui'
 import { prompt } from '../../../lib/confirm'
 import { emailError } from '../../../lib/net'
 import { useStore } from '../../../lib/store'
@@ -16,7 +15,7 @@ export function Notify() {
   const [testing, setTesting] = useState(false)
   if (!n) return null
   const channels = channelCount(n)
-  // If the last send failed, show the reason in the description
+  // If the last send failed, show the reason instead of what is set up
   const note = (name: string, text: ReactNode) => (n.errors[name] ? <span className="text-red-300">{t`Couldn't send: ${n.errors[name]}`}</span> : text)
   const test = async () => {
     setTesting(true)
@@ -24,7 +23,12 @@ export function Notify() {
     setTesting(false)
   }
   const ev = (k: keyof typeof n.events, title: string, desc: string) => (
-    <CheckRow title={title} desc={desc} checked={n.events[k]} onChange={(v) => void saveNotify({ events: { ...n.events, [k]: v } }, v ? t`${title} turned on` : t`${title} turned off`)} />
+    <Line title={title} tip={desc} checked={n.events[k]} onChange={(v) => void saveNotify({ events: { ...n.events, [k]: v } }, v ? t`${title} turned on` : t`${title} turned off`)} />
+  )
+  const configure = (open: () => void) => (
+    <button type="button" onClick={open} className="text-xs text-sub hover:text-accent">
+      {t`Configure`}
+    </button>
   )
   const kind = PUSH_KINDS.find((k) => k.id === n.push.kind)!
   const editWebhook = async () => {
@@ -41,48 +45,42 @@ export function Notify() {
 
   return (
     <section id="sys-notify" className="card scroll-mt-20">
-      <CardTitle title={t`Notifications`} />
-      <SettingRow title={t`Test notification`} desc={channels ? t`${channels} channels on` : t`No channels turned on yet`}>
+      <CardTitle title={t`Notifications`} meta={channels ? t`${channels} channels on` : t`No channels turned on yet`}>
         <Button size="sm" disabled={!channels} loading={testing} onClick={() => void test()}>
           {t`Send test`}
         </Button>
-      </SettingRow>
-      <div className="divide-y divide-edge">
-        <div>
-          <div className="px-5 py-2.5 text-xs text-sub">{t`Channels`}</div>
-          <CheckRow
+      </CardTitle>
+      <div className="divide-y divide-edge px-5">
+        <Group title={t`Channels`}>
+          <Line
             title={t`Push services`}
-            desc={note('Push service', n.push.saved ? kind.name : t`Supports Bark, ServerChan, WeCom and Telegram`)}
+            tip={t`Supports Bark, ServerChan, WeCom and Telegram`}
+            desc={note('Push service', n.push.saved && kind.name)}
             checked={n.push.enabled}
             onChange={(v) => (n.push.saved ? void saveNotify({ push: { ...n.push, enabled: v } }, v ? t`Push services turned on` : t`Push services turned off`) : setPush(true))}
           >
-            <Button size="sm" onClick={() => setPush(true)}>
-              {t`Configure`}
-            </Button>
-          </CheckRow>
-          <CheckRow
+            {configure(() => setPush(true))}
+          </Line>
+          <Line
             title={t`Email@channel`}
-            desc={note('Email', n.mail.saved ? t`${n.mail.to || n.mail.from || n.mail.user} · via ${n.mail.host}` : t`Send via SMTP`)}
+            tip={t`Send via SMTP`}
+            desc={note('Email', n.mail.saved && (n.mail.to || n.mail.from || n.mail.user))}
             checked={n.mail.enabled}
             onChange={(v) => (n.mail.saved ? void saveNotify({ mail: { ...n.mail, enabled: v } }, v ? t`Email notifications turned on` : t`Email notifications turned off`) : setMail(true))}
           >
-            <Button size="sm" onClick={() => setMail(true)}>
-              {t`Configure`}
-            </Button>
-          </CheckRow>
-          <CheckRow
+            {configure(() => setMail(true))}
+          </Line>
+          <Line
             title="Webhook"
-            desc={note('Webhook', n.webhook.url ? <span className="font-mono">{n.webhook.url}</span> : t`Connect to Home Assistant and other automation platforms`)}
+            tip={t`Connect to Home Assistant and other automation platforms`}
+            desc={note('Webhook', n.webhook.url && <span className="font-mono">{n.webhook.url}</span>)}
             checked={n.webhook.enabled}
             onChange={(v) => void (n.webhook.url ? saveNotify({ webhook: { ...n.webhook, enabled: v } }, v ? t`Webhook turned on` : t`Webhook turned off`) : editWebhook())}
           >
-            <Button size="sm" onClick={() => void editWebhook()}>
-              {t`Configure`}
-            </Button>
-          </CheckRow>
-        </div>
-        <div className="border-t border-edge md:border-t-0">
-          <div className="px-5 py-2.5 text-xs text-sub">{t`Notify me about`}</div>
+            {configure(() => void editWebhook())}
+          </Line>
+        </Group>
+        <Group title={t`Notify me about`}>
           {ev('disk', t`Drive and pool problems`, t`Declining health, degraded arrays, low space`)}
           {ev('security', t`Security alerts`, t`Intrusion detection changes, viruses found, possible ransomware, blocked IPs`)}
           {ev('login', t`Sign-ins from new devices`, t`When the web page or SSH is signed in from a new address`)}
@@ -90,17 +88,60 @@ export function Notify() {
           {ev('apps', t`Container and VM problems`, t`Unexpected stops, failures to start`)}
           {ev('remote', t`Remote access problems`, t`Failed DDNS updates, certificate renewals or port mappings`)}
           {ev('update', t`Updates and restarts`, t`New updates, updates installed, NAS restarted`)}
-          <CheckRow title={t`Critical alerts`} desc={t`Drive failures, pool errors and serious security events. Always sent, even during Do Not Disturb`} checked disabled />
-        </div>
-        <div>
-          <SettingRow title={t`Do Not Disturb`} desc={t`23:00–07:00, only critical alerts are sent. Others wait until morning`}>
-            <Toggle on={n.quiet} label={t`Do Not Disturb`} onChange={(v) => void saveNotify({ quiet: v }, v ? t`Do Not Disturb turned on` : t`Do Not Disturb turned off`)} />
-          </SettingRow>
-        </div>
+          <Line title={t`Critical alerts`} tip={t`Drive failures, pool errors and serious security events. Always sent, even during Do Not Disturb`} checked disabled />
+        </Group>
+        <Group title={t`Do Not Disturb`}>
+          <Line
+            title={t`23:00–07:00, only critical alerts are sent. Others wait until morning`}
+            checked={n.quiet}
+            onChange={(v) => void saveNotify({ quiet: v }, v ? t`Do Not Disturb turned on` : t`Do Not Disturb turned off`)}
+          />
+        </Group>
       </div>
       <PushDialog n={n} open={push} onClose={() => setPush(false)} />
       <MailDialog n={n} open={mail} onClose={() => setMail(false)} />
     </section>
+  )
+}
+
+/** A group of notification settings: a heading, then rows with a checkbox on the right */
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="py-5">
+      <h3 className="mb-2 text-sm font-medium">{title}</h3>
+      {children}
+    </div>
+  )
+}
+
+/** One notification setting: its name on the left (what it covers in a tooltip), the checkbox on the right; clicking the name toggles it too */
+function Line({
+  title,
+  tip,
+  desc,
+  checked,
+  onChange,
+  disabled,
+  children,
+}: {
+  title: string
+  tip?: string
+  desc?: ReactNode
+  checked: boolean
+  onChange?: (v: boolean) => void
+  disabled?: boolean
+  children?: ReactNode
+}) {
+  const flip = () => !disabled && onChange?.(!checked)
+  return (
+    <div className="flex min-h-9 items-center gap-3 py-1">
+      <div title={tip} className={disabled ? 'flex min-w-0 flex-1 items-baseline gap-2' : 'flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 select-none'} onClick={flip}>
+        <span className="shrink-0 text-[13px] text-ink/85">{title}</span>
+        {desc && <span className="truncate text-xs text-mute">{desc}</span>}
+      </div>
+      {children}
+      <Checkbox checked={checked} onChange={flip} label={title} disabled={disabled} />
+    </div>
   )
 }
 
