@@ -1,3 +1,4 @@
+import { defaultName } from '../../api/snaps'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useEdit } from '../../api/access'
 import { loadUsage, vmCall, vmInfo, type Vm, type VmPoint, type VmUsage } from '../../api/vms'
@@ -248,7 +249,7 @@ export function VmPage({ vm: v, onConsole }: { vm: Vm; onConsole: () => void }) 
         >
           {v.snapshots.length === 0 && <li className="flex min-h-14 items-center px-5 text-[13px] text-sub">{t`Take one before changing the system, so you can go back if something goes wrong`}</li>}
           {v.snapshots.map((s) => (
-            <Item key={s.id} icon={ICON.camera} name={s.name} sub={ago(s.t) + (s.live ? ` · ${t`With memory`}` : '')}>
+            <Item key={s.id} icon={ICON.camera} name={defaultName(s.name)} sub={ago(s.t) + (s.live ? ` · ${t`With memory`}` : '')}>
               {edit && (
                 <Button
                   size="sm"
@@ -256,7 +257,7 @@ export function VmPage({ vm: v, onConsole }: { vm: Vm; onConsole: () => void }) 
                   onClick={async () => {
                     if (
                       await confirm({
-                        title: t`Revert to "${s.name}"?`,
+                        title: t`Revert to "${defaultName(s.name)}"?`,
                         desc: t`The current state will be replaced with the snapshot. Changes made since then will be lost.`,
                         confirmText: t`Revert@vm`,
                         danger: true,
@@ -273,9 +274,9 @@ export function VmPage({ vm: v, onConsole }: { vm: Vm; onConsole: () => void }) 
                   size="sm"
                   danger
                   d={ICON.trash}
-                  label={t`Delete snapshot ${s.name}`}
+                  label={t`Delete snapshot ${defaultName(s.name)}`}
                   onClick={async () => {
-                    if (await confirm({ title: t`Delete snapshot?`, desc: t`"${s.name}" will be permanently deleted.`, confirmText: t`Delete`, danger: true }))
+                    if (await confirm({ title: t`Delete snapshot?`, desc: t`"${defaultName(s.name)}" will be permanently deleted.`, confirmText: t`Delete`, danger: true }))
                       void vmCall(`${v.id}/unsnap`, { snap: s.id }, t`Snapshot deleted`)
                   }}
                 />

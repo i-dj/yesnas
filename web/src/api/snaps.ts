@@ -26,7 +26,16 @@ export const snaps = createStore<Snaps | null>(null)
 export const loadSnaps = () => request<Snaps>('/api/v1/snaps').then(snaps.set, () => {})
 
 /** Automatic names contain server time; show it in this device's time, consistent with the adjacent times */
-export const snapName = (x: Snap) => (x.auto ? x.name.replace(/\d\d-\d\d \d\d:\d\d$/, () => mdhm(x.t)) : x.name)
+export const snapName = (x: Snap) => defaultName(x.auto ? x.name.replace(/\d\d-\d\d \d\d:\d\d$/, () => mdhm(x.t)) : x.name)
+
+/** Names YesNAS gives snapshots itself are stored in English; show them in the page's language. Names people typed stay as they are */
+export function defaultName(name: string) {
+  const manual = /^Manual snapshot (\d+)$/.exec(name)
+  if (manual) return t`Manual snapshot ${manual[1]}`
+  const before = /^Before restore (.+)$/.exec(name)
+  if (before) return t`Before restore ${before[1]}`
+  return name
+}
 
 export async function snapAction(action: string, body: object, done: string) {
   const now = await attempt(request<Snaps>(`/api/v1/snaps/${action}`, 'POST', body), done)
