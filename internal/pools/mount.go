@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 	"yesnas/internal/i18n"
 
@@ -152,7 +154,45 @@ func (m *Manager) mount(ctx context.Context, t *target) (_ string, err error) {
 		_ = forget(clean, unit, dir)
 		return "", fmt.Errorf("Couldn't mount. The file system may not have been shut down cleanly, or it is damaged: %w", err)
 	}
+	m.adopt(dir)
 	return dir, nil
+}
+
+// adopt gives YesNAS the top folder of a pool made elsewhere, which root owns, so files can be added there.
+// Only that folder: what is already inside keeps its owner and permissions.
+func (m *Manager) adopt(dir string) {
+	var st syscall.Stat_t
+	if syscall.Stat(dir, &st) != nil || st.Uid != 0 || m.UID == 0 {
+		return
+	}
+	if err := os.Chown(dir, m.UID, m.GID); err != nil {
+		slog.Warn("adopt pool folder", "dir", dir, "err", err)
+	}
+}
+
+// AdoptMounted does the same for the pools YesNAS already mounted, such as those mounted by an earlier version.
+func (m *Manager) AdoptMounted() {
+	files, _ := filepath.Glob(unitDir + "/*.mount")
+	for _, f := range files {
+		body, err := os.ReadFile(f)
+		if err != nil || !strings.HasPrefix(string(body), unitMark) {
+			continue
+		}
+		_, rest, _ := strings.Cut(string(body), "\nWhere=")
+		dir, _, _ := strings.Cut(rest, "\n")
+		_, rest, _ = strings.Cut(string(body), "\nType=")
+		kind, _, _ := strings.Cut(rest, "\n")
+		switch kind {
+		case "btrfs", "ext4", "ext3", "xfs", "f2fs":
+			if mounted(dir) {
+				m.adopt(dir)
+			}
+		}
+	}
+}
+
+func mounted(dir string) bool {
+	return exec.Command("mountpoint", "-q", dir).Run() == nil
 }
 
 // dir is the storage pool's mount directory: /mnt/pool1, /mnt/pool2 ..., allocated and recorded at the first mount,

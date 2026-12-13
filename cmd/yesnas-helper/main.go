@@ -67,6 +67,7 @@ func serve() error {
 	syscall.Umask(0o022)
 
 	m := &pools.Manager{UID: uid, GID: gid}
+	go m.AdoptMounted()
 	files := shares.New(uid, gid)
 	history := snaps.New()
 	history.Changed = files.Refresh
