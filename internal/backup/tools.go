@@ -3,6 +3,7 @@ package backup
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -46,6 +47,19 @@ func byID(id string, vols []sharing.Volume) *sharing.Volume {
 
 // folder is the version's folder name. Always UTC: changing time zones and daylight saving must never upset the order.
 func folder(ms int64) string { return time.UnixMilli(ms).UTC().Format(stamp) }
+
+// hidden starts the name of the folder an unfinished backup was written in by older versions.
+const hidden = ".partial-"
+
+// unsafe are characters a folder name can't have on Windows, SMB or macOS.
+var unsafe = strings.NewReplacer("/", " ", "\\", " ", ":", " ", "*", " ", "?", " ", "\"", " ", "<", " ", ">", " ", "|", " ")
+
+// workName names the visible folder an unfinished backup is written in, such as "Photos (in progress)-4821":
+// people browsing the share see a backup is under way, and only when it is complete is it renamed to a version.
+func (j Job) workName(lang string) string {
+	name := strings.Trim(strings.Join(strings.Fields(unsafe.Replace(j.Name)), " "), ". ")
+	return i18n.F(lang, "%s (in progress)", cmp.Or(name, "Backup")) + suffix(j.ID)
+}
 
 // tag tells different jobs in the same folder apart; early jobs have their own folder, which is empty.
 func (j Job) tag() string {
@@ -151,16 +165,44 @@ func human(n uint64) string {
 }
 
 var (
-	percent = regexp.MustCompile(`\s(\d{1,3})%\s`)
+	percent = regexp.MustCompile(`^\s*([\d,]+)B?\s+(\d{1,3})%\s`) // bytes sent so far, then the percentage
 	total   = regexp.MustCompile(`^Total (transferred )?file size: ([\d,]+)`)
 )
 
 // amount is the size of one backup: sent is what was transferred this time, size is all the content.
 type amount struct{ sent, size uint64 }
 
+// progress receives the percentage done and how many bytes have been sent so far.
+type progress func(pct float64, sent int64)
+
+// meter turns the bytes sent so far into a speed in bytes per second, smoothed over the last few seconds.
+type meter struct {
+	at   time.Time
+	sent int64
+	rate float64
+}
+
+func (m *meter) add(sent int64) float64 {
+	now := time.Now()
+	if m.at.IsZero() || sent < m.sent { // a new item starts counting from zero again
+		m.at, m.sent = now, sent
+		return m.rate
+	}
+	dt := now.Sub(m.at).Seconds()
+	if dt < 0.9 {
+		return m.rate
+	}
+	r := float64(sent-m.sent) / dt
+	if m.rate > 0 {
+		r = (m.rate + r) / 2
+	}
+	m.at, m.sent, m.rate = now, sent, r
+	return r
+}
+
 // rsync copies the content in from to to. link is the previous version, to which unchanged files are linked directly;
 // with exact, extras in to are deleted. how is the type of network storage. unread is the number of items without read permission; all other errors count as failure.
-func rsync(ctx context.Context, from, to, link string, exact bool, how style, step func(float64)) (n amount, unread int, err error) {
+func rsync(ctx context.Context, from, to, link string, exact bool, how style, step progress) (n amount, unread int, err error) {
 	args := append(how.args(), "--no-devices", "--no-specials", "--no-inc-recursive", "--info=progress2", "--stats", "--outbuf=L", "--exclude=.yesnas-trash", "--exclude=/.snapshots", "--exclude=.yesnas-upload-*", "--exclude=/lost+found")
 	if exact {
 		args = append(args, "--delete")
@@ -197,8 +239,9 @@ func rsync(ctx context.Context, from, to, link string, exact bool, how style, st
 			}
 		} else if m := percent.FindStringSubmatch(lines.Text()); m != nil && step != nil && time.Since(last) > time.Second {
 			last = time.Now()
-			p, _ := strconv.ParseFloat(m[1], 64)
-			step(p)
+			b, _ := strconv.ParseInt(strings.ReplaceAll(m[1], ",", ""), 10, 64)
+			p, _ := strconv.ParseFloat(m[2], 64)
+			step(p, b)
 		}
 	}
 	err = cmd.Wait()

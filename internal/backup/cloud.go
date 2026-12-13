@@ -167,7 +167,7 @@ type origin struct {
 	dev       uint64
 }
 
-func (s *Service) toCloud(ctx context.Context, j Job, v *sharing.Volume, d Dest, devs []uint64, step func(float64)) (result, error) {
+func (s *Service) toCloud(ctx context.Context, j Job, v *sharing.Volume, d Dest, devs []uint64, step progress) (result, error) {
 	c, err := s.dial(ctx, v, d.home(j))
 	if err != nil {
 		return result{}, err
@@ -190,7 +190,7 @@ func (s *Service) toCloud(ctx context.Context, j Job, v *sharing.Volume, d Dest,
 	return c.backup(ctx, srcs, j.Mode, j.Versions, step)
 }
 
-func (c *cloud) backup(ctx context.Context, srcs []origin, mode string, keep int, step func(float64)) (result, error) {
+func (c *cloud) backup(ctx context.Context, srcs []origin, mode string, keep int, step progress) (result, error) {
 	want := map[string]entry{}
 	from := map[string]origin{}
 	var unread []string
@@ -314,7 +314,7 @@ func (c *cloud) backup(ctx context.Context, srcs []origin, mode string, keep int
 		err := error(nil)
 		for left, base, idle := batch, done, 0; ; {
 			err = c.upload(ctx, x, root, left, want, func(b int64) {
-				step(min(99, float64(base+b)*100/float64(max(total, 1))))
+				step(min(99, float64(base+b)*100/float64(max(total, 1))), base+b)
 			})
 			if err == nil || !soft(err) || !pause(ctx, 5*time.Second) {
 				break
@@ -431,7 +431,7 @@ func (c *cloud) backup(ctx context.Context, srcs []origin, mode string, keep int
 		note += fmt.Sprintf(", %d unreadable", len(unread))
 	}
 	slices.Reverse(vers)
-	return result{vers, note, uint64(all)}, nil
+	return result{vers, note, uint64(all), uint64(total)}, nil
 }
 
 // upload transfers a batch of files.
@@ -466,7 +466,7 @@ func (c *cloud) prune(ctx context.Context, past, keep, archives, fulls []int64, 
 }
 
 // restore puts the contents of name in version ver into to: it overwrites files of the same name, doesn't delete extras, and doesn't download what is already identical.
-func (c *cloud) restore(ctx context.Context, ver int64, name, to string, step func(float64)) error {
+func (c *cloud) restore(ctx context.Context, ver int64, name, to string, step progress) error {
 	m, _, err := c.load(ctx, path.Join(versDir, folder(ver)+ext))
 	if err != nil {
 		return errors.New("Can't read this version")
@@ -534,7 +534,7 @@ func (c *cloud) restore(ctx context.Context, ver int64, name, to string, step fu
 			list, got, size = append(list, rel), append(got, e), size+e.Size
 		}
 		slices.Sort(list)
-		if err := c.download(ctx, p, name, to, list, func(b int64) { step(min(99, float64(done+b)*100/float64(max(total, 1)))) }); err != nil {
+		if err := c.download(ctx, p, name, to, list, func(b int64) { step(min(99, float64(done+b)*100/float64(max(total, 1))), done+b) }); err != nil {
 			return err
 		}
 		done += size

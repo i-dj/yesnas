@@ -28,7 +28,7 @@ import { usePoll } from '../../lib/hooks'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { confirm } from '../../lib/confirm'
-import { ago, bytes, DAY, disk, dur, hm, mdhm, MIN, ymdhm } from '../../lib/format'
+import { ago, bytes, DAY, disk, dur, hm, mdhm, MIN, rate, ymdhm } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { BackupDialog } from './BackupDialog'
 import { Panel } from './Panel'
@@ -45,9 +45,11 @@ export function Backups() {
   const pauseBackup = (j: BackupJob, on: boolean) => void call(`/${j.id}/pause?on=${on ? 1 : 0}`, on ? t`Paused schedule for ${j.name}` : t`Resumed schedule for ${j.name}`)
   const run = (j: BackupJob) => void call(`/${j.id}/run`)
   /** What it is doing now; the schedule when not running. Success or failure is under "Last backup" */
-  const status = (j: BackupJob): { name: string; tone: 'accent' | 'ok' | 'mute'; pct?: number } => {
-    if (restoreOf(j)) return { name: t`Restoring…`, tone: 'accent', pct: Math.round(j.restoring) }
-    if (jobState(j) === 'running') return { name: jobPct(j) === 0 ? t`Preparing` : jobPct(j) >= 99 ? t`Finishing…` : t`Backing up…`, tone: 'accent', pct: jobPct(j) }
+  const status = (j: BackupJob): Now & { tone: 'accent' | 'ok' | 'mute' } => {
+    // backups send data out, restores bring it back
+    const speed = (arrow: string) => (j.rate ? `${arrow} ${rate(j.rate)}` : undefined)
+    if (restoreOf(j)) return { name: t`Restoring…`, tone: 'accent', pct: Math.round(j.restoring), speed: speed('↓') }
+    if (jobState(j) === 'running') return { name: jobPct(j) === 0 ? t`Preparing` : jobPct(j) >= 99 ? t`Finishing…` : t`Backing up…`, tone: 'accent', pct: jobPct(j), speed: speed('↑') }
     if (j.schedule === MANUAL) return { name: t`Manual`, tone: 'mute' }
     return j.paused ? { name: t`Paused`, tone: 'mute' } : { name: t`Scheduled`, tone: 'ok' }
   }
@@ -101,10 +103,10 @@ export function Backups() {
     {
       key: 'status',
       header: t`Status`,
-      width: '112px',
+      width: '136px',
       show: 'sm',
       cell: (j) => {
-        const { name, tone, pct } = status(j)
+        const { name, tone, pct, speed } = status(j)
         return (
           <div className="w-full text-[13px] whitespace-nowrap text-sub">
             <span className="flex items-center gap-2">
@@ -114,8 +116,9 @@ export function Backups() {
             </span>
             {/* Progress is on the second line; every row is already two lines tall, so nothing jumps when it appears or goes */}
             {pct != null && (
-              <span className="flex h-5 items-center">
+              <span className="flex h-5 items-center gap-2">
                 <Bar pct={pct} tone="bg-accent" className="flex-1" thin />
+                {speed && <span className="text-xs text-mute tabular-nums">{speed}</span>}
               </span>
             )}
           </div>
@@ -139,7 +142,7 @@ export function Backups() {
       align: 'right',
       cell: (j) => {
         const bad = j.dests.filter((d) => d.state === 'fail')
-        const { name, pct } = status(j)
+        const { name, pct, speed } = status(j)
         return (
           <div className="w-full min-w-0 text-right text-[13px]">
             {bad.length ? (
@@ -149,11 +152,11 @@ export function Backups() {
             )}
             {/* Phones have no status column, so it goes on the second line */}
             <span className="flex h-5 items-center justify-end gap-2 text-xs whitespace-nowrap text-mute sm:hidden">
-              {name}
+              {!speed && name}
               {pct != null && (
                 <>
-                  <Bar pct={pct} tone="bg-accent" className="flex-1" thin />
-                  <span className="tabular-nums">{pct}%</span>
+                  <Bar pct={pct} tone="bg-accent" className="w-12 shrink-0" thin />
+                  <span className="tabular-nums">{speed ?? `${pct}%`}</span>
                 </>
               )}
             </span>
@@ -311,10 +314,12 @@ function Failed({ job: j }: { job: BackupJob }) {
 }
 
 /** The three key numbers: how long ago, how big, how many versions. During backup or restore the first becomes progress */
-function Figures({ job: j, now }: { job: BackupJob; now: { name: string; pct?: number } }) {
+type Now = { name: string; pct?: number; speed?: string }
+
+function Figures({ job: j, now }: { job: BackupJob; now: Now }) {
   const d = j.dests.reduce((a, b) => (b.good > a.good ? b : a))
   const items = [
-    now.pct == null ? [d.good ? ago(d.good) : '—', t`Last backup`] : [`${now.pct}%`, now.name],
+    now.pct == null ? [d.good ? ago(d.good) : '—', t`Last backup`] : [`${now.pct}%`, [now.name, now.speed].filter(Boolean).join(' · ')],
     [d.good && d.size != null ? bytes(d.size) : '—', t`Size`],
     [String(d.vers.length), j.mode === 'mirror' ? t`Versions` : t`Versions (max ${j.versions})`],
   ]

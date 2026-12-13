@@ -68,6 +68,7 @@ type result struct {
 	vers []int64
 	note string
 	size uint64
+	sent uint64 // transferred this time
 }
 
 func summary(kind string, sent uint64) string {
@@ -94,18 +95,24 @@ type Job struct {
 	Checked int64 `json:"checked"`
 	// Restoring is the progress of a restore in progress; -1 means none
 	Restoring float64 `json:"restoring"`
+	// Rate is the speed of the backup or restore running now, in bytes per second
+	Rate float64 `json:"rate,omitempty"`
 	// Folder is the folder where early jobs put backups; it is empty for new jobs, see Dest.Folder
 	Folder string `json:"folder"`
 	// From is which folder holds each item, named after the storage it originally came from. Earlier content is kept too and must be found when cleaning old versions
 	From map[string]string `json:"from"`
 	// Runs are the recent execution records, newest first
 	Runs []Run `json:"runs"`
+	// Work is the visible folder an unfinished backup is written in, named once in the creator's language so renaming the task doesn't lose it
+	Work string `json:"work,omitempty"`
 }
 
 type Volumes interface{ Volumes() []sharing.Volume }
 
 type Recorder interface {
 	Record(level events.Level, source, msg string)
+	// RecordNote records with details under the message, one per line
+	RecordNote(level events.Level, source, msg, note string)
 }
 
 type Jobs interface {
@@ -145,7 +152,7 @@ func New(ctx context.Context, p *settings.Store, v Volumes, r Recorder, t Jobs, 
 		return nil, err
 	}
 	for _, j := range s.list {
-		j.Restoring = -1
+		j.Restoring, j.Rate = -1, 0
 		// older versions stored these in Chinese
 		j.Schedule = i18n.LegacySchedule(j.Schedule)
 		for i, p := range j.Srcs {
@@ -297,7 +304,7 @@ func (s *Service) publish() {
 
 /* —— changes —— */
 
-func (s *Service) put(in Job) error {
+func (s *Service) put(in Job, lang string) error {
 	in.Name = strings.TrimSpace(in.Name)
 	switch {
 	case in.Name == "" || len([]rune(in.Name)) > 40:
@@ -391,13 +398,14 @@ func (s *Service) put(in Job) error {
 	}
 	in.Restoring, in.Checked = -1, time.Now().UnixMilli()
 	if old != nil {
-		in.Paused, in.Folder, in.Runs, in.From = old.Paused, old.Folder, old.Runs, from(in.Srcs, old.From, places)
+		in.Paused, in.Folder, in.Runs, in.From, in.Work = old.Paused, old.Folder, old.Runs, from(in.Srcs, old.From, places), old.Work
 		in.Created = old.Created
 		*old = in
 		s.rec.Record(events.Info, source, "Edited task "+in.Name)
 	} else {
 		in.ID, in.Folder, in.Paused, in.Runs = strings.ToLower(rand.Text()[:8]), "", false, nil
 		in.From, in.Created = from(in.Srcs, nil, places), in.Checked
+		in.Work = in.workName(lang)
 		s.list = append(s.list, &in)
 		s.rec.Record(events.Info, source, "Created task "+in.Name)
 	}
@@ -483,6 +491,9 @@ func (s *Service) begin(id string) (Job, context.Context, error) {
 	if _, busy := s.busy[id]; busy {
 		return Job{}, nil, errors.New("The task is running")
 	}
+	if j.Work == "" && j.tag() != "" { // tasks made before folders in progress were visible
+		j.Work = j.workName(i18n.Zh)
+	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.busy[id] = cancel
 	s.wg.Add(1)
@@ -496,6 +507,9 @@ func (s *Service) end(id string) {
 	defer s.mu.Unlock()
 	s.busy[id]()
 	delete(s.busy, id)
+	if j := s.find(id); j != nil {
+		j.Rate = 0
+	}
 	s.save()
 	s.wg.Done()
 }
@@ -524,6 +538,7 @@ func (s *Service) start(id, only string) error {
 			s.patch(id, d.Vol, d.Dir, func(d *Dest) { d.State, d.Pct = "running", 0 })
 		}
 	}
+	s.rec.RecordNote(events.Info, source, "Started backing up "+j.Name, j.opening(only))
 	go func() {
 		defer s.end(id)
 		for _, d := range j.Dests {
@@ -539,8 +554,10 @@ func (s *Service) start(id, only string) error {
 func (s *Service) toDest(ctx context.Context, j Job, d Dest) {
 	step, end := s.tasks.BeginProgress(source, "Back up "+j.Name, "To "+d.Name)
 	run := Run{Time: time.Now().UnixMilli(), Name: d.Name, State: "ok"}
-	res, err := s.copyTo(ctx, j, d, func(pct float64) {
+	var m meter
+	res, err := s.copyTo(ctx, j, d, func(pct float64, sent int64) {
 		step(pct)
+		s.speed(j.ID, m.add(sent))
 		s.patch(j.ID, d.Vol, d.Dir, func(d *Dest) { d.Pct = pct })
 	})
 	if ctx.Err() != nil {
@@ -563,10 +580,68 @@ func (s *Service) toDest(ctx context.Context, j Job, d Dest) {
 		d.State, d.Note, d.Vers, d.Good, d.Size = "ok", res.note, res.vers, res.vers[0], res.size
 	})
 	if err != nil {
-		s.rec.Record(events.Error, source, fmt.Sprintf("%s → %s failed: %s", j.Name, d.Name, err))
+		s.rec.RecordNote(events.Error, source, fmt.Sprintf("%s → %s failed: %s", j.Name, d.Name, err), run.summary(res))
 		return
 	}
-	s.rec.Record(events.OK, source, fmt.Sprintf("%s → %s complete · %s", j.Name, d.Name, res.note))
+	s.rec.RecordNote(events.OK, source, fmt.Sprintf("%s → %s complete · %s", j.Name, d.Name, res.note), run.summary(res))
+}
+
+// opening is the details of a backup that is starting: when, where to, what kind, and when the last one was.
+func (j Job) opening(only string) string {
+	var to []string
+	last := int64(0)
+	for _, d := range j.Dests {
+		if only == "" || d.Vol == only {
+			to, last = append(to, d.Name), max(last, d.Good)
+		}
+	}
+	lines := []string{
+		fmt.Sprintf("Started at %s", clock(time.Now().UnixMilli(), 0)),
+		fmt.Sprintf("Backing up to %s", strings.Join(to, ", ")),
+		map[string]string{"inc": "Incremental backup", "full": "Full backup", "mirror": "Mirror backup"}[j.Mode],
+	}
+	if last > 0 {
+		lines = append(lines, fmt.Sprintf("Last backup %s", clock(last, 0)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// summary is the details of a finished backup: when it ran, how long, how much was sent and how big the backup is.
+func (r Run) summary(res result) string {
+	end := r.Time + r.Took
+	lines := []string{fmt.Sprintf("Started at %s, ended at %s", clock(r.Time, 0), clock(end, r.Time)), took(r.Took)}
+	if res.sent > 0 {
+		lines = append(lines, fmt.Sprintf("Sent %s, average %s/s", human(res.sent), human(uint64(float64(res.sent)*1000/float64(max(r.Took, 1))))))
+	}
+	switch n := len(res.vers); {
+	case r.State != "ok":
+	case n == 1:
+		lines = append(lines, fmt.Sprintf("Backup size %s, 1 version kept", human(res.size)))
+	default:
+		lines = append(lines, fmt.Sprintf("Backup size %s, %d versions kept", human(res.size), n))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// clock writes a time in the system time zone; the date is left out when it is the same day as since.
+func clock(ms, since int64) string {
+	loc := sys.Now().Location()
+	t := time.UnixMilli(ms).In(loc)
+	if since > 0 && time.UnixMilli(since).In(loc).YearDay() == t.YearDay() {
+		return t.Format("15:04")
+	}
+	return t.Format("2006-01-02 15:04")
+}
+
+func took(ms int64) string {
+	d := time.Duration(ms) * time.Millisecond
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("Took %d s", max(1, int(d.Seconds())))
+	case d < time.Hour:
+		return fmt.Sprintf("Took %d min %d s", int(d.Minutes()), int(d.Seconds())%60)
+	}
+	return fmt.Sprintf("Took %d h %d min", int(d.Hours()), int(d.Minutes())%60)
 }
 
 // record notes one execution; it always swaps in a new slice, so what was published is unaffected.
@@ -578,7 +653,7 @@ func (s *Service) record(id string, r Run) {
 	}
 }
 
-func (s *Service) copyTo(ctx context.Context, j Job, d Dest, step func(float64)) (result, error) {
+func (s *Service) copyTo(ctx context.Context, j Job, d Dest, step progress) (result, error) {
 	places := s.places()
 	v := byID(d.Vol, places)
 	if v == nil {
@@ -628,8 +703,17 @@ func (s *Service) copyTo(ctx context.Context, j Job, d Dest, step func(float64))
 		}
 	}
 	mirror, names, sum, unread := j.Mode == "mirror", unique(j.Srcs), amount{}, 0
+	base, last := int64(0), int64(0) // bytes sent by the items before, and by the current one
 	old := j.versions(root)
 	parts := j.parts(root)
+	for _, p := range parts { // an interrupted backup from before folders in progress were visible goes on in the visible one
+		if hid := filepath.Join(p.root, hidden+j.ID); hid != p.work {
+			if _, e := os.Lstat(p.work); errors.Is(e, os.ErrNotExist) {
+				_ = move(hid, p.work, how)
+			}
+			_ = os.RemoveAll(hid)
+		}
+	}
 	// back puts back the previous version that was borrowed and modified during a mirror
 	back := func() {
 		for _, p := range parts {
@@ -676,7 +760,11 @@ func (s *Service) copyTo(ctx context.Context, j Job, d Dest, step func(float64))
 		if j.Mode == "inc" && len(old) > 0 {
 			link = j.locate(root, old[0], names[i])
 		}
-		n, bad, e := rsync(ctx, p, to, link, true, how, func(pct float64) { step((float64(i)*100 + pct) / float64(len(j.Srcs))) })
+		n, bad, e := rsync(ctx, p, to, link, true, how, func(pct float64, b int64) {
+			last = b
+			step((float64(i)*100+pct)/float64(len(j.Srcs)), base+b)
+		})
+		base, last = base+last, 0
 		sum.sent, sum.size = sum.sent+n.sent, sum.size+n.size
 		unread, err = unread+bad, e
 		if err == nil && device(p) != devs[i] {
@@ -751,7 +839,7 @@ func (s *Service) copyTo(ctx context.Context, j Job, d Dest, step func(float64))
 	if how.kind != "" && !how.links {
 		note += ", symbolic links not included"
 	}
-	return result{j.versions(root), note, sum.size}, nil
+	return result{j.versions(root), note, sum.size, sum.sent}, nil
 }
 
 // restore restores the contents of a version to dir; when dir is empty, restore to the original location, overwriting files of the same name and not deleting extras.
@@ -792,6 +880,7 @@ func (s *Service) restore(id, vol string, ver int64, what []string, dir string) 
 		names := unique(job.Srcs)
 		var err error
 		var c *cloud
+		var m meter
 		if cloudy(v.Kind) {
 			if c, err = s.dial(ctx, v, d.home(job)); err == nil {
 				defer c.close()
@@ -815,8 +904,9 @@ func (s *Service) restore(id, vol string, ver int64, what []string, dir string) 
 			} else if o.Kind != "" {
 				how = style{o.Kind, false}
 			}
-			show := func(pct float64) {
+			show := func(pct float64, sent int64) {
 				step(pct)
+				s.speed(id, m.add(sent))
 				s.progress(id, pct)
 			}
 			if c != nil {
@@ -856,6 +946,18 @@ func (s *Service) progress(id string, pct float64) {
 	defer s.mu.Unlock()
 	if j := s.find(id); j != nil {
 		j.Restoring = pct
+		if pct < 0 {
+			j.Rate = 0
+		}
 	}
 	s.publish()
+}
+
+// speed notes the current speed; the next patch or progress publishes it.
+func (s *Service) speed(id string, rate float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if j := s.find(id); j != nil {
+		j.Rate = rate
+	}
 }

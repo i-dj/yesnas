@@ -52,7 +52,7 @@ func TestFlaky(t *testing.T) {
 	}
 	j := Job{ID: "1", Folder: "job-1", Srcs: []string{src}, Mode: "inc", Versions: 3}
 	for n := range 2 {
-		r, err := s.copyTo(t.Context(), j, Dest{Vol: "n", Dir: "x"}, func(float64) {})
+		r, err := s.copyTo(t.Context(), j, Dest{Vol: "n", Dir: "x"}, func(float64, int64) {})
 		if err != nil || len(r.vers) != n+1 {
 			t.Fatal(r, err)
 		}

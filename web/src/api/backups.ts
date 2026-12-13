@@ -28,6 +28,8 @@ export type BackupJob = {
   next: number
   dests: BackupDest[]
   restoring: number
+  /** Speed of the backup or restore running now, in bytes per second */
+  rate?: number
   runs: BackupRun[] | null
 }
 

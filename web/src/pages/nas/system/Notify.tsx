@@ -86,7 +86,7 @@ export function Notify() {
           {ev('disk', t`Drive and pool problems`, t`Declining health, degraded arrays, low space`)}
           {ev('security', t`Security alerts`, t`Intrusion detection changes, viruses found, possible ransomware, blocked IPs`)}
           {ev('login', t`Sign-ins from new devices`, t`When the web page or SSH is signed in from a new address`)}
-          {ev('backup', t`Failed backups and snapshots`, t`A backup or automatic snapshot didn't succeed`)}
+          {ev('backup', t`Backups`, t`When a backup starts, finishes or fails, with times and sizes, and when an automatic snapshot fails`)}
           {ev('apps', t`Container and VM problems`, t`Unexpected stops, failures to start`)}
           {ev('remote', t`Remote access problems`, t`Failed DDNS updates, certificate renewals or port mappings`)}
           {ev('update', t`Updates and restarts`, t`New updates, updates installed, NAS restarted`)}

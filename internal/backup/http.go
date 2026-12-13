@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"yesnas/internal/httpx"
+	"yesnas/internal/i18n"
 )
 
 func (s *Service) Routes(mux *http.ServeMux) {
@@ -17,12 +18,12 @@ func (s *Service) Routes(mux *http.ServeMux) {
 			httpx.JSON(w, struct{}{})
 		})
 	}
-	handle("POST /api/v1/backups", func(_ *http.Request, b *json.Decoder) error {
+	handle("POST /api/v1/backups", func(r *http.Request, b *json.Decoder) error {
 		var j Job
 		if err := b.Decode(&j); err != nil {
 			return err
 		}
-		return s.put(j)
+		return s.put(j, i18n.Lang(r))
 	})
 	handle("DELETE /api/v1/backups/{id}", func(r *http.Request, _ *json.Decoder) error { return s.remove(r.PathValue("id")) })
 	handle("POST /api/v1/backups/{id}/run", func(r *http.Request, _ *json.Decoder) error {

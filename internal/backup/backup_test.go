@@ -5,10 +5,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"yesnas/internal/events"
+	"yesnas/internal/i18n"
 	"yesnas/internal/sharing"
+	"yesnas/internal/sys"
 )
 
 type fakeVols []sharing.Volume
@@ -41,7 +46,7 @@ func TestCopy(t *testing.T) {
 	d := Dest{Vol: "b", Dir: "Backup"}
 	run := func() []int64 {
 		t.Helper()
-		r, err := s.copyTo(context.Background(), j, d, func(float64) {})
+		r, err := s.copyTo(context.Background(), j, d, func(float64, int64) {})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +78,7 @@ func TestCopy(t *testing.T) {
 	// when storage isn't mounted, existing backups must not be touched
 	*vols = fakeVols{{Pool: "b", Path: b}}
 	j.Mode = "mirror"
-	if _, err := s.copyTo(context.Background(), j, d, func(float64) {}); err == nil || read(at(0, "edit")) != "three" {
+	if _, err := s.copyTo(context.Background(), j, d, func(float64, int64) {}); err == nil || read(at(0, "edit")) != "three" {
 		t.Error("ran without source", err)
 	}
 	*vols = fakeVols{{Pool: "a", Path: a}, {Pool: "b", Path: b}}
@@ -156,7 +161,7 @@ func TestDirect(t *testing.T) {
 	for range 4 {
 		for _, j := range []Job{{ID: "1", Mode: "inc", Versions: 2}, {ID: "2", Mode: "mirror", Versions: 9}, {ID: "3", Mode: "full", Versions: 1}} {
 			j.Srcs = []string{a + "/Photos"}
-			r, err := s.copyTo(t.Context(), j, d, func(float64) {})
+			r, err := s.copyTo(t.Context(), j, d, func(float64, int64) {})
 			if err != nil {
 				t.Fatal(j.ID, err)
 			}
@@ -195,7 +200,7 @@ func TestOrigins(t *testing.T) {
 	j.From = from(j.Srcs, nil, places)
 	run := func() []int64 {
 		t.Helper()
-		r, err := s.copyTo(t.Context(), j, Dest{Vol: "b", Dir: "Backup"}, func(float64) {})
+		r, err := s.copyTo(t.Context(), j, Dest{Vol: "b", Dir: "Backup"}, func(float64, int64) {})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -233,7 +238,7 @@ func TestOrigins(t *testing.T) {
 	}
 	// network storage that isn't mounted is an empty folder and can't be used for backup
 	places[0].Kind = "smb"
-	if _, err := s.copyTo(t.Context(), j, Dest{Vol: "b", Dir: "Backup"}, func(float64) {}); (mounted(a)) != (err == nil) {
+	if _, err := s.copyTo(t.Context(), j, Dest{Vol: "b", Dir: "Backup"}, func(float64, int64) {}); (mounted(a)) != (err == nil) {
 		t.Error("unmounted source", err)
 	}
 	if l := j.versions(root); len(l) != 1 || read(at("Pool 1", l[0])+"/x/f") != "3" {
@@ -270,5 +275,74 @@ func TestFolderZone(t *testing.T) {
 	at := time.Date(2026, 12, 9, 4, 0, 0, 0, time.UTC).UnixMilli()
 	if folder(at) != "20261209-040000" || stamps([]string{"20261209-040000" + ext})[0] != at {
 		t.Error(folder(at))
+	}
+}
+
+func TestPercent(t *testing.T) {
+	for line, want := range map[string]string{
+		"    367,001,600B 100%   1.89GB/s    0:00:00 (xfr#2, to-chk=0/3)": "367,001,600 100",
+		"     52,428,800  14%   1.31GB/s    0:00:00":                      "52,428,800 14",
+		"         32,768B   0%       0B/s    0:00:00  ":                   "32,768 0",
+	} {
+		if m := percent.FindStringSubmatch(line); m == nil || m[1]+" "+m[2] != want {
+			t.Errorf("%q: %q", line, m)
+		}
+	}
+}
+
+func TestSummary(t *testing.T) {
+	start := time.Date(2026, 12, 13, 14, 3, 0, 0, sys.Now().Location()).UnixMilli()
+	r := Run{Time: start, Took: (22*60 + 5) * 1000, State: "ok"}
+	got := r.summary(result{vers: []int64{1, 2, 3}, size: 320e9, sent: 1.2e9})
+	want := "Started at 2026-12-13 14:03, ended at 14:25\nTook 22 min 5 s\nSent 1.2 GB, average 905.7 KB/s\nBackup size 320.0 GB, 3 versions kept"
+	if got != want {
+		t.Errorf("%q", got)
+	}
+	if got := events.Text(i18n.Zh, "照片 → 142 complete · Incremental 1.2 GB, 3 unreadable"); got != "照片 → 142 完成 · 增量 1.2 GB，3 项无法读取" {
+		t.Errorf("%q", got)
+	}
+	if got := events.Text(i18n.Zh, got); strings.Contains(got, "Took") || strings.Contains(got, "Sent") {
+		t.Errorf("not translated: %q", got)
+	}
+	if took(3*3600e3+7*60e3) != "Took 3 h 7 min" || took(400) != "Took 1 s" {
+		t.Error(took(3*3600e3 + 7*60e3))
+	}
+}
+
+// an unfinished backup is written in a visible folder; one left hidden by an older version is carried on there
+func TestWorkFolder(t *testing.T) {
+	if got := (Job{ID: "1", Name: " a/b:c? "}).workName(i18n.Zh); got != "a b c（备份中）"+suffix("1") {
+		t.Errorf("%q", got)
+	}
+	if got := (Job{ID: "1", Name: "Photos"}).workName("en"); got != "Photos (in progress)"+suffix("1") {
+		t.Errorf("%q", got)
+	}
+	a, b := t.TempDir(), t.TempDir()
+	places := fakeVols{{Pool: "a", Path: a, Name: "Pool 1"}, {Pool: "b", Path: b, Name: "b"}}
+	s := &Service{vols: &places}
+	write(t, a+"/x/f", "1")
+	j := Job{ID: "1", Name: "Photos", Mode: "inc", Versions: 2, Srcs: []string{a + "/x"}}
+	j.From = from(j.Srcs, nil, places)
+	j.Work = j.workName("en")
+	at := filepath.Join(b, "Backup", "Pool 1")
+	write(t, at+"/"+hidden+"1/x/old", "left over")
+	var seen []string
+	r, err := s.copyTo(t.Context(), j, Dest{Vol: "b", Dir: "Backup"}, func(float64, int64) {
+		if seen == nil {
+			l, _ := os.ReadDir(at)
+			for _, e := range l {
+				seen = append(seen, e.Name())
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(seen, []string{j.Work}) {
+		t.Error("while running:", seen)
+	}
+	l, _ := os.ReadDir(at)
+	if len(l) != 1 || l[0].Name() != folder(r.vers[0])+suffix("1") || read(filepath.Join(at, l[0].Name(), "x/f")) != "1" {
+		t.Error("after:", l)
 	}
 }

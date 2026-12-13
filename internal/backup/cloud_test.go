@@ -66,7 +66,7 @@ func TestCloud(t *testing.T) {
 	d := Dest{Vol: "n", Dir: dir}
 	defer func() { // a folder with something in it is visible
 		write(t, src+"/x", "x")
-		if _, err := s.copyTo(t.Context(), Job{ID: "2", From: map[string]string{src: "Pool 1"}, Srcs: []string{src}, Mode: "inc", Versions: 1}, Dest{Vol: "n", Dir: dir + "/direct"}, func(float64) {}); err != nil {
+		if _, err := s.copyTo(t.Context(), Job{ID: "2", From: map[string]string{src: "Pool 1"}, Srcs: []string{src}, Mode: "inc", Versions: 1}, Dest{Vol: "n", Dir: dir + "/direct"}, func(float64, int64) {}); err != nil {
 			t.Error(err)
 		}
 		if n, err := s.tryCloud(&s.Net()[0], dir+"/direct"); err != nil || !slices.Contains(n, latest) {
@@ -75,7 +75,7 @@ func TestCloud(t *testing.T) {
 	}()
 	run := func() []int64 {
 		t.Helper()
-		r, err := s.copyTo(t.Context(), j, d, func(float64) {})
+		r, err := s.copyTo(t.Context(), j, d, func(float64, int64) {})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +90,7 @@ func TestCloud(t *testing.T) {
 		}
 		defer c.close()
 		to := t.TempDir()
-		if err := c.restore(t.Context(), ver, "Photos", to, func(float64) {}); err != nil {
+		if err := c.restore(t.Context(), ver, "Photos", to, func(float64, int64) {}); err != nil {
 			t.Error(err)
 		}
 		for f, text := range want {
@@ -164,7 +164,7 @@ func TestCloud(t *testing.T) {
 	}
 	// on restore, what is already identical is not downloaded again
 	to := t.TempDir()
-	_ = c.restore(t.Context(), v[0], "Photos", to, func(float64) {})
+	_ = c.restore(t.Context(), v[0], "Photos", to, func(float64, int64) {})
 	i, _ := os.Stat(to + "/new")
 	o, _ := os.Stat(src + "/new")
 	if !i.ModTime().Equal(o.ModTime()) {
@@ -188,16 +188,16 @@ func TestCloudResume(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
 	from := []origin{{src, "x", 0}}
-	if _, err := c.backup(ctx, from, "inc", 3, func(float64) {}); err == nil {
+	if _, err := c.backup(ctx, from, "inc", 3, func(float64, int64) {}); err == nil {
 		t.Fatal("not stopped")
 	}
 	t.Setenv("RCLONE_BWLIMIT", "off")
-	r, err := c.backup(t.Context(), from, "inc", 3, func(float64) {})
+	r, err := c.backup(t.Context(), from, "inc", 3, func(float64, int64) {})
 	if err != nil || len(r.vers) != 1 || !strings.Contains(r.note, "6.3 MB") && !strings.Contains(r.note, "3.1 MB") {
 		t.Fatal("did not continue", r, err)
 	}
 	to := t.TempDir()
-	if err := c.restore(t.Context(), r.vers[0], "x", to, func(float64) {}); err != nil || read(to+"/b") != strings.Repeat("b", 3<<20) {
+	if err := c.restore(t.Context(), r.vers[0], "x", to, func(float64, int64) {}); err != nil || read(to+"/b") != strings.Repeat("b", 3<<20) {
 		t.Fatal(err)
 	}
 }

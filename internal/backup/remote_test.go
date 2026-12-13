@@ -22,7 +22,7 @@ func TestRemote(t *testing.T) {
 		var r result
 		for range 2 {
 			var err error
-			if r, err = s.copyTo(context.Background(), j, Dest{Vol: "n", Dir: "Backup"}, func(float64) {}); err != nil {
+			if r, err = s.copyTo(context.Background(), j, Dest{Vol: "n", Dir: "Backup"}, func(float64, int64) {}); err != nil {
 				t.Fatal(kind, err)
 			}
 		}

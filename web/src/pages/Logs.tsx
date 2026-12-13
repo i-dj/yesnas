@@ -446,7 +446,7 @@ function Row({ e, q, onMute }: { e: SysEvent; q: string; onMute: () => void }) {
       </span>
       <span className={cn('min-w-0 font-sans text-[13px] break-words', e.level === 'error' ? 'text-red-300' : e.level === 'warn' ? 'text-orange-300' : 'text-ink-2')}>
         <Highlight text={tidy(e.msg)} q={q} />
-        {e.hint && <span className="mt-0.5 block text-xs leading-5 text-sub">{e.hint}</span>}
+        {e.hint && <span className="mt-0.5 block text-xs leading-5 whitespace-pre-line text-sub">{e.hint}</span>}
       </span>
       <button type="button" onClick={onMute} className="hidden font-sans text-xs text-mute opacity-0 transition-opacity group-hover:opacity-100 hover:text-ink focus-visible:opacity-100 sm:block">
         {t`Mute`}

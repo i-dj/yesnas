@@ -13,7 +13,7 @@ import (
 
 func TestPick(t *testing.T) {
 	var cfg Config
-	cfg.Events.Login = true
+	cfg.Events.Login, cfg.Events.Backup = true, true
 	for _, c := range []struct {
 		level       events.Level
 		source, msg string
@@ -25,6 +25,10 @@ func TestPick(t *testing.T) {
 		{events.OK, "Accounts", "Created admin dj", false, false},
 		{events.Info, "System", "3 system updates are available", false, false},
 		{events.Error, "Containers", "x", false, false},
+		{events.Info, "Backup", "Started backing up Photos", true, false},
+		{events.OK, "Backup", "Photos → Pool 2 complete · Incremental 1.2 GB", true, false},
+		{events.Error, "Backup", "Photos → Pool 2 failed: Stopped", true, false},
+		{events.Info, "Backup", "Created task Photos", false, false},
 	} {
 		m, ok := pick(cfg, events.Event{Level: c.level, Source: c.source, Message: c.msg})
 		if ok != c.ok || ok && m.Urgent != c.urgent {

@@ -38,7 +38,7 @@ type Config struct {
 	Lang   string `json:"lang,omitempty"`
 	Events struct {
 		Disk     bool `json:"disk"`
-		Backup   bool `json:"backup"`
+		Backup   bool `json:"backup"` // backups starting, finishing or failing, and failed snapshots
 		Login    bool `json:"login"`
 		Update   bool `json:"update"`
 		Security bool `json:"security"` // intrusion, virus, ransomware, bans; severe ones are always pushed
@@ -204,7 +204,10 @@ func pick(cfg Config, e events.Event) (m Message, ok bool) {
 		return m, m.Urgent || bad && cfg.Events.Security
 	case "Weekly report": // only if turned on in AI analysis
 		return m, true
-	case "Backup", "Snapshots":
+	case "Backup":
+		run := bad || strings.HasPrefix(e.Message, "Started backing up ") || strings.Contains(e.Message, " complete · ")
+		return m, run && cfg.Events.Backup
+	case "Snapshots":
 		return m, bad && cfg.Events.Backup
 	case "Containers", "Virtual machines":
 		return m, bad && cfg.Events.Apps

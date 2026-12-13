@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -127,10 +128,19 @@ func (s *Service) Record(level Level, source, msg string) {
 
 // RecordAt is like Record, for things learned later; t is the time it happened, in milliseconds.
 func (s *Service) RecordAt(t int64, level Level, source, msg string) {
+	s.record(t, level, source, msg, "")
+}
+
+// RecordNote is like Record, with details shown under the message, one per line; for a problem the cause found comes first.
+func (s *Service) RecordNote(level Level, source, msg, note string) {
+	s.record(time.Now().UnixMilli(), level, source, msg, note)
+}
+
+func (s *Service) record(t int64, level Level, source, msg, note string) {
 	if s.muted.has(source, msg) {
 		return
 	}
-	e := Event{T: t, Level: level, Source: source, Message: msg, Actor: actor()}
+	e := Event{T: t, Level: level, Source: source, Message: msg, Hint: note, Actor: actor()}
 	if s.Explain == nil || level != Warn && level != Error {
 		s.emit(e)
 		return
@@ -139,7 +149,9 @@ func (s *Service) RecordAt(t int64, level Level, source, msg string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		e.Hint = s.Explain(ctx, e)
+		if why := s.Explain(ctx, e); why != "" {
+			e.Hint = strings.TrimSpace(why + "\n" + note)
+		}
 		s.emit(e)
 	}()
 }

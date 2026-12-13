@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"os"
@@ -92,7 +93,7 @@ type part struct {
 func (j Job) parts(root string) []*part {
 	out := []*part{}
 	for i, p := range j.Srcs {
-		at, work := filepath.Join(root, j.From[p]), ".partial-"+j.ID // reuse after an interruption next time
+		at, work := filepath.Join(root, j.From[p]), cmp.Or(j.Work, hidden+j.ID) // reuse after an interruption next time
 		if j.tag() == "" {
 			at, work = root, "partial"
 		}
