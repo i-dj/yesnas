@@ -1,5 +1,6 @@
 import { useMinute } from '../lib/hooks'
 import { Activity } from './home/Activity'
+import { Alerts } from './home/Alerts'
 import { AppTiles } from './home/AppTiles'
 import { Overview } from './home/Overview'
 import { ResourceMonitor } from './home/ResourceMonitor'
@@ -10,6 +11,7 @@ export function Home() {
   useMinute()
   return (
     <main className="page pb-14 md:pb-16 lg:pb-20">
+      <Alerts />
       <Overview />
       <ResourceMonitor />
       <AppTiles />
