@@ -348,13 +348,14 @@ func (s *Service) view() view {
 	return v
 }
 
-// viewFor is the view translated into the request's language: health check, alerts and ban reasons are text written by the backend.
+// viewFor is the view translated into the request's language: health check, alerts and ban reasons are text the backend writes in English;
+// filled-in names and numbers are matched too, so "nas-1 became an admin" turns into Chinese like the rest.
 func (s *Service) viewFor(r *http.Request) view {
 	v, lang := s.view(), i18n.Lang(r)
-	if lang == i18n.Zh {
+	if lang != i18n.Zh {
 		return v
 	}
-	t := func(x string) string { return i18n.T(lang, x) }
+	t := func(x string) string { return events.Text(lang, x) }
 	if v.Check != nil {
 		c := *v.Check
 		c.Items = slices.Clone(c.Items)

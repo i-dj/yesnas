@@ -3,6 +3,9 @@ package security
 import (
 	"strings"
 	"testing"
+
+	"yesnas/internal/events"
+	"yesnas/internal/i18n"
 )
 
 func TestDiff(t *testing.T) {
@@ -53,5 +56,18 @@ func TestPlace(t *testing.T) {
 	}
 	if place("2001:db8:1:2::5") != place("2001:db8:1:ffff::1") {
 		t.Fatal("ipv6")
+	}
+}
+
+// Alerts are written in English and shown in Chinese on a Chinese page, names and numbers included.
+func TestAlertsInChinese(t *testing.T) {
+	for en, zh := range map[string]string{
+		"nas-1 became an admin":          "nas-1 成了管理员",
+		"Port 18190 opened":              "新开了端口 18190",
+		"Suspicious program running: st": "可疑程序在运行：st",
+	} {
+		if got := events.Text(i18n.Zh, en); got != zh {
+			t.Errorf("%q → %q, want %q", en, got, zh)
+		}
 	}
 }

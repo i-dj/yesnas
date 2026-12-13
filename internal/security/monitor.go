@@ -205,7 +205,7 @@ func diff(b *Base, x *Snapshot, seen map[string]bool) []Alert {
 			out = append(out, Alert{Kind: "account", Key: a.Name, Level: "bad", Title: a.Name + " has the same privileges as root", Text: "An account with UID 0 can do anything. Normally only root has it"})
 		case !ok && a.Login && !a.Ours: // an account with SSH enabled on the Users page was added by the user, no alert needed
 			out = append(out, Alert{Kind: "account", Key: a.Name, Level: "warn", Title: "New login account detected", Subject: a.Name, Text: "If you didn't authorize it, disable the account and check the activity log."})
-		case a.Admin && (!ok || !old.Admin):
+		case a.Admin && (!ok || !old.Admin) && !a.Ours: // an admin made on the Users page is YesNAS's own account, no alert needed
 			out = append(out, Alert{Kind: "account", Key: a.Name, Level: "warn", Title: a.Name + " became an admin", Text: "Added to the sudo group and can get full privileges"})
 		}
 	}
