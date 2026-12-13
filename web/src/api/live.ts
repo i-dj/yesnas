@@ -57,25 +57,32 @@ export async function loadMetrics(range: Range) {
   })
 }
 
-function connect() {
+/** Apply one pushed message; a connection that opens again also refreshes the live chart and checks for a new version */
+function receive(topic: string, data: string) {
+  if (topic === ':open') {
+    offline.set(false)
+    loadMetrics('live')
+    void checkFresh()
+  } else if (topic === ':down') offline.set(true)
+  else TOPICS[topic]?.(JSON.parse(data) as never)
+}
+
+/** One connection to the server; every message goes to tell */
+function connect(tell: (topic: string, data: string) => void) {
   let source: EventSource
   let timer = 0
   const open = () => {
     source = new EventSource('/api/v1/stream')
-    source.onopen = () => {
-      offline.set(false)
-      loadMetrics('live')
-      void checkFresh()
-    }
+    source.onopen = () => tell(':open', '')
     source.onerror = () => {
-      offline.set(true)
+      tell(':down', '')
       // The browser reconnects by itself on ordinary disconnects; it gives up when the server returns an error, so take over here
       if (source.readyState === EventSource.CLOSED) {
         timer = window.setTimeout(open, RETRY)
         loadAccount() // Could also be that the login expired
       }
     }
-    for (const [topic, apply] of Object.entries(TOPICS)) source.addEventListener(topic, (e) => apply(JSON.parse(e.data) as never))
+    for (const topic of Object.keys(TOPICS)) source.addEventListener(topic, (e) => tell(topic, e.data))
   }
   open()
   return () => {
@@ -84,13 +91,55 @@ function connect() {
   }
 }
 
-/** Keep the connection while the page is open; disconnect when in the background, so the server saves effort too */
+/**
+ * All tabs of this page share one connection: a browser allows only 6 connections to one address, and with a connection per tab,
+ * a few open tabs leave none for uploads and other requests, which then wait forever.
+ * The first tab holds the connection and passes every message on to the others; when it closes, another tab takes over.
+ */
+function share() {
+  const channel = new BroadcastChannel('yesnas-live')
+  /** The latest message of each topic, for tabs opened later */
+  const last = new Map<string, string>()
+  let lead = false
+  let quit: (() => void) | undefined
+  let release = () => {}
+  channel.onmessage = (e: MessageEvent<{ topic?: string; data?: string; hello?: boolean }>) => {
+    const m = e.data
+    if (m.hello) {
+      if (lead) last.forEach((data, topic) => channel.postMessage({ topic, data }))
+    } else if (!lead && m.topic) receive(m.topic, m.data ?? '')
+  }
+  const ask = new AbortController()
+  void navigator.locks
+    .request('yesnas-live', { signal: ask.signal }, () => {
+      lead = true
+      quit = connect((topic, data) => {
+        if (!topic.startsWith(':')) last.set(topic, data)
+        receive(topic, data)
+        channel.postMessage({ topic, data })
+      })
+      // Held until this tab closes or stops sharing
+      return new Promise<void>((done) => (release = done))
+    })
+    .catch(() => {})
+  // A tab that isn't first asks for what has been pushed so far
+  channel.postMessage({ hello: true })
+  return () => {
+    ask.abort()
+    quit?.()
+    release()
+    channel.close()
+  }
+}
+
+/** Keep the connection while the page is open. Tabs share one when the browser can; otherwise each tab connects while it is in front */
 export function useLive() {
   useEffect(() => {
+    if ('locks' in navigator && 'BroadcastChannel' in window) return share()
     let close: (() => void) | undefined
     const sync = () => {
       if (document.hidden) close = void close?.()
-      else close ??= connect()
+      else close ??= connect(receive)
     }
     sync()
     document.addEventListener('visibilitychange', sync)

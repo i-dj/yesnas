@@ -43,7 +43,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		}
 		space := make(chan uint64, 1) // a cloud drive's free space also has to be asked of the other side; ask at the same time
 		go func() { space <- free(dir) }()
-		list, err := s.list(r.Context(), dir)
+		list, err := s.list(r.Context(), dir, r.URL.Query().Get("hidden") == "1")
 		if err != nil {
 			httpx.Fail(w, http.StatusNotFound, err.Error())
 			return

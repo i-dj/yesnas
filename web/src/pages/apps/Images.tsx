@@ -119,8 +119,14 @@ export function Images({ images, cts, onCreate, onPull }: { images: Image[]; cts
 
 const POPULAR = ['nginx:alpine', 'mariadb:11', 'grafana/grafana', 'prom/prometheus', 'linuxserver/sonarr']
 
-/** With a tag or registry address it is a full image name, no need to search */
-const searchable = (q: string) => q.length > 1 && !/[:@]|^[^/]*\.[^/]*\//.test(q)
+/** An image name and its tag or digest: nginx:alpine is nginx and :alpine */
+const split = (q: string) => {
+  const at = q.search(/[:@]/)
+  return at < 0 ? { name: q, tag: '' } : { name: q.slice(0, at), tag: q.slice(at) }
+}
+
+/** Docker Hub names are searched, also with a tag; one with a registry address (ghcr.io/...) is pulled as typed */
+const searchable = (q: string) => split(q).name.length > 1 && !/^[^/]*\.[^/]*\//.test(q)
 
 /** Search Docker Hub after typing pauses; undefined means searching, null means the search failed */
 function useHub(q: string) {
@@ -150,10 +156,12 @@ export function PullDialog({ at, images, onClose }: { at: string | null; images:
     if (at != null) type(at)
   }, [at])
   const term = q.trim()
-  const found = useHub(at == null ? '' : term)
-  const ref = pick || term
+  const { name, tag } = split(term)
+  const found = useHub(at == null ? '' : name)
+  /** A result chosen keeps the tag typed */
+  const ref = pick ? pick + tag : term
   /** Still searching, or results found but none chosen */
-  const choosing = searchable(term) && (found === undefined || (!!found?.length && !found.some((f) => f.name === ref)))
+  const choosing = searchable(term) && (found === undefined || (!!found?.length && !found.some((f) => f.name + tag === ref)))
   const error = !ref ? t`Enter an image name` : !/^[a-z0-9][a-z0-9._/:-]*?(:[\w.-]+)?$/.test(ref) ? t`Image names can only use lowercase letters, numbers and . _ / : -` : ''
   const local = new Set(images.flatMap((i) => i.tags.map((t) => t.slice(0, t.lastIndexOf(':')))))
   const submit = async () => {
@@ -202,13 +210,19 @@ export function PullDialog({ at, images, onClose }: { at: string | null; images:
                   key={f.name}
                   type="button"
                   role="radio"
-                  aria-checked={ref === f.name}
+                  aria-checked={ref === f.name + tag}
                   onClick={() => setPick(f.name)}
-                  className={cn('flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors hover:bg-tint/[0.04]', ref === f.name && 'bg-tint/[0.08] hover:bg-tint/[0.08]')}
+                  className={cn(
+                    'flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors hover:bg-tint/[0.04]',
+                    ref === f.name + tag && 'bg-tint/[0.08] hover:bg-tint/[0.08]',
+                  )}
                 >
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2">
-                      <span className="truncate font-mono text-[13px]">{f.name}</span>
+                      <span className="truncate font-mono text-[13px]">
+                        {f.name}
+                        {tag && <span className="text-sub">{tag}</span>}
+                      </span>
                       {f.official && <Badge tone="info">{t`Official`}</Badge>}
                       {local.has(f.name) && <Badge>{t`Downloaded`}</Badge>}
                     </span>

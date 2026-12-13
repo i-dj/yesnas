@@ -2,6 +2,7 @@ import type { Dict } from '../../lib/i18n'
 
 /** Chinese: default folder names for app data in a storage pool (lib/catalog.ts) */
 export default {
+  'Show hidden files': '显示隐藏文件',
   'Movies@folder': '影视',
   'Photos@folder': '照片',
   'Music@folder': '音乐',

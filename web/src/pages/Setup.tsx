@@ -399,7 +399,8 @@ const diskInfo = (d: SetupDisk) => [d.serial && `SN ${d.serial}`, d.temp > 0 && 
 const eraseNote = (d: SetupDisk) => (d.empty ? '' : d.old?.what ? t`${d.old.what}, will be erased` : t`Existing data will be erased`)
 
 /** When the system goes on an internal drive, the name of the storage pool on it */
-const SYSTEM = t`System Drive`
+/** The label of the pool made when installing: kept in English on the drive, and shown in the viewer's language */
+const SYSTEM = 'System drive'
 
 /** Internal system drive: pick a drive. One with YesNAS installed can just have its system updated, keeping everything on it */
 function DiskPage({ info, onBack, onNext }: { info: SetupInfo; onBack: () => void; onNext: (c: Choice) => void }) {

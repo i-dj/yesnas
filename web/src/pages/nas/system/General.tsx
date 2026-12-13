@@ -252,7 +252,7 @@ function InstallDrive({ kept, onClose }: { kept: boolean; onClose: () => void })
     if (!picked) return
     setErr('')
     try {
-      await toDrive(picked.id, t`System Drive`, kept ? rest : true)
+      await toDrive(picked.id, 'System drive', kept ? rest : true)
       setJob({ mode: 'disk', steps: ['prepare', 'copy', 'save'], step: 0, pct: 0, done: false })
     } catch (e) {
       setErr((e as Error).message)

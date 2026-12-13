@@ -17,6 +17,9 @@ func (s *Service) place() string {
 	return s.base()
 }
 
+// Place is the Docker folder: where apps keep their data, with the images in a hidden folder inside.
+func (s *Service) Place() string { return s.place() }
+
 // base is the default location when no other directory is chosen.
 func (s *Service) base() string { return cmp.Or(s.kept(), filepath.Clean(s.root)) }
 

@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -14,18 +15,34 @@ func defaultName(name string) bool {
 	return name == "System drive" || name == "Encrypted partition" || strings.HasSuffix(name, " partition")
 }
 
+// systemPool is the label of the pool made when installing, with the number added when the name was taken: System drive, System drive 2.
+// Earlier versions wrote it in Chinese (written here as code points, so the source stays English).
+var systemPool = regexp.MustCompile(`^(System drive|System Drive|\x{7cfb}\x{7edf}\x{76d8})( \d+)?$`)
+
+// poolName shows a system-given pool name in lang.
+func poolName(lang, name string) string {
+	if m := systemPool.FindStringSubmatch(name); m != nil {
+		return i18n.T(lang, "System drive") + m[2]
+	}
+	if lang == i18n.Zh && defaultName(name) {
+		return i18n.T(lang, name)
+	}
+	return name
+}
+
 // LayoutIn translates the human-readable text in l to lang: what is being done, reasons, drive warnings and existing contents, and system-given storage pool names.
 func LayoutIn(lang string, l Layout) Layout {
+	l.Pools = slices.Clone(l.Pools)
+	for i := range l.Pools {
+		l.Pools[i].Name = poolName(lang, l.Pools[i].Name)
+	}
 	if lang != i18n.Zh {
 		return l
 	}
-	l.Disks, l.Pools = slices.Clone(l.Disks), slices.Clone(l.Pools)
+	l.Disks = slices.Clone(l.Disks)
 	for i := range l.Pools {
 		p := &l.Pools[i]
 		p.Doing, p.Why = i18n.T(lang, p.Doing), i18n.T(lang, p.Why)
-		if defaultName(p.Name) {
-			p.Name = i18n.T(lang, p.Name)
-		}
 	}
 	for i := range l.Disks {
 		d := &l.Disks[i]
@@ -45,14 +62,9 @@ func LayoutIn(lang string, l Layout) Layout {
 
 // VolumesIn translates system-given mount names (system drive etc.) to lang
 func VolumesIn(lang string, list []Volume) []Volume {
-	if lang != i18n.Zh {
-		return list
-	}
 	list = slices.Clone(list)
 	for i := range list {
-		if defaultName(list[i].Name) {
-			list[i].Name = i18n.T(lang, list[i].Name)
-		}
+		list[i].Name = poolName(lang, list[i].Name)
 	}
 	return list
 }

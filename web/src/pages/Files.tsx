@@ -116,6 +116,9 @@ export function Files() {
   // don't record while it's unknown where "My files" is, to avoid flashing the top level first after a refresh
   useEffect(() => void (h && (last.current = { place, cwd })), [place, cwd, h])
   const [view, setView] = useState<'list' | 'grid'>(() => (localStorage.getItem('files.view') === 'grid' ? 'grid' : 'list'))
+  /** Also list hidden files and the folders the system keeps */
+  const [hid, setHid] = useState(() => localStorage.getItem('files.hidden') === '1')
+  const showHidden = (on: boolean) => (localStorage.setItem('files.hidden', on ? '1' : '0'), setHid(on))
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<{ by: Sort; down: boolean } | null>(null)
   const [sel, setSel] = useState<Set<string>>(new Set())
@@ -144,13 +147,16 @@ export function Files() {
   useEffect(() => void loadHome(), [running])
   const want = useRef(to)
   want.current = to
-  const load = useCallback(async (path: string) => {
-    if (path)
-      await listDir(path).then(
-        (d) => path === want.current && (setDir(d), setFail({ path: '', why: '' })),
-        (e: Error) => path === want.current && (setDir(null), setFail({ path, why: e.message })),
-      )
-  }, [])
+  const load = useCallback(
+    async (path: string) => {
+      if (path)
+        await listDir(path, hid).then(
+          (d) => path === want.current && (setDir(d), setFail({ path: '', why: '' })),
+          (e: Error) => path === want.current && (setDir(null), setFail({ path, why: e.message })),
+        )
+    },
+    [hid],
+  )
   // after any change home is updated, and the current folder re-reads with it
   useEffect(() => void load(to), [to, h, load])
   const [fresh, setFresh] = useState(false)
@@ -439,9 +445,9 @@ export function Files() {
       width: 'minmax(0,1fr)',
       cell: (e) => (
         <div className="flex min-w-0 items-center gap-3">
-          <span className="size-8 shrink-0">{doing.has(idOf(e)) ? <Busy /> : <FileThumb key={e.path} e={e} live={place !== 'trash'} small />}</span>
+          <span className={cn('size-8 shrink-0', e.hidden && 'opacity-50')}>{doing.has(idOf(e)) ? <Busy /> : <FileThumb key={e.path} e={e} live={place !== 'trash'} small />}</span>
           <span className="min-w-0">
-            <span className="block truncate text-sm max-md:text-[17px]">{e.name}</span>
+            <span className={cn('block truncate text-sm max-md:text-[17px]', e.hidden && 'text-sub')}>{e.name}</span>
             <span className="mt-0.5 block truncate text-xs max-md:text-[13px] text-sub sm:hidden">
               {[meta(e), !atTop && ago(place === 'trash' ? (e.deleted ?? e.modified) : e.modified)].filter(Boolean).join(' · ')}
             </span>
@@ -498,6 +504,7 @@ export function Files() {
         ]),
     { label: t`Refresh`, icon: ICON.refresh, safe: true, onSelect: () => void refresh() },
     { label: view === 'list' ? t`Grid` : t`List`, icon: view === 'list' ? ICON.grid : ICON.list, safe: true, onSelect: () => setLook(view === 'list' ? 'grid' : 'list') },
+    { label: t`Show hidden files`, icon: ICON.eye, safe: true, hint: hid ? '✓' : undefined, onSelect: () => showHidden(!hid) },
     ...(atTop
       ? []
       : [{ divider: true as const }, ...sorts.map((o) => ({ label: o.name, safe: true, hint: shown?.by === o.id ? '✓' : undefined, onSelect: () => setSort({ by: o.id, down: DOWN[o.id] }) }))]),
@@ -635,6 +642,16 @@ export function Files() {
             >
               <Icon d={ICON.refresh} size={14} stroke={1.8} className={cn(fresh && 'animate-spin')} />
             </button>
+            <button
+              type="button"
+              title={t`Show hidden files`}
+              aria-label={t`Show hidden files`}
+              aria-pressed={hid}
+              onClick={() => showHidden(!hid)}
+              className={cn('flex size-[34px] items-center justify-center rounded-md border border-edge transition-colors', hid ? 'bg-track text-ink' : 'bg-field text-sub hover:text-ink')}
+            >
+              <Icon d={ICON.eye} size={14} stroke={1.8} />
+            </button>
             <div className="flex rounded-md border border-edge bg-field p-0.5">
               {(['list', 'grid'] as const).map((v) => (
                 <button
@@ -731,7 +748,7 @@ export function Files() {
                           <span className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-md bg-tint/[0.03]">
                             {doing.has(idOf(e)) ? <Busy /> : <FileThumb key={e.path} e={e} live={place !== 'trash'} />}
                           </span>
-                          <span className="mt-2.5 block truncate text-[13px]">{e.name}</span>
+                          <span className={cn('mt-2.5 block truncate text-[13px]', e.hidden && 'text-sub')}>{e.name}</span>
                           <span className="mt-0.5 block font-mono text-[11px] text-mute">{meta(e)}</span>
                         </button>
                         {!atTop && (

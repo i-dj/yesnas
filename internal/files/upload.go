@@ -266,7 +266,8 @@ func (b *batch) progress(now time.Time, every time.Duration) tasks.Progress {
 		out.Pct = float64(got) / float64(total) * 100
 	}
 	if out.Paused = now.Sub(time.UnixMilli(b.At)) > quiet; out.Paused {
-		b.speed = 0
+		// nobody paused it: the page that sends the files has stopped, such as a tab put to sleep or a lost connection
+		out.Wait, b.speed = "Waiting for the browser to send data", 0
 	} else if b.speed > 1 {
 		out.Speed = uint64(b.speed)
 		if left := float64(total-got) / b.speed; left < 7*86400 { // the value computed at the start or when about to drop is unreliable

@@ -54,6 +54,7 @@ type Entry struct {
 	Modified int64  `json:"modified"` // milliseconds
 	Shared   bool   `json:"shared"`
 	Starred  bool   `json:"starred"`
+	Hidden   bool   `json:"hidden,omitempty"`  // a hidden file or a folder the system keeps, listed only when asked
 	ID       string `json:"id,omitempty"`      // ID in the trash
 	Deleted  int64  `json:"deleted,omitempty"` // deletion time
 	At       string `json:"at,omitempty"`      // location in the trash
@@ -112,6 +113,7 @@ type Service struct {
 	Changed         func()                                                 // files changed
 	Users           func() []string                                        // names of all users
 	PersonalChanged func()                                                 // the personal folder location changed; shares must follow
+	SystemDirs      func() []string                                        // folders the system keeps its own data in, such as the Docker folder
 
 	store  *settings.Store
 	shares Shares
@@ -299,20 +301,45 @@ func count(dir string) int {
 
 func hidden(name string) bool { return strings.HasPrefix(name, ".") || name == "lost+found" }
 
-func (s *Service) list(ctx context.Context, dir string) ([]Entry, error) {
+// systemDirs are the folders the system keeps its own data in: the one holding everyone's personal folders, and the Docker folder.
+// They are changed from settings, so Files hides them like hidden files.
+func (s *Service) systemDirs() []string {
+	dirs := []string{s.personalBase()}
+	if s.SystemDirs != nil {
+		dirs = append(dirs, s.SystemDirs()...)
+	}
+	for i, d := range dirs {
+		if d != "" {
+			dirs[i] = filepath.Clean(d)
+		}
+	}
+	return dirs
+}
+
+// list reads dir. Hidden files and system folders are left out, or with all listed and marked hidden; the trash and lost+found are never listed.
+func (s *Service) list(ctx context.Context, dir string, all bool) ([]Entry, error) {
 	names, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, plain(err)
 	}
-	m, out := s.marks(ctx), []Entry{}
-	if steady.Holds(dir) {
-		return soon(slices.DeleteFunc(names, func(d fs.DirEntry) bool { return hidden(d.Name()) }), func(d fs.DirEntry) (Entry, error) { return m.entry(filepath.Join(dir, d.Name())) }), nil
+	sys := s.systemDirs()
+	secret := func(name string) bool { return hidden(name) || slices.Contains(sys, filepath.Join(dir, name)) }
+	names = slices.DeleteFunc(names, func(d fs.DirEntry) bool {
+		n := d.Name()
+		return n == trashName || n == "lost+found" || !all && secret(n)
+	})
+	m := s.marks(ctx)
+	read := func(d fs.DirEntry) (Entry, error) {
+		e, err := m.entry(filepath.Join(dir, d.Name()))
+		e.Hidden = secret(d.Name())
+		return e, err
 	}
+	if steady.Holds(dir) {
+		return soon(names, read), nil
+	}
+	out := []Entry{}
 	for _, d := range names {
-		if hidden(d.Name()) {
-			continue
-		}
-		if e, err := m.entry(filepath.Join(dir, d.Name())); err == nil { // broken links are not shown
+		if e, err := read(d); err == nil { // broken links are not shown
 			out = append(out, e)
 		}
 	}
@@ -397,6 +424,12 @@ func (s *Service) movable(path string) error {
 	}
 	if holds(s.exe) {
 		return errors.New("YesNAS itself is installed in this folder")
+	}
+	// the folder holding everyone's personal folders, and the folders the system keeps data in: deleting them by mistake breaks apps or accounts
+	for _, d := range s.systemDirs() {
+		if d != "" && holds(d) {
+			return fmt.Errorf("The system uses %s. Change its location in Settings", filepath.Base(d))
+		}
 	}
 	return nil
 }

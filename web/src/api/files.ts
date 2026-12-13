@@ -15,6 +15,8 @@ export type Entry = {
   modified: number
   shared: boolean
   starred: boolean
+  /** A hidden file or a folder the system keeps, listed only when asked */
+  hidden?: boolean
   id?: string
   deleted?: number
   /** Location in the trash */ at?: string
@@ -60,7 +62,7 @@ export const home = createStore<Home | null>(null)
 export const loadHome = () => request<Home>(`${API}/home`).then(home.set, () => {})
 /** Which folder to enter when opening a storage pool: the system drive opens the one for user files, same as the "Files" sidebar */
 export const poolFolder = (p: { system?: boolean; mount: string }) => (p.system && home.get()?.places.find((x) => x.kind === 'system')?.path) || p.mount
-export const listDir = (path: string) => request<Listing>(`${API}?path=${encodeURIComponent(path)}`)
+export const listDir = (path: string, hidden = false) => request<Listing>(`${API}?path=${encodeURIComponent(path)}${hidden ? '&hidden=1' : ''}`)
 /** Total size of all files in the folder */
 export const dirSize = (path: string) => request<{ size: number; files: number }>(`${API}/size?path=${encodeURIComponent(path)}`)
 

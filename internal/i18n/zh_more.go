@@ -26,6 +26,8 @@ func init() {
 		"Updated the system on drive %s":                                                       "已更新硬盘 %s 上的系统",
 		"The system is saved on a storage pool on this drive, so it can't be formatted":        "当前系统保存在这块硬盘的存储池上，不能格式化",
 		"The pool uses the whole drive and has no partition table":                             "存储池占用整盘，且无分区表",
+		"The system uses %s. Change its location in Settings":                                  "系统正在使用 %s，请在设置中更改位置",
+		"Waiting for the browser to send data":                                                 "等待浏览器发送数据",
 		"The system isn't saved on this drive":                                                 "系统没有保存在这块硬盘上",
 		"Only a Btrfs pool on one partition, not encrypted, can make room for the system":      "只有单个分区、未加密的 Btrfs 存储池才能腾出空间装系统",
 		"Only an internal drive with a GPT partition table can make room for the system":       "只有使用 GPT 分区表的内置硬盘才能腾出空间装系统",
