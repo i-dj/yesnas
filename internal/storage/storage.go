@@ -50,6 +50,7 @@ type Service struct {
 	tasks   Tasks
 	prober  prober
 	current atomic.Pointer[[]Volume]
+	sent    bool // the list has been published once; with no storage pools it never changes, and the page waits for it
 	layout  atomic.Pointer[Layout]
 	changed chan struct{}
 	usb     usbState
@@ -123,9 +124,10 @@ func (s *Service) refresh() {
 		}
 	}
 	prev := *s.current.Swap(&next)
-	if slices.Equal(prev, next) {
+	if s.sent && slices.Equal(prev, next) {
 		return
 	}
+	s.sent = true
 	s.pub.Publish(topic, next)
 	s.warn(prev, next)
 }
