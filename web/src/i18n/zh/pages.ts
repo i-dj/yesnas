@@ -189,8 +189,6 @@ export default {
   'New text file': '新建文本文件',
   Paste: '粘贴',
   'External storage': '移动存储',
-  '{0} is rebuilding · {1}%': '{0} 正在重建 · {1}%',
-  "Data is still accessible. Redundancy comes back when the rebuild finishes; don't remove any drives until then.": '数据仍可访问。重建完成后将恢复冗余保护，在此之前请不要拔出任何硬盘。',
   '{0} is degraded': '{0} 降级',
   "A drive has failed or is missing. Data is still accessible, but there's no redundancy left. Replace the drive soon.": '有硬盘故障或缺失。数据仍可访问，但已失去冗余保护，请尽快更换硬盘。',
   'Drive {0} is about to fail': '硬盘 {0} 即将故障',
