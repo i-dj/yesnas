@@ -157,16 +157,6 @@ export function Pools({ layout, page }: { layout: Layout; page?: string }) {
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">{local.map(poolCard)}</div>
       </section>
 
-      {/* Pools on USB drives in a group of their own: they come and go, and are ejected rather than deleted */}
-      {usb.length > 0 && (
-        <section>
-          <h2 className="mb-4 text-[15px] font-medium tracking-tight">
-            {t`External storage`} <span className="ml-1 font-normal text-mute">{usb.length}</span>
-          </h2>
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">{usb.map(poolCard)}</div>
-        </section>
-      )}
-
       <section>
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-[15px] font-medium tracking-tight">
@@ -257,6 +247,16 @@ export function Pools({ layout, page }: { layout: Layout; page?: string }) {
           </button>
         )}
       </section>
+
+      {/* Pools on USB drives in a group of their own: they come and go, and are ejected rather than deleted */}
+      {usb.length > 0 && (
+        <section>
+          <h2 className="mb-4 text-[15px] font-medium tracking-tight">
+            {t`External storage`} <span className="ml-1 font-normal text-mute">{usb.length}</span>
+          </h2>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">{usb.map(poolCard)}</div>
+        </section>
+      )}
 
       <AddMountDialog open={!!mounting} edit={mounting === 'new' ? null : mounting} onClose={() => setMounting(null)} />
       {dialogs}
