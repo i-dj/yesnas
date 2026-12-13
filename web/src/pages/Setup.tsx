@@ -235,7 +235,7 @@ function Welcome({ lost, found, ready, onFresh, onNext }: { lost?: Lost; found: 
 
 /* ——— 2. How to run ——— */
 
-const MODES: { id: Mode; art: ReactNode; name: string; tag: string; good: string; mem: string; bay: string; stick: string; note: string }[] = [
+const MODES: { id: Mode; art: ReactNode; name: string; tag: string; mem: string; bay: string; stick: string; note: string }[] = [
   {
     id: 'disk',
     art: (
@@ -249,12 +249,11 @@ const MODES: { id: Mode; art: ReactNode; name: string; tag: string; good: string
       </>
     ),
     name: t`Internal drive@system`,
-    tag: t`Durable`,
-    good: t`Best for long-term use`,
+    tag: t`Recommended for long-term use`,
     mem: t`Low`,
-    bay: t`Needs 1`,
-    stick: t`Remove after install`,
-    note: t`Erases the drive you choose. The remaining space can store data. Once installed, it can't go back to running from memory.`,
+    bay: t`1 drive`,
+    stick: t`Can be removed after installation`,
+    note: t`Installation erases the selected drive. You can use the remaining space for your data. After installation, you can no longer switch back to running from memory.`,
   },
   {
     id: 'memory',
@@ -266,12 +265,11 @@ const MODES: { id: Mode; art: ReactNode; name: string; tag: string; good: string
       </>
     ),
     name: t`Memory`,
-    tag: t`Smoothest`,
-    good: t`Saves a drive`,
+    tag: t`Saves a drive`,
     mem: t`About 1 GB`,
     bay: t`None`,
-    stick: t`Keep plugged in`,
-    note: t`Takes about 30 seconds longer to start. The stick is not read while running.`,
+    stick: t`Leave plugged in`,
+    note: t`Startup takes about 30 seconds longer. YesNAS reads the USB drive only during startup.`,
   },
 ]
 
@@ -303,7 +301,7 @@ function ModePage({
   const off = () => (info && !info.usb ? t`Boot USB stick not found` : '')
   return (
     <Panel
-      title={t`Where should the system run?`}
+      title={t`Where should YesNAS run?`}
       wide
       foot={<Foot onBack={onBack} onNext={onNext} next={t`Continue`} off={!mode || !info || !!off()} extra={<Plain onClick={onSkip}>{t`Try without saving`}</Plain>} />}
     >
@@ -355,16 +353,12 @@ function ModePage({
                 {m.art}
               </svg>
               <span className="block text-[17px] font-semibold tracking-tight sm:mt-5 sm:text-[21px]">{m.name}</span>
-              <span className={cn('mt-1 block text-[13px]', m.id === best && !no ? 'text-accent' : 'text-sub')}>
-                {no || (usb ? t`Runs from the USB stick` : m.id === best ? t`Recommended` : m.tag)}
-              </span>
-              <span className="mt-2 block text-[13px] text-ink sm:hidden">{m.good}</span>
+              <span className={cn('mt-1 block text-[13px]', m.id === best && !no ? 'text-accent' : 'text-sub')}>{no || (usb ? t`Runs from the USB stick` : m.tag)}</span>
               <span className="mt-6 hidden sm:block">
                 {[
-                  [t`Advantage`, m.good],
-                  [t`Memory use`, m.mem],
-                  [t`Internal drive`, m.bay],
-                  [t`Boot USB stick`, usb ? t`Keep plugged in` : m.stick],
+                  [t`Memory usage`, m.mem],
+                  [t`Internal drive required`, m.bay],
+                  [t`Boot USB drive`, usb ? t`Leave plugged in` : m.stick],
                 ].map(([k, v], i) => (
                   <span key={i} className="flex h-[clamp(32px,5vh,40px)] items-center justify-between border-t border-tint/[0.06] text-[13px]">
                     <span className="text-sub">{k}</span>
@@ -452,8 +446,8 @@ function DiskPage({ info, onBack, onNext }: { info: SetupInfo; onBack: () => voi
   if (since) return <Restarting since={since} unplug />
   return (
     <Panel
-      title={t`Install on which drive?`}
-      desc={t`The system takes only a few GB. The rest is for your data.`}
+      title={t`Choose a drive to install YesNAS`}
+      desc={t`YesNAS uses only a few GB. The remaining space is available for your data.`}
       foot={<Foot onBack={onBack} onNext={() => void next()} next={keep ? t`Update system` : t`Continue`} off={!picked || busy} busy={busy} />}
     >
       <div role="radiogroup" aria-label={t`Drives`} className="space-y-4">
