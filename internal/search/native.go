@@ -250,6 +250,9 @@ func (s *Service) installNow(ctx context.Context, p prefs) error {
 		}
 		py = python
 	}
+	// a running service still holds its port and its libraries: stop it, or a reinstall (after a graphics driver is
+	// installed) picks a new port the old process never moves to, and the page waits for it forever
+	_, _ = userctl(ctx, "stop", unit)
 	s.step(30, "Creating the runtime environment")
 	if err := run("Couldn't create the runtime environment: %s", "venv", "-q", "--clear", "--python", py, filepath.Join(home(), "venv")); err != nil {
 		return err
@@ -273,7 +276,10 @@ func (s *Service) installNow(ctx context.Context, p prefs) error {
 	if err := s.writeUnit(ctx, p); err != nil {
 		return err
 	}
-	if out, err := userctl(ctx, "enable", "--now", unit); err != nil {
+	if out, err := userctl(ctx, "enable", unit); err != nil {
+		return fmt.Errorf("Couldn't start the recognition service: %s", out)
+	}
+	if out, err := userctl(ctx, "restart", unit); err != nil {
 		return fmt.Errorf("Couldn't start the recognition service: %s", out)
 	}
 	s.mu.Lock()

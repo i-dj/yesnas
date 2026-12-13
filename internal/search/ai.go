@@ -293,6 +293,27 @@ var catalog = []model{
 	{ID: "chinese-clip-vit-h-14", Size: 3900},
 }
 
+// answered notes whether the running recognition service answered. One that hasn't for a while, say still on a port
+// from before a reinstall, is restarted with the current settings, at most every few minutes.
+func (s *Service) answered(ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	switch {
+	case ok:
+		s.silent = time.Time{}
+	case s.silent.IsZero():
+		s.silent = now
+	case !s.inst.Busy && now.Sub(s.silent) > 90*time.Second && now.Sub(s.kicked) > 5*time.Minute:
+		s.kicked = now
+		go func() {
+			if err := s.restart(context.Background()); err != nil {
+				slog.Warn("restart the recognition service", "err", err)
+			}
+		}()
+	}
+}
+
 func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 	p := s.prefs()
 	out := struct {
@@ -320,7 +341,9 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 		out.State, out.Port, out.Token = "stopped", p.Port, p.Token
 		if running(r.Context()) {
 			out.State = "starting"
-			if list, err := s.models(r.Context()); err == nil {
+			list, err := s.models(r.Context())
+			s.answered(err == nil)
+			if err == nil {
 				out.State, out.Models = "on", list
 				var h struct{ Device string }
 				if s.ask(r.Context(), http.MethodGet, "/health", "", nil, &h) == nil {

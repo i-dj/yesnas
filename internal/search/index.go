@@ -71,13 +71,15 @@ type Service struct {
 	seen    map[string]time.Time // when network storage was last fully checked
 	fetched time.Time            // when a model download last started
 
-	mu    sync.Mutex
-	inst  setupState // install progress of the recognition service
-	ai    prefs
-	vecs  []vector
-	stale bool
-	asked map[string][]float32 // vectors of searched words
-	short int                  // free memory (MB) recognition is waiting for; 0 when not waiting for memory
+	mu     sync.Mutex
+	inst   setupState // install progress of the recognition service
+	ai     prefs
+	vecs   []vector
+	stale  bool
+	asked  map[string][]float32 // vectors of searched words
+	short  int                  // free memory (MB) recognition is waiting for; 0 when not waiting for memory
+	silent time.Time            // since when the recognition service has been running without answering; zero when it answers
+	kicked time.Time            // when it was last restarted for not answering
 }
 
 func New(ctx context.Context, db *sql.DB, store *settings.Store, f Files, d Docker, t Tasks, self func(string) bool) (*Service, error) {
