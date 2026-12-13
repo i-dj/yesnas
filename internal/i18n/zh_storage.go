@@ -37,7 +37,7 @@ func init() {
 		"RAID card":                                                "RAID 卡",
 		"New drive":                                                "新硬盘",
 		"missing drive":                                            "缺失的硬盘",
-		"Old %s":                                                   "旧的 %s",
+		"Old %s":                                                   "已有 %s",
 		"%d partitions":                                            "%d 个分区",
 		"1 partition":                                              "1 个分区",
 		"Leftover data":                                            "有残留内容",
