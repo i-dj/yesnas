@@ -61,14 +61,24 @@ type Service struct {
 	aptKey   [2]int64
 	packages []Package
 	rel      releases
+
+	memo struct { // the part of the status that runs commands, reused by GET for a few seconds
+		mu sync.Mutex
+		at time.Time
+		st Status
+	}
 }
+
+// statusFor is how long GET /api/v1/system reuses the part of the status that runs about ten commands.
+// Changes made here reply with a fresh status and refresh it too.
+const statusFor = 5 * time.Second
 
 func New(r Recorder, t Tasks, h Host, l Login, w *Web) *Service {
 	return &Service{rec: r, tasks: t, host: h, login: l, web: w, wake: make(chan struct{}, 1), packages: []Package{}}
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/system", func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, s.status(r.Context(), i18n.Of(w))) })
+	mux.HandleFunc("GET /api/v1/system", func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, s.recent(r.Context(), i18n.Of(w))) })
 	mux.HandleFunc("GET /api/v1/system/probe", probe)
 	mux.HandleFunc("GET /api/v1/system/stats", getStats)
 	mux.HandleFunc("GET /api/v1/system/procs", s.getProcs)
@@ -81,8 +91,34 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/system/{action}", s.act)
 }
 
+// status reads everything now, for replies to changes.
 func (s *Service) status(ctx context.Context, lang string) Status {
-	st := Status{Model: model(), Web: s.web.Info(), LoginGuard: s.login.Guarded()}
+	st := s.slow(ctx)
+	s.memo.mu.Lock()
+	s.memo.st, s.memo.at = st, time.Now()
+	s.memo.mu.Unlock()
+	return s.quick(st, lang)
+}
+
+// recent reuses the slow part if it was read in the last few seconds; callers at the same time share one read.
+func (s *Service) recent(ctx context.Context, lang string) Status {
+	s.memo.mu.Lock()
+	defer s.memo.mu.Unlock()
+	if time.Since(s.memo.at) > statusFor {
+		s.memo.st, s.memo.at = s.slow(context.WithoutCancel(ctx)), time.Now()
+	}
+	return s.quick(s.memo.st, lang)
+}
+
+// quick fills in the parts kept in memory, which are always current.
+func (s *Service) quick(st Status, lang string) Status {
+	st.Web, st.LoginGuard, st.Release = s.web.Info(), s.login.Guarded(), s.releaseInfo(lang)
+	return st
+}
+
+// slow reads the parts that run commands or ask the root component.
+func (s *Service) slow(ctx context.Context) Status {
+	st := Status{Model: model()}
 	if storage.HelperReady(ctx) {
 		st.Serial = storage.HelperText(ctx, "serial")
 	} else {
@@ -99,7 +135,6 @@ func (s *Service) status(ctx context.Context, lang string) Status {
 		st.Mdns = strings.Trim(strings.TrimPrefix(out, "s "), `"`)
 	})
 	wg.Go(func() { st.Updates = s.readUpdates(ctx) })
-	st.Release = s.releaseInfo(lang)
 	wg.Wait()
 	return st
 }

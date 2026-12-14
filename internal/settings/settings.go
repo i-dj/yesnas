@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+
+	"github.com/lib/pq"
 )
 
 type Store struct{ db *sql.DB }
@@ -23,6 +25,25 @@ func (s *Store) Load(ctx context.Context, key string, v any) error {
 		return err
 	}
 	return json.Unmarshal(b, v)
+}
+
+// LoadMany reads several keys in one query; keys never saved are left out.
+func (s *Store) LoadMany(ctx context.Context, keys []string) (map[string]json.RawMessage, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings WHERE key = ANY($1)`, pq.Array(keys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]json.RawMessage{}
+	for rows.Next() {
+		var k string
+		var b []byte
+		if err := rows.Scan(&k, &b); err != nil {
+			return nil, err
+		}
+		out[k] = b
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) Save(ctx context.Context, key string, v any) error {

@@ -11,6 +11,6 @@ export function Avatar({ value, name, className }: { value?: string; name: strin
         {p.art}
       </svg>
     )
-  if (value?.startsWith('data:image/')) return <img src={value} alt="" className={cn('shrink-0 rounded-full object-cover', className)} />
+  if (value?.startsWith('data:image/') || value?.startsWith('/api/')) return <img src={value} alt="" loading="lazy" decoding="async" className={cn('shrink-0 rounded-full object-cover', className)} />
   return <span className={cn('flex shrink-0 items-center justify-center rounded-full bg-nav-chip font-semibold', className)}>{[...name][0]?.toUpperCase()}</span>
 }

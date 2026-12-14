@@ -8,12 +8,15 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -99,6 +102,11 @@ type Service struct {
 
 	mu    sync.RWMutex
 	cache map[[32]byte]session
+
+	links struct { // avatar links for lists, by user name; see AvatarLinks
+		mu sync.Mutex
+		m  map[string]string
+	}
 }
 
 func New(s *Store, p *settings.Store, r Recorder) *Service {
@@ -627,6 +635,69 @@ func (s *Service) AvatarOf(ctx context.Context, name string) string {
 	return v
 }
 
+// AvatarLinks returns each user's avatar for lists, read in one query: cartoon avatars as they are,
+// uploaded images as a link to /api/v1/sharing/avatar/{name} so a long list doesn't carry every image.
+// The link changes when the image does, so browsers can keep it cached.
+// The results are kept in memory, so the images are read from the database only once.
+func (s *Service) AvatarLinks(ctx context.Context, names []string) map[string]string {
+	s.links.mu.Lock()
+	defer s.links.mu.Unlock()
+	if s.links.m == nil {
+		s.links.m = map[string]string{}
+	}
+	var keys []string
+	for _, n := range names {
+		if _, ok := s.links.m[n]; !ok {
+			keys = append(keys, avatarKey(n))
+		}
+	}
+	if len(keys) > 0 {
+		got, err := s.prefs.LoadMany(ctx, keys)
+		if err != nil {
+			slog.Warn("load avatars", "err", err)
+			return map[string]string{}
+		}
+		for _, n := range names {
+			if _, ok := s.links.m[n]; ok {
+				continue
+			}
+			var v string
+			_ = json.Unmarshal(got[avatarKey(n)], &v)
+			if strings.HasPrefix(v, "data:") {
+				h := fnv.New32a()
+				h.Write([]byte(v))
+				v = fmt.Sprintf("/api/v1/sharing/avatar/%s?v=%08x", url.PathEscape(n), h.Sum32())
+			}
+			s.links.m[n] = v // empty is kept too, so users without an avatar aren't asked for again
+		}
+	}
+	out := make(map[string]string, len(names))
+	for _, n := range names {
+		if v := s.links.m[n]; v != "" {
+			out[n] = v
+		}
+	}
+	return out
+}
+
+// dropLinks forgets the avatar links after an avatar changed, moved or was deleted.
+func (s *Service) dropLinks() {
+	s.links.mu.Lock()
+	s.links.m = nil
+	s.links.mu.Unlock()
+}
+
+// AvatarImage returns an uploaded avatar as image bytes and its type; ok is false if the user has none.
+func (s *Service) AvatarImage(ctx context.Context, name string) (typ string, img []byte, ok bool) {
+	v := s.AvatarOf(ctx, name)
+	head, data, found := strings.Cut(strings.TrimPrefix(v, "data:"), ";base64,")
+	if !strings.HasPrefix(v, "data:image/") || !found {
+		return "", nil, false
+	}
+	img, err := base64.StdEncoding.DecodeString(data)
+	return head, img, err == nil
+}
+
 var presetAvatar = regexp.MustCompile(`^preset:[a-z]{1,16}$`)
 
 // setAvatar changes one's own avatar; the image has already been shrunk to 256 pixels on the web page.
@@ -655,6 +726,7 @@ func (s *Service) setAvatar(w http.ResponseWriter, r *http.Request) {
 		unavailable(w, err)
 		return
 	}
+	s.dropLinks()
 	httpx.JSON(w, map[string]string{"avatar": in.Avatar})
 }
 

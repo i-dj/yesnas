@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"yesnas/internal/auth"
@@ -74,7 +75,7 @@ func (s *Service) view(r *http.Request) (view, error) {
 		}
 	}
 	v.Host, _ = os.Hostname()
-	v.Mdns = mdnsName()
+	v.Mdns = mdns.get()
 	if !storage.HelperReady(ctx) {
 		v.Setup = storage.SetupCommand()
 	} else if v.Service, err = helper(ctx, "status", shares.Request{}); err != nil {
@@ -83,9 +84,14 @@ func (s *Service) view(r *http.Request) (view, error) {
 		v.Update = storage.SetupCommand()
 	}
 	ssh := sshLogins(ctx, slices.Collect(maps.Values(v.Service.Accounts)))
+	names := make([]string, len(users))
+	for i, u := range users {
+		names[i] = u.Name
+	}
+	avatars := s.login.AvatarLinks(ctx, names)
 	for _, u := range users {
 		acct := v.Service.Accounts[u.ID]
-		v.Users = append(v.Users, userView{u, slices.Contains(v.Service.Ready, u.ID), acct, s.login.AvatarOf(ctx, u.Name), ssh[acct].At, ssh[acct].From})
+		v.Users = append(v.Users, userView{u, slices.Contains(v.Service.Ready, u.ID), acct, avatars[u.Name], ssh[acct].At, ssh[acct].From})
 	}
 	for _, x := range d.Shares {
 		y := shareView{Share: x, Path: s.path(x)}
@@ -138,7 +144,20 @@ func (s *Service) reply(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	httpx.JSON(w, v)
+	httpx.Big(w, r, v)
+}
+
+// avatar serves an uploaded avatar image; the link carries a version, so it can be cached for long.
+func (s *Service) avatar(w http.ResponseWriter, r *http.Request) {
+	typ, img, ok := s.login.AvatarImage(r.Context(), r.PathValue("name"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", typ)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	_, _ = w.Write(img)
 }
 
 func read[T any](r *http.Request) (v T, err error) {
@@ -167,6 +186,7 @@ type userForm struct {
 
 func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/sharing", s.reply)
+	mux.HandleFunc("GET /api/v1/sharing/avatar/{name}", s.avatar)
 	mux.HandleFunc("GET /api/v1/shares/usage", s.usage)
 	mux.HandleFunc("GET /api/v1/dirs", func(w http.ResponseWriter, r *http.Request) {
 		list, err := s.dirs(r.URL.Query().Get("path"), r.URL.Query().Get("ext"), r.URL.Query().Get("all") == "1")
@@ -457,11 +477,30 @@ func (s *Service) mkdir(ctx context.Context, path string) error {
 }
 
 // mdnsName is the name Avahi actually uses; it renames itself on a clash with a same-named device. The output is s "yesnas-2.local"
-func mdnsName() string {
+// mdns is the .local name Avahi actually uses, asked at most once a minute
+var mdns = cached[string]{every: time.Minute, load: func() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	out, _ := exec.CommandContext(ctx, "busctl", "call", "org.freedesktop.Avahi", "/", "org.freedesktop.Avahi.Server", "GetHostNameFqdn").Output()
 	return strings.Trim(strings.TrimPrefix(strings.TrimSpace(string(out)), "s "), `"`)
+}}
+
+// cached holds a value that is slow to get, renewed after every; callers at the same time share one load.
+type cached[T any] struct {
+	every time.Duration
+	load  func() T
+	mu    sync.Mutex
+	at    time.Time
+	v     T
+}
+
+func (c *cached[T]) get() T {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.at.IsZero() || time.Since(c.at) > c.every {
+		c.v, c.at = c.load(), time.Now()
+	}
+	return c.v
 }
 
 // fullName trims leading and trailing whitespace, at most 32 characters

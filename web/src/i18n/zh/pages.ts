@@ -34,6 +34,8 @@ export default {
   'System details': '系统详情',
   '{0} is low on space': '{0} 空间不足',
   '{0} is offline': '{0} 已离线',
+  '{0} storage locations are offline, including {1}': '{0} 处存储已离线，包括 {1}',
+  '{0} storage locations are low on space, including {1}': '{0} 处存储空间不足，包括 {1}',
   'Disconnected. Reconnecting…': '连接已断开，正在重连',
   '{0}. Everything else looks good.': '{0}，其余一切正常。',
   'Everything looks good.': '一切正常。',

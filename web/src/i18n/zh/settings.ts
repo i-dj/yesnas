@@ -570,6 +570,7 @@ export default {
   'System and apps': '系统与应用',
   'Always on': '始终开启',
   'Keep logs for': '日志保留时间',
+  'Show more ({0} left)@shares': '显示更多（还有 {0} 个）',
   'Older logs are deleted automatically': '更早的日志会自动删除',
   'Keep logs for only {0} days?': '只保留 {0} 天的日志？',
   'Logs older than {0} days will be deleted now.': '超过 {0} 天的日志会立即删除。',

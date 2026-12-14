@@ -94,6 +94,7 @@ func (s *Service) UpdateUser(ctx context.Context, u User) error {
 		if err := s.prefs.Rename(ctx, avatarKey(old), avatarKey(u.Name)); err != nil {
 			slog.Warn("move avatar", "from", old, "to", u.Name, "err", err)
 		}
+		s.dropLinks()
 		if err := s.prefs.Rename(ctx, uiKey(old), uiKey(u.Name)); err != nil {
 			slog.Warn("move ui prefs", "from", old, "to", u.Name, "err", err)
 		}
@@ -127,6 +128,7 @@ func (s *Service) DeleteUser(ctx context.Context, id int64) error {
 	if name != "" {
 		_ = s.prefs.Delete(ctx, avatarKey(name))
 		_ = s.prefs.Delete(ctx, uiKey(name))
+		s.dropLinks()
 	}
 	s.forget()
 	return nil

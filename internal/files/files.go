@@ -319,6 +319,25 @@ func count(dir string) int {
 	return n
 }
 
+// bigDir is the item count above which a folder listing takes one of a few turns: each takes megabytes
+// of memory while it is read and sent, so many at once could use up the memory.
+const bigDir = 2000
+
+var bigTurns = make(chan struct{}, 4)
+
+// bigTurn waits for a turn if dir is big; done gives the turn back.
+func bigTurn(ctx context.Context, dir string) (done func(), err error) {
+	if count(dir) <= bigDir {
+		return func() {}, nil
+	}
+	select {
+	case bigTurns <- struct{}{}:
+		return func() { <-bigTurns }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 func hidden(name string) bool { return strings.HasPrefix(name, ".") || name == "lost+found" }
 
 // systemHome is the folder on a pool that holds the saved system: accounts, settings and apps. Files never lists or changes it.

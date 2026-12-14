@@ -329,13 +329,18 @@ type view struct {
 }
 
 func (s *Service) view() view {
+	v := s.locked()
+	if v.Open == nil { // read outside the lock: reading the listening ports takes a while
+		v.Open = defaultOpen()
+	}
+	return v
+}
+
+func (s *Service) locked() view {
 	s.prune()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := view{Ransom: s.st.Ransom, Bans: slices.Clone(s.st.Bans), Incidents: []Incident{}, Check: s.st.Check, Watching: s.watch != nil, Outside: s.st.Outside, Open: s.st.Open, Admin: s.Admin(), AdminOn: !s.st.NoAdmin, Monitor: s.st.Monitor, Alerts: slices.Clone(s.st.Alerts)}
-	if v.Open == nil {
-		v.Open = defaultOpen()
-	}
 	if v.Alerts == nil {
 		v.Alerts = []Alert{}
 	}

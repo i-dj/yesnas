@@ -97,10 +97,14 @@ function Flow({ u }: { u: ShareUsage }) {
   )
 }
 
+/** Rows shown at first and added each time; hundreds of shares at once make the page slow */
+const PAGE = 50
+
 export function Shares({ s: all }: { s: Sharing }) {
   const list: Row[] = [...all.shares, ...all.manual.map(manualRow)]
   const svc = all.service
   const [editing, setEditing] = useState<Share | 'new' | null>(null)
+  const [shown, setShown] = useState(PAGE)
   const edit = useEdit()
 
   const live = useStore(usage)
@@ -251,13 +255,20 @@ export function Shares({ s: all }: { s: Sharing }) {
         </CardTitle>
         <DataTable
           columns={columns}
-          rows={list}
+          rows={list.slice(0, shown)}
           rowKey={(s) => s.id}
           gap="gap-x-5 xl:gap-x-8"
           onRowClick={(s) => edit && !s.manual && setEditing(s)}
           rowClassName={(s) => (s.manual ? 'cursor-default!' : '')}
           empty={<EmptyState icon={ICON.folder} title={t`No shared folders yet`} desc={t`Share folders from a storage pool with family or devices`} />}
         />
+        {list.length > shown && (
+          <div className="border-t border-edge px-5 py-3 text-center">
+            <Button size="sm" variant="ghost" onClick={() => setShown((n) => n + PAGE)}>
+              {t`Show more (${list.length - shown} left)@shares`}
+            </Button>
+          </div>
+        )}
       </section>
       <ShareDialog s={all} share={editing} onClose={() => setEditing(null)} />
     </div>

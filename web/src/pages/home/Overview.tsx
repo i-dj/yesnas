@@ -57,9 +57,13 @@ export function Overview() {
   const local = vols?.filter((v) => !v.network) ?? []
   const free = local.reduce((a, v) => a + v.free, 0)
   const total = local.reduce((a, v) => a + v.total, 0)
-  const full = vols?.filter((v) => usage(v) >= 0.9) ?? []
+  const full = vols?.filter((v) => usage(v) >= 0.9).sort((a, b) => usage(b) - usage(a)) ?? []
   const lost = vols?.filter((v) => !v.online) ?? []
-  const issues = [...full.map((v) => t`${v.name} is low on space`), ...lost.map((v) => t`${v.name} is offline`)]
+  // Two of a kind are named; more are counted, naming the worst, so the line stays short however many there are
+  const issues = [
+    ...(lost.length > 2 ? [t`${lost.length} storage locations are offline, including ${lost[0].name}`] : lost.map((v) => t`${v.name} is offline`)),
+    ...(full.length > 2 ? [t`${full.length} storage locations are low on space, including ${full[0].name}`] : full.map((v) => t`${v.name} is low on space`)),
+  ]
   const status = down ? t`Disconnected. Reconnecting…` : !vols ? t`Connecting…` : issues.length ? t`${issues.join(t`, @clause`)}. Everything else looks good.` : t`Everything looks good.`
 
   const stats: { label: string; href: string; value: ReactNode; unit: string; more?: string }[] = [
