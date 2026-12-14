@@ -16,11 +16,11 @@ import { isEn, t } from '../../lib/i18n'
 const ROW = 'flex h-11 items-center gap-3 border-t border-edge text-sm first:border-t-0'
 const EVENT_TONE: Record<SysEvent['level'], 'ok' | 'warn' | 'mute' | 'bad'> = { ok: 'ok', warn: 'warn', info: 'mute', error: 'bad' }
 
-/** Containers · Storage · Activity: single-line rows throughout */
+/** Containers · Storage · Activity: single-line rows throughout. On a tablet the first two share a row and activity takes the next */
 export function Activity() {
   const phone = usePhone()
   return (
-    <section className="mt-8 grid grid-cols-1 gap-x-4 gap-y-8 lg:grid-cols-3">
+    <section className="mt-8 grid grid-cols-1 gap-x-4 gap-y-8 md:grid-cols-2 lg:grid-cols-3">
       {/* On phones container status is already shown at the top */}
       {!phone && <ContainerCard />}
       <VolumeCard />
@@ -30,9 +30,9 @@ export function Activity() {
 }
 
 /** Fixed height of five rows; more scroll inside the card */
-function Card({ title, meta, href, link, empty, children }: { title: string; meta?: string; href: string; link: string; empty?: string | false; children: ReactNode }) {
+function Card({ title, meta, href, link, empty, wide, children }: { title: string; meta?: string; href: string; link: string; empty?: string | false; wide?: boolean; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col">
+    <div className={cn('flex min-w-0 flex-col', wide && 'md:col-span-2 lg:col-span-1')}>
       <SectionHead title={title} meta={meta}>
         <a href={href} className="text-sub hover:text-ink">
           {link} ›
@@ -152,7 +152,7 @@ function EventCard() {
   }, [latest])
   const today = dayStart()
   return (
-    <Card title={t`Warnings and errors`} href="#/logs" link={t`Logs`} empty={list?.length === 0 && t`No warnings or errors`}>
+    <Card title={t`Warnings and errors`} href="#/logs" link={t`Logs`} wide empty={list?.length === 0 && t`No warnings or errors`}>
       {list?.map((e) => (
         <li key={e.id} className={cn(ROW, 'animate-fade-in')} title={full(e)} data-tip-tone={EVENT_TONE[e.level]}>
           <span className="w-10 shrink-0 font-mono text-xs text-mute">{e.t >= today ? hm(e.t) : isEn ? md(e.t) : mdhm(e.t).slice(0, 5)}</span>
