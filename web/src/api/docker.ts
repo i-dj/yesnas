@@ -125,8 +125,8 @@ export const loadSizes = (c: Container) => request<Sizes>(`/api/v1/containers/${
 export const loadBinds = () => request<Sizes>('/api/v1/docker/binds')
 /** Adopt projects created by other tools */
 export const adopt = (name: string) => change('POST', `projects/${id(name)}/adopt`, {}, t`Taking over…`, t`Redeploying with the same settings`)
-/** Data and networks no one else uses after deletion */
-export type Leftovers = { volumes: string[]; dirs: string[]; networks: string[] }
+/** Data, networks and images no one else uses after deletion */
+export type Leftovers = { volumes: string[]; dirs: string[]; networks: string[]; images: string[] }
 export const loadLeftovers = (path: string) => request<Leftovers>(`/api/v1/${path}/leftovers`)
 /** Why a container won't start */
 export type Trouble = { reason: string; lines: string[]; fixes: Fix[]; /** Folders with wrong ownership that can be fixed */ dirs: string[] }

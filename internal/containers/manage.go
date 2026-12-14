@@ -87,7 +87,7 @@ func (s *Service) manageRoutes(mux *http.ServeMux) {
 		s.rec.Record(events.Warn, source, "Deleted container "+c.Name)
 		_ = s.setAuto(ctx, autoContainer(c.Name), false)
 		q := r.URL.Query()
-		return nil, s.clear(ctx, left, q.Has("data"), q.Has("network"))
+		return nil, s.clear(ctx, left, q.Has("data"), q.Has("network"), q.Has("image"))
 	})
 	s.handle(mux, "GET /api/v1/containers/{id}/leftovers", func(ctx context.Context, r *http.Request) (any, error) {
 		c, err := s.own(r.PathValue("id"))
@@ -328,7 +328,7 @@ func (s *Service) manageRoutes(mux *http.ServeMux) {
 		for _, c := range members {
 			_ = s.setAuto(ctx, autoContainer(c.Name), false)
 		}
-		return nil, s.clear(ctx, left, r.URL.Query().Has("data"), false)
+		return nil, s.clear(ctx, left, r.URL.Query().Has("data"), false, r.URL.Query().Has("image"))
 	})
 	s.handle(mux, "POST /api/v1/projects/{name}/adopt", func(ctx context.Context, r *http.Request) (any, error) {
 		return nil, s.adopt(ctx, r.PathValue("name"))

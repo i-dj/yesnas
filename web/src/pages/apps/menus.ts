@@ -29,6 +29,12 @@ async function removeWith(path: string, name: string, desc: string, project = fa
         hint: data.length ? `${data.join('\n')}\n${t`Everything in it will be deleted and can't be recovered.`}` : t`No data used only by it`,
       },
       ...(project ? [] : [{ id: 'network', label: t`Also delete networks`, disabled: !left.networks.length, hint: left.networks.join(t`, `) || t`No networks used only by it` }]),
+      {
+        id: 'image',
+        label: left.images.length > 1 ? t`Also delete images` : t`Also delete image`,
+        disabled: !left.images.length,
+        hint: left.images.length ? `${left.images.join(t`, `)}\n${t`Download it again to use it later.`}` : t`Other containers still use its image`,
+      },
     ],
   })
   if (!picked) return

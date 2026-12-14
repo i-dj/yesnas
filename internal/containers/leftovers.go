@@ -23,11 +23,12 @@ type Leftovers struct {
 	Volumes  []string `json:"volumes"`
 	Dirs     []string `json:"dirs"`
 	Networks []string `json:"networks"`
+	Images   []string `json:"images"` // as the containers name them, e.g. tomcat:latest
 }
 
 // leftovers finds what remains after gone is deleted. name is the name of the standalone container or project, empty for a single container inside a project.
 func (s *Service) leftovers(ctx context.Context, name string, project bool, gone func(Container) bool) (Leftovers, error) {
-	out := Leftovers{Volumes: []string{}, Dirs: []string{}, Networks: []string{}}
+	out := Leftovers{Volumes: []string{}, Dirs: []string{}, Networks: []string{}, Images: []string{}}
 	all, err := s.docker.List(ctx)
 	if err != nil {
 		return out, err
@@ -36,7 +37,7 @@ func (s *Service) leftovers(ctx context.Context, name string, project bool, gone
 	if err != nil {
 		return out, err
 	}
-	volumes, networks, inside := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	volumes, networks, inside, images := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	var dirs []string
 	for _, d := range s.places() {
 		dirs = append(dirs, filepath.Join(d, name))
@@ -45,6 +46,7 @@ func (s *Service) leftovers(ctx context.Context, name string, project bool, gone
 		if gone(c) {
 			continue
 		}
+		images[c.ImageID] = true
 		for _, m := range c.Mounts {
 			volumes[m.Source] = true
 			for _, dir := range dirs {
@@ -68,6 +70,9 @@ func (s *Service) leftovers(ctx context.Context, name string, project bool, gone
 	for _, c := range all {
 		if !gone(c) {
 			continue
+		}
+		if c.ImageID != "" && !images[c.ImageID] {
+			mine(&out.Images, nil, c.Image)
 		}
 		for _, m := range c.Mounts {
 			if m.Type == "volume" {
@@ -134,8 +139,15 @@ func (s *Service) ownDir(dir string, project bool) bool {
 }
 
 // clear deletes the selected parts. The container is already gone, so on error keep deleting the rest and report everything at the end.
-func (s *Service) clear(ctx context.Context, l Leftovers, data, network bool) error {
+func (s *Service) clear(ctx context.Context, l Leftovers, data, network, image bool) error {
 	var errs []error
+	if image {
+		// by the name the container used: an image with other names only loses this one
+		for _, i := range l.Images {
+			errs = append(errs, s.docker.call(ctx, http.MethodDelete, "/images/"+url.PathEscape(i), nil, nil))
+			s.rec.Record(events.Warn, source, "Deleted image "+i)
+		}
+	}
 	if network {
 		for _, n := range l.Networks {
 			errs = append(errs, s.docker.call(ctx, http.MethodDelete, "/networks/"+url.PathEscape(n), nil, nil))
