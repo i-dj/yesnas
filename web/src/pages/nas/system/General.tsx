@@ -113,7 +113,7 @@ export function General({ s }: Props) {
   }
 
   const panel = (
-    <SettingsPanel id="sys-general" title={t`General`}>
+    <SettingsPanel id="sys-general" title={t`General`} outside>
       <div className="grid grid-cols-1 border-b border-edge sm:grid-cols-3">
         {facts.map(([k, v]) => (
           <div key={k} className="min-w-0 px-5 py-3 max-sm:border-t max-sm:first:border-t-0 sm:border-l sm:first:border-l-0 border-edge">
@@ -502,7 +502,7 @@ function Processes() {
     return null
   }
   return (
-    <SettingsPanel title={t`Processes`}>
+    <SettingsPanel title={t`Processes`} outside>
       <table className="w-full table-fixed text-[13px]">
         <thead>
           <tr className="border-b border-edge text-left text-xs text-mute">

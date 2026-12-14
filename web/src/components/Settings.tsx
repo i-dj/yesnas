@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Checkbox } from './form'
-import { CardTitle } from './ui'
+import { CardTitle, SectionHead } from './ui'
 
 /** Settings row: title and description on the left, control on the right; row height matches table rows (60px). Description wraps when it doesn't fit; on phones the control moves to the next line if too wide */
 export function SettingRow({ id, title, desc, children }: { id?: string; title: ReactNode; desc?: ReactNode; children?: ReactNode }) {
@@ -52,7 +52,17 @@ export function CheckRow({
 }
 
 /** Settings card: title bar + several settings rows; equal height when side by side in a grid */
-export function SettingsPanel({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
+/** outside puts the title above the card, for a page with several cards; on phones it is hidden like the one inside */
+export function SettingsPanel({ id, title, outside, children }: { id?: string; title: string; outside?: boolean; children: ReactNode }) {
+  if (outside)
+    return (
+      <section id={id} className="flex scroll-mt-20 flex-col">
+        <div data-head>
+          <SectionHead title={title} />
+        </div>
+        <div className="card flex-1">{children}</div>
+      </section>
+    )
   return (
     <section id={id} className="card flex scroll-mt-20 flex-col">
       <CardTitle title={title} />

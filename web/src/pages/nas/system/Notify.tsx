@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { channelCount, CHANNELS, notify, PUSH_KINDS, pushKey, saveNotify, testNotify, type Channel, type MailSettings, type Notify as Config, type PushKind } from '../../../api/notify'
 import { Field, Input, Select } from '../../../components/form'
 import { Dialog } from '../../../components/overlay'
-import { Button, Callout, Toggle } from '../../../components/ui'
+import { Button, Callout, SectionHead, Toggle } from '../../../components/ui'
 import { Icon } from '../../../components/Icon'
 import { ICON } from '../../../components/icons'
 import { prompt } from '../../../lib/confirm'
@@ -101,77 +101,82 @@ export function Notify() {
   return (
     // One card like the other groups: the title and the channels across the top, then each group's events with a switch per channel.
     // Hierarchy comes from type, not lines: the group name is the strongest, each event has a quieter description, and rows are split by faint lines
-    <section id="sys-notify" className="card scroll-mt-20 px-5 pt-5 pb-2 md:px-6 md:pt-6">
-      <div className={cn(grid, 'items-end')}>
-        <div className="min-w-0 self-start">
-          <h2 className="text-xl font-semibold tracking-tight">{t`Notifications`}</h2>
-          <p className="mt-1.5 text-[13px] leading-5 text-sub">{t`Choose which notifications you get, and how.`}</p>
-          <button
-            type="button"
-            disabled={!channels || testing}
-            onClick={() => void test()}
-            className="mt-3 text-[13px] text-sub underline decoration-dash underline-offset-4 hover:text-ink hover:decoration-sub disabled:opacity-40"
-          >
-            {t`Send test`}
-          </button>
-        </div>
-        {columns.map((c) => {
-          const err = n.errors[errorKey[c.id]]
-          return (
-            <div key={c.id} className="min-w-0">
-              <span className="flex size-8 items-center justify-center rounded-lg bg-tint/[0.06] text-sub">
-                <Icon d={c.icon} size={16} stroke={1.6} />
-              </span>
-              <div className="mt-3 truncate text-sm font-medium">{c.name}</div>
-              <button
-                type="button"
-                onClick={c.edit}
-                title={err || t`Change`}
-                className={cn(
-                  'mt-0.5 block max-w-full truncate text-xs leading-5',
-                  err ? 'text-red-300' : c.detail ? 'text-sub hover:text-ink' : 'text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent',
-                )}
-              >
-                {err ? t`Couldn't send: ${err}` : c.detail || t`Set up`}
-              </button>
-            </div>
-          )
-        })}
+    // The title sits above the card like the other pages with several sections; hidden on phones, where the page title says it
+    <section id="sys-notify" className="scroll-mt-20">
+      <div data-head>
+        <SectionHead title={t`Notifications`} />
       </div>
-      {groups.map((g) => (
-        <div key={g.title} className="pt-11">
-          <h3 className="pb-3 text-[15px] font-semibold">{g.title}</h3>
-          <div className="border-t border-edge">
-            {g.rows.map((r) => (
-              <div key={r.title} className={cn(grid, 'items-center border-b border-edge/60 py-[18px] last:border-edge')}>
-                <div className="min-w-0 pr-4">
-                  <div className="text-sm">{r.title}</div>
-                  <div className="mt-1 text-xs leading-5 text-mute">{r.desc}</div>
-                </div>
-                {CHANNELS.map((c) => (
-                  <div key={c}>
-                    {!ready[c] ? (
-                      <span className="text-mute/60">—</span>
-                    ) : r.k ? (
-                      <Toggle on={on(r.k, c)} onChange={(v) => flip(r.k!, c, v, r.title)} label={`${r.title} · ${columns.find((x) => x.id === c)!.name}`} />
-                    ) : (
-                      <span className="text-xs text-sub">{chan[c].enabled ? t`Always on` : '—'}</span>
-                    )}
-                  </div>
-                ))}
+      <div className="card px-5 pt-5 pb-2 md:px-6 md:pt-6">
+        <div className={cn(grid, 'items-end')}>
+          <div className="min-w-0 self-start">
+            <p className="text-[13px] leading-5 text-sub">{t`Choose which notifications you get, and how.`}</p>
+            <button
+              type="button"
+              disabled={!channels || testing}
+              onClick={() => void test()}
+              className="mt-3 text-[13px] text-sub underline decoration-dash underline-offset-4 hover:text-ink hover:decoration-sub disabled:opacity-40"
+            >
+              {t`Send test`}
+            </button>
+          </div>
+          {columns.map((c) => {
+            const err = n.errors[errorKey[c.id]]
+            return (
+              <div key={c.id} className="min-w-0">
+                <span className="flex size-8 items-center justify-center rounded-lg bg-tint/[0.06] text-sub">
+                  <Icon d={c.icon} size={16} stroke={1.6} />
+                </span>
+                <div className="mt-3 truncate text-sm font-medium">{c.name}</div>
+                <button
+                  type="button"
+                  onClick={c.edit}
+                  title={err || t`Change`}
+                  className={cn(
+                    'mt-0.5 block max-w-full truncate text-xs leading-5',
+                    err ? 'text-red-300' : c.detail ? 'text-sub hover:text-ink' : 'text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent',
+                  )}
+                >
+                  {err ? t`Couldn't send: ${err}` : c.detail || t`Set up`}
+                </button>
               </div>
-            ))}
-          </div>
+            )
+          })}
         </div>
-      ))}
-      <div className="pt-11">
-        <div className={cn(grid, 'items-center border-y border-edge py-[18px]')}>
-          <div className="min-w-0 pr-4">
-            <div className="text-[15px] font-semibold">{t`Do Not Disturb`}</div>
-            <div className="mt-1 text-xs leading-5 text-mute">{t`23:00–07:00, only critical alerts are sent. Others wait until morning`}</div>
+        {groups.map((g) => (
+          <div key={g.title} className="pt-11">
+            <h3 className="pb-3 text-[15px] font-semibold">{g.title}</h3>
+            <div className="border-t border-edge">
+              {g.rows.map((r) => (
+                <div key={r.title} className={cn(grid, 'items-center border-b border-edge/60 py-[18px] last:border-edge')}>
+                  <div className="min-w-0 pr-4">
+                    <div className="text-sm">{r.title}</div>
+                    <div className="mt-1 text-xs leading-5 text-mute">{r.desc}</div>
+                  </div>
+                  {CHANNELS.map((c) => (
+                    <div key={c}>
+                      {!ready[c] ? (
+                        <span className="text-mute/60">—</span>
+                      ) : r.k ? (
+                        <Toggle on={on(r.k, c)} onChange={(v) => flip(r.k!, c, v, r.title)} label={`${r.title} · ${columns.find((x) => x.id === c)!.name}`} />
+                      ) : (
+                        <span className="text-xs text-sub">{chan[c].enabled ? t`Always on` : '—'}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="col-span-3">
-            <Toggle on={n.quiet} label={t`Do Not Disturb`} onChange={(v) => void saveNotify({ quiet: v }, v ? t`Do Not Disturb turned on` : t`Do Not Disturb turned off`)} />
+        ))}
+        <div className="pt-11">
+          <div className={cn(grid, 'items-center border-y border-edge py-[18px]')}>
+            <div className="min-w-0 pr-4">
+              <div className="text-[15px] font-semibold">{t`Do Not Disturb`}</div>
+              <div className="mt-1 text-xs leading-5 text-mute">{t`23:00–07:00, only critical alerts are sent. Others wait until morning`}</div>
+            </div>
+            <div className="col-span-3">
+              <Toggle on={n.quiet} label={t`Do Not Disturb`} onChange={(v) => void saveNotify({ quiet: v }, v ? t`Do Not Disturb turned on` : t`Do Not Disturb turned off`)} />
+            </div>
           </div>
         </div>
       </div>
