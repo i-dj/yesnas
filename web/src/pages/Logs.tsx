@@ -23,7 +23,8 @@ type Level = SysEvent['level']
 type Counts = Record<Level, number>
 type Stats = { days: (Counts & { day: number })[]; recent: (Counts & { t: number })[]; sources: string[]; actors: string[] }
 type Span = { from: number; to: number; label: string }
-type Page = { list: SysEvent[]; total: number }
+/** total is counted on the first page only, up to a limit; capped means there are at least that many */
+type Page = { list: SysEvent[]; total: number; capped?: boolean }
 
 const LEVEL: Record<Level, { label: string; cls: string; dot: string }> = {
   info: { label: t`Info`, cls: 'text-sub', dot: 'bg-mute' },
@@ -85,7 +86,7 @@ export function Logs() {
       setPage((p) => {
         const last = next.list.at(-1)?.id
         const joins = keep && p && last != null && p.list.some((e) => e.id >= last)
-        return joins ? { total: next.total, list: [...next.list, ...p.list.filter((e) => e.id < last)] } : next
+        return joins ? { ...next, list: [...next.list, ...p.list.filter((e) => e.id < last)] } : next
       })
     } catch (e) {
       if (!keep) toast.error(t`Couldn't load logs`, { desc: (e as Error).message })
@@ -110,7 +111,7 @@ export function Logs() {
     setBusy(true)
     try {
       const next = await request<Page>(`${PATH}?limit=${PAGE}&before=${page?.list.at(-1)?.id ?? 0}&${query}`)
-      if (query === current.current) setPage((p) => p && { total: next.total, list: [...p.list, ...next.list.filter((e) => e.id < (p.list.at(-1)?.id ?? Infinity))] })
+      if (query === current.current) setPage((p) => p && { ...p, list: [...p.list, ...next.list.filter((e) => e.id < (p.list.at(-1)?.id ?? Infinity))] })
     } catch (e) {
       toast.error(t`Couldn't load logs`, { desc: (e as Error).message })
     }
@@ -161,6 +162,8 @@ export function Logs() {
   const all = stats.days.reduce((a, d) => a + d.info + d.ok + d.warn + d.error, 0)
   const rows = page?.list ?? []
   const total = page?.total ?? 0
+  /** Counts show a + when the log has more than was counted */
+  const plus = page?.capped ? '+' : ''
 
   const phone = usePhone()
   return (
@@ -180,7 +183,7 @@ export function Logs() {
       <Activity stats={stats} span={span} onPick={(s, l) => (setSpan(s), setLevel(l))} />
 
       <section className="card mt-8">
-        <CardTitle title={t`Events`} meta={filtered ? t`${total.toLocaleString(locale)} matching` : undefined}>
+        <CardTitle title={t`Events`} meta={filtered ? t`${total.toLocaleString(locale) + plus} matching` : undefined}>
           <label className="flex items-center gap-2.5 text-[13px] text-sub">
             {t`Live`}
             <Toggle on={live} onChange={setLive} label={t`Live updates`} />
@@ -262,7 +265,7 @@ export function Logs() {
         {!showMutes && total > rows.length && rows.length > 0 && (
           <div className="border-t border-edge px-5 py-3 text-center">
             <Button size="sm" variant="ghost" loading={busy} onClick={() => void more()}>
-              {t`Load more (${(total - rows.length).toLocaleString(locale)} left)`}
+              {t`Load more (${(total - rows.length).toLocaleString(locale) + plus} left)`}
             </Button>
           </div>
         )}

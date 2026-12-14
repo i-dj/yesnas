@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 type Store struct{ db *sql.DB }
@@ -20,8 +22,8 @@ func (s *Store) Save(ctx context.Context, t Task) error {
 	return err
 }
 
-func (s *Store) Delete(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM tasks WHERE id = $1`, id)
+func (s *Store) Delete(ctx context.Context, ids []int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM tasks WHERE id = ANY($1)`, pq.Array(ids))
 	return err
 }
 

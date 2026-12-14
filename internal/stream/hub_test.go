@@ -12,23 +12,37 @@ func TestNewSubscriberGetsCurrentState(t *testing.T) {
 	}
 }
 
-func TestSlowSubscriberIsDropped(t *testing.T) {
+func TestSlowSubscriberSkipsToLatest(t *testing.T) {
 	h := NewHub()
-	ch, _ := h.subscribe(all)
-	for i := range backlog + 1 {
+	c, _ := h.subscribe(all)
+	for i := range 1000 {
 		h.Publish("a", i)
+		h.Publish("b", i)
 	}
-	if h.Watched() {
-		t.Fatal("slow subscriber still registered")
+	if !h.Watched() {
+		t.Fatal("slow subscriber was dropped")
 	}
-	n := 0
-	for range ch { // closed; ends once the backlog is read
-		n++
+	got := c.take()
+	if len(got) != 2 || string(got[0]) != "event: a\ndata: 999\n\n" || string(got[1]) != "event: b\ndata: 999\n\n" {
+		t.Fatalf("pending = %q", got)
 	}
-	if n != backlog {
-		t.Fatalf("drained %d messages, want %d", n, backlog)
+	if len(c.take()) != 0 {
+		t.Fatal("pending not emptied")
 	}
-	h.unsubscribe(ch) // unsubscribing twice should not panic
+	h.unsubscribe(c)
+	h.unsubscribe(c) // unsubscribing twice should not panic
+}
+
+func TestOnlyAllowedTopicsQueued(t *testing.T) {
+	h := NewHub()
+	c, _ := h.subscribe(func(topic string) bool { return topic == "tasks@ann" })
+	h.Publish("tasks", 1)
+	h.Publish("tasks@bob", 2)
+	h.Publish("tasks@ann", 3)
+	got := c.take()
+	if len(got) != 1 || string(got[0]) != "event: tasks\ndata: 3\n\n" {
+		t.Fatalf("pending = %q", got)
+	}
 }
 
 func all(string) bool { return true }
@@ -54,10 +68,10 @@ func TestLocalized(t *testing.T) {
 	zc, _ := h.subscribeIn(all, "zh")
 	ec, _ := h.subscribeIn(all, "en")
 	h.Publish("b", "x")
-	if m := <-zc; string(m.frame) != "event: b\ndata: \"zh\"\n\n" {
-		t.Fatalf("local zh = %q", m.frame)
+	if m := zc.take(); len(m) != 1 || string(m[0]) != "event: b\ndata: \"zh\"\n\n" {
+		t.Fatalf("local zh = %q", m)
 	}
-	if m := <-ec; string(m.frame) != "event: b\ndata: \"x\"\n\n" {
-		t.Fatalf("local en = %q", m.frame)
+	if m := ec.take(); len(m) != 1 || string(m[0]) != "event: b\ndata: \"x\"\n\n" {
+		t.Fatalf("local en = %q", m)
 	}
 }

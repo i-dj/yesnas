@@ -84,7 +84,7 @@ type Recorder interface {
 
 type Repo interface {
 	Save(ctx context.Context, t Task) error
-	Delete(ctx context.Context, id int64) error
+	Delete(ctx context.Context, ids []int64) error
 	List(ctx context.Context) ([]Task, error)
 }
 
@@ -315,18 +315,24 @@ func (s *Service) trim() {
 	}
 }
 
+// drop removes the matching records with one database statement.
 func (s *Service) drop(match func(Task) bool) {
+	var ids []int64
 	s.list = slices.DeleteFunc(s.list, func(t Task) bool {
-		if !match(t) {
-			return false
+		if match(t) {
+			ids = append(ids, t.ID)
+			return true
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := s.repo.Delete(ctx, t.ID); err != nil {
-			slog.Error("delete task", "err", err)
-		}
-		return true
+		return false
 	})
+	if len(ids) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := s.repo.Delete(ctx, ids); err != nil {
+		slog.Error("delete tasks", "err", err)
+	}
 }
 
 func (s *Service) save(t Task) {

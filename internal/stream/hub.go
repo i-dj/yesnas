@@ -13,10 +13,7 @@ import (
 	"yesnas/internal/i18n"
 )
 
-const (
-	backlog   = 32 // most messages a connection may have backlogged
-	heartbeat = 20 * time.Second
-)
+const heartbeat = 20 * time.Second
 
 // Localizer is a message with text to translate per language: when Publish receives one, it encodes another copy for connections that want Chinese.
 type Localizer interface{ Localize(lang string) any }
@@ -28,8 +25,8 @@ type Hub struct {
 	last   map[string][]byte
 	lastZh map[string][]byte    // Chinese version; absent if not yet encoded
 	source map[string]Localizer // original messages of topics to translate, used to encode for new Chinese connections
-	subs   map[chan msg]string  // connection → language
-	zh     int                  // number of connections that want Chinese
+	subs   map[*sub]struct{}
+	zh     int // number of connections that want Chinese
 	// Topics returns which topics this connection may receive; when unset, all are received
 	Topics func(r *http.Request) func(topic string) bool
 	// Local gives the translation method per topic, for publishing modules that do not implement Localizer themselves; set before Run
@@ -44,16 +41,48 @@ type localFunc struct {
 
 func (l localFunc) Localize(lang string) any { return l.f(l.v, lang) }
 
-type msg struct {
-	topic string
-	frame []byte
+// sub is one connection. Each topic carries its whole latest state, so only the newest unsent message per topic is kept:
+// a connection that falls behind skips to the latest instead of being cut off, and its memory stays bounded by the number of topics.
+type sub struct {
+	lang string
+	ok   func(topic string) bool // topics this connection may receive
+	wake chan struct{}           // signals that pending has something
+
+	mu      sync.Mutex
+	pending map[string][]byte
+	order   []string // topics in pending, in the order they arrived
+}
+
+func (c *sub) put(topic string, frame []byte) {
+	c.mu.Lock()
+	if _, ok := c.pending[topic]; !ok {
+		c.order = append(c.order, topic)
+	}
+	c.pending[topic] = frame
+	c.mu.Unlock()
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+// take returns the waiting messages, renamed for the browser, and empties the queue.
+func (c *sub) take() [][]byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([][]byte, 0, len(c.order))
+	for _, t := range c.order {
+		out = append(out, rename(t, c.pending[t]))
+	}
+	c.order, c.pending = c.order[:0], map[string][]byte{}
+	return out
 }
 
 func NewHub() *Hub {
-	return &Hub{last: map[string][]byte{}, lastZh: map[string][]byte{}, source: map[string]Localizer{}, subs: map[chan msg]string{}}
+	return &Hub{last: map[string][]byte{}, lastZh: map[string][]byte{}, source: map[string]Localizer{}, subs: map[*sub]struct{}{}}
 }
 
-// Publish never blocks. Connections that cannot keep up are disconnected and get the latest state when the browser reconnects.
+// Publish never blocks, and only queues a message for connections allowed to receive its topic.
 func (h *Hub) Publish(topic string, v any) {
 	frame, err := httpx.Frame(topic, v)
 	if err != nil {
@@ -88,17 +117,15 @@ func (h *Hub) Publish(topic string, v any) {
 			h.lastZh[topic] = zh
 		}
 	}
-	for ch, lang := range h.subs {
+	for c := range h.subs {
+		if !c.ok(topic) {
+			continue
+		}
 		f := frame
-		if lang == i18n.Zh && zh != nil {
+		if c.lang == i18n.Zh && zh != nil {
 			f = zh
 		}
-		select {
-		case ch <- msg{topic, f}:
-		default:
-			h.drop(ch)
-			close(ch)
-		}
+		c.put(topic, f)
 	}
 }
 
@@ -113,10 +140,10 @@ func encode(topic string, l Localizer) []byte {
 }
 
 // drop removes a connection; the lock must be held first
-func (h *Hub) drop(ch chan msg) {
-	if lang, ok := h.subs[ch]; ok {
-		delete(h.subs, ch)
-		if lang == i18n.Zh {
+func (h *Hub) drop(c *sub) {
+	if _, ok := h.subs[c]; ok {
+		delete(h.subs, c)
+		if c.lang == i18n.Zh {
 			h.zh--
 		}
 	}
@@ -129,16 +156,16 @@ func (h *Hub) Watched() bool {
 	return len(h.subs) > 0
 }
 
-func (h *Hub) subscribe(ok func(string) bool) (ch chan msg, current [][]byte) {
+func (h *Hub) subscribe(ok func(string) bool) (c *sub, current [][]byte) {
 	return h.subscribeIn(ok, i18n.En)
 }
 
 // subscribeIn is the same as subscribe; lang is the language this connection wants
-func (h *Hub) subscribeIn(ok func(string) bool, lang string) (ch chan msg, current [][]byte) {
-	ch = make(chan msg, backlog)
+func (h *Hub) subscribeIn(ok func(string) bool, lang string) (c *sub, current [][]byte) {
+	c = &sub{lang: lang, ok: ok, wake: make(chan struct{}, 1), pending: map[string][]byte{}}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.subs[ch] = lang
+	h.subs[c] = struct{}{}
 	if lang == i18n.Zh {
 		h.zh++
 	}
@@ -158,7 +185,7 @@ func (h *Hub) subscribeIn(ok func(string) bool, lang string) (ch chan msg, curre
 		}
 		current = append(current, rename(t, f))
 	}
-	return ch, current
+	return c, current
 }
 
 // rename changes a message of the form "topic@user", sent to one person only, back to the original topic name, so the web page need not care whose it is
@@ -170,10 +197,10 @@ func rename(topic string, frame []byte) []byte {
 	return append([]byte("event: "+topic[:i]), frame[len("event: "+topic):]...)
 }
 
-func (h *Hub) unsubscribe(ch chan msg) {
+func (h *Hub) unsubscribe(c *sub) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.drop(ch)
+	h.drop(c)
 }
 
 func (h *Hub) Routes(mux *http.ServeMux) { mux.HandleFunc("GET /api/v1/stream", h.serve) }
@@ -186,8 +213,8 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request) {
 	if h.Topics != nil {
 		ok = h.Topics(r)
 	}
-	ch, current := h.subscribeIn(ok, i18n.Lang(r))
-	defer h.unsubscribe(ch)
+	c, current := h.subscribeIn(ok, i18n.Lang(r))
+	defer h.unsubscribe(c)
 	if conn.Send(append(current, []byte("retry: 2000\n\n"))...) != nil {
 		return
 	}
@@ -202,11 +229,8 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request) {
 			if conn.Send(httpx.Ping) != nil {
 				return
 			}
-		case m, open := <-ch:
-			if !open {
-				return
-			}
-			if ok(m.topic) && conn.Send(rename(m.topic, m.frame)) != nil {
+		case <-c.wake:
+			if frames := c.take(); len(frames) > 0 && conn.Send(frames...) != nil {
 				return
 			}
 		}

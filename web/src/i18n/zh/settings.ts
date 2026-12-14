@@ -569,4 +569,8 @@ export default {
   'Storage and backups': '存储与备份',
   'System and apps': '系统与应用',
   'Always on': '始终开启',
+  'Keep logs for': '日志保留时间',
+  'Older logs are deleted automatically': '更早的日志会自动删除',
+  'Keep logs for only {0} days?': '只保留 {0} 天的日志？',
+  'Logs older than {0} days will be deleted now.': '超过 {0} 天的日志会立即删除。',
 } satisfies Dict

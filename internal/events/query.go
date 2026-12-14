@@ -30,17 +30,23 @@ func parseFilter(q url.Values) Filter {
 // The arguments of where are $1 to $6, in the same order as args.
 // level may list several, separated by commas: warn,error
 const where = ` FROM events WHERE ($1 = '' OR level = ANY(string_to_array($1, ','))) AND ($2 = '' OR source = $2)
-	AND ($3 = '' OR strpos(lower(message), lower($3)) > 0)
+	AND ($3 = '' OR lower(message) LIKE '%' || lower($3) || '%')
 	AND ($4::bigint = 0 OR at >= to_timestamp($4::bigint / 1000.0))
 	AND ($5::bigint = 0 OR at < to_timestamp($5::bigint / 1000.0))
 	AND ($6 = '' OR actor = $6 OR $6 = '-' AND actor = '')`
 
 func (f Filter) args(more ...any) []any {
-	return append([]any{f.Level, f.Source, f.Text, f.From, f.To, f.Actor}, more...)
+	return append([]any{f.Level, f.Source, like(f.Text), f.From, f.To, f.Actor}, more...)
 }
 
-func (s *Store) Count(ctx context.Context, f Filter) (n int, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT count(*)`+where, f.args()...).Scan(&n)
+// like escapes the LIKE wildcards so the text is matched as typed.
+func like(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+// Count counts the matching events, stopping at upTo so a large log stays quick; n == upTo means at least that many.
+func (s *Store) Count(ctx context.Context, f Filter, upTo int) (n int, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1`+where+` LIMIT $7) x`, f.args(upTo)...).Scan(&n)
 	return
 }
 
@@ -141,33 +147,65 @@ func location(r *http.Request) *time.Location {
 	return time.UTC
 }
 
+// stats is what the log page chart and filters show; counting a large log takes a while, so it is kept for statsFor.
+type stats struct {
+	at      time.Time
+	days    []Day
+	recent  []Slot
+	sources []string
+	actors  []string
+}
+
+// load returns the stats for a time zone; one request counts at a time and the others reuse its result.
+func (s *Service) load(ctx context.Context, zone string) (stats, error) {
+	s.statsMu.Lock()
+	defer s.statsMu.Unlock()
+	if c, ok := s.cached[zone]; ok && time.Since(c.at) < statsFor {
+		return c, nil
+	}
+	var c stats
+	var err error
+	if c.days, err = s.store.Days(ctx, zone); err != nil {
+		return c, fmt.Errorf("days: %w", err)
+	}
+	if c.recent, err = s.store.Recent(ctx); err != nil {
+		return c, fmt.Errorf("recent: %w", err)
+	}
+	if c.sources, err = s.store.Sources(ctx); err != nil {
+		return c, fmt.Errorf("sources: %w", err)
+	}
+	if c.actors, err = s.store.Actors(ctx); err != nil {
+		return c, fmt.Errorf("actors: %w", err)
+	}
+	c.at = time.Now()
+	if s.cached == nil {
+		s.cached = map[string]stats{}
+	}
+	s.cached[zone] = c
+	return c, nil
+}
+
+// forget drops the kept stats after events were deleted.
+func (s *Service) forget() {
+	s.statsMu.Lock()
+	s.cached = nil
+	s.statsMu.Unlock()
+}
+
 func (s *Service) stats(w http.ResponseWriter, r *http.Request) {
-	days, err := s.store.Days(r.Context(), location(r).String())
+	c, err := s.load(r.Context(), location(r).String())
 	if err != nil {
 		fail(w, "event stats", err)
 		return
 	}
-	recent, err := s.store.Recent(r.Context())
-	if err != nil {
-		fail(w, "recent events", err)
-		return
-	}
-	sources, err := s.store.Sources(r.Context())
-	if err != nil {
-		fail(w, "event sources", err)
-		return
-	}
-	actors, err := s.store.Actors(r.Context())
-	if err != nil {
-		fail(w, "event actors", err)
-		return
-	}
+	sources := c.sources
 	if lang := i18n.Lang(r); lang == i18n.Zh {
-		for i, x := range sources {
+		sources = make([]string, len(c.sources))
+		for i, x := range c.sources {
 			sources[i] = i18n.T(lang, x)
 		}
 	}
-	httpx.JSON(w, map[string]any{"days": days, "recent": recent, "sources": sources, "actors": actors})
+	httpx.JSON(w, map[string]any{"days": c.days, "recent": c.recent, "sources": sources, "actors": c.actors})
 }
 
 var levelName = map[Level]string{Info: "Info", OK: "Success", Warn: "Warning", Error: "Error"}

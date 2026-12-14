@@ -4,11 +4,13 @@ package events
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"yesnas/internal/httpx"
@@ -19,7 +21,11 @@ const (
 	topic     = "events"
 	recentN   = 20
 	maxLimit  = 200
-	retention = 53 * 7 * 24 * time.Hour // the chart on the log page shows at most 53 weeks
+	keepKey   = "log_keep"  // settings key for how many days logs are kept
+	keepDays  = 30          // default
+	maxRows   = 500_000     // at most this many are kept, so a noisy system can't fill the database
+	countUpTo = 10_000      // beyond this the log page shows "10,000+"
+	statsFor  = time.Minute // how long the log page chart is reused before counting again
 )
 
 type Level string
@@ -92,8 +98,34 @@ func (s *Store) Clear(ctx context.Context) error {
 	return err
 }
 
+// Prune removes events older than before, and the oldest beyond maxRows.
 func (s *Store) Prune(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE at < $1`, before)
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE at < $1`, before); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE id <= (SELECT id FROM events ORDER BY id DESC OFFSET $1 LIMIT 1)`, maxRows)
+	return err
+}
+
+// Index adds a trigram index so searching the log stays fast; it is optional, and search still works without it.
+func (s *Store) Index(ctx context.Context) error {
+	var valid bool
+	err := s.db.QueryRowContext(ctx, `SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'events_text'`).Scan(&valid)
+	switch {
+	case err == nil && valid:
+		return nil
+	case err == nil: // an earlier build was interrupted
+		if _, err := s.db.ExecContext(ctx, `DROP INDEX CONCURRENTLY IF EXISTS events_text`); err != nil {
+			return err
+		}
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `CREATE EXTENSION IF NOT EXISTS pg_trgm`); err != nil {
+		return err
+	}
+	// Built without blocking new events from being saved
+	_, err = s.db.ExecContext(ctx, `CREATE INDEX CONCURRENTLY IF NOT EXISTS events_text ON events USING gin (lower(message) gin_trgm_ops)`)
 	return err
 }
 
@@ -115,10 +147,16 @@ type Service struct {
 
 	muted   mutes
 	refresh chan struct{}
+
+	statsMu sync.Mutex
+	cached  map[string]stats // by time zone
+
+	keep  atomic.Int64  // days logs are kept
+	prune chan struct{} // prune now, after the days were shortened
 }
 
 func New(s *Store, p Publisher) *Service {
-	return &Service{store: s, pub: p, queue: make(chan Event, 256), clear: make(chan chan error), refresh: make(chan struct{}, 1)}
+	return &Service{store: s, pub: p, queue: make(chan Event, 256), clear: make(chan chan error), refresh: make(chan struct{}, 1), prune: make(chan struct{}, 1)}
 }
 
 // Record records an event without waiting for the database.
@@ -183,14 +221,20 @@ func (s *Service) Routes(mux *http.ServeMux) {
 			fail(w, "list events", err)
 			return
 		}
-		total, err := s.store.Count(r.Context(), f)
-		if err != nil {
-			fail(w, "count events", err)
-			return
+		out := map[string]any{"list": localize(list, lang)}
+		// Later pages keep the total from the first, so the whole log isn't counted again on every page
+		if before <= 0 {
+			total, err := s.store.Count(r.Context(), f, countUpTo)
+			if err != nil {
+				fail(w, "count events", err)
+				return
+			}
+			out["total"], out["capped"] = total, total >= countUpTo
 		}
-		httpx.Big(w, r, map[string]any{"list": localize(list, lang), "total": total})
+		httpx.Big(w, r, out)
 	})
 	s.muteRoutes(mux)
+	s.keepRoutes(mux)
 	mux.HandleFunc("GET /api/v1/events/stats", s.stats)
 	mux.HandleFunc("GET /api/v1/events/export", s.export)
 	mux.HandleFunc("DELETE /api/v1/events", func(w http.ResponseWriter, r *http.Request) {
@@ -212,6 +256,12 @@ func (s *Service) Routes(mux *http.ServeMux) {
 
 func (s *Service) Run(ctx context.Context) error {
 	s.loadMutes(ctx)
+	s.loadKeep(ctx)
+	go func() {
+		if err := s.store.Index(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("log search index", "err", err)
+		}
+	}()
 	recent, err := s.store.List(ctx, Filter{}, 0, recentN)
 	if err != nil {
 		slog.Warn("load events", "err", err)
@@ -223,7 +273,7 @@ func (s *Service) Run(ctx context.Context) error {
 	defer wg.Wait()
 
 	clean := func(now time.Time) {
-		if err := s.store.Prune(ctx, now.Add(-retention)); err != nil {
+		if err := s.store.Prune(ctx, now.AddDate(0, 0, -int(s.keep.Load()))); err != nil {
 			slog.Error("prune events", "err", err)
 		}
 	}
@@ -236,13 +286,22 @@ func (s *Service) Run(ctx context.Context) error {
 			return nil
 		case now := <-prune.C:
 			clean(now)
+		case <-s.prune:
+			clean(time.Now())
+			s.forget()
+			if list, err := s.store.List(ctx, Filter{}, 0, recentN); err == nil {
+				recent = list
+				s.pub.Publish(topic, List(recent))
+			}
 		case <-s.refresh: // some were deleted after muting; resend the recent ones
+			s.forget()
 			if list, err := s.store.List(ctx, Filter{}, 0, recentN); err == nil {
 				recent = list
 				s.pub.Publish(topic, List(recent))
 			}
 		case done := <-s.clear:
 			err := s.store.Clear(ctx)
+			s.forget()
 			if err == nil {
 				recent = []Event{}
 				s.pub.Publish(topic, List(recent))

@@ -23,6 +23,7 @@ import { locale, t } from '../../../lib/i18n'
 import { timeZones } from '../../../lib/timezones'
 import { nfsAddress, smbAddress } from '../Access'
 import { byBay, modelOf } from '../poolUtils'
+import { LogKeep } from './LogKeep'
 import { type Props } from './utils'
 
 type Stats = { load: number; diskUsed: number; diskTotal: number; diskFree: number; mem: number; swap: number; temp: number; procs: number }
@@ -229,6 +230,7 @@ export function General({ s }: Props) {
           <Toggle on={s.ntp} label={t`Set time automatically`} onChange={(ntp) => void saveSystem('ntp', { on: ntp }, ntp ? t`Automatic time turned on` : t`Automatic time turned off`, { ntp })} />
         </SettingRow>
       </SettingsPanel>
+      <LogKeep />
     </>
   )
   return (

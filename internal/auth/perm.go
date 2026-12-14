@@ -169,7 +169,7 @@ var areas = map[string]string{
 var public = map[string]bool{"host": true, "metrics": true, "stream": true, "icon": true, "volumes": true}
 
 // when the last path segment is one of these, it counts as delete
-var deleting = map[string]bool{"delete": true, "remove": true, "prune": true, "purge": true, "trash": true, "format": true, "wipe": true, "unsnap": true, "disk-remove": true, "nic-remove": true, "folder-remove": true, "reboot": true, "shutdown": true}
+var deleting = map[string]bool{"delete": true, "remove": true, "prune": true, "purge": true, "trash": true, "format": true, "wipe": true, "unsnap": true, "disk-remove": true, "nic-remove": true, "folder-remove": true, "reboot": true, "shutdown": true, "retention": true}
 
 // need returns which level of which feature this request needs; an empty feature means only admins can use it.
 func need(r *http.Request) (area string, level int, ok bool) {

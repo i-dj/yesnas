@@ -15,10 +15,15 @@ type fake struct {
 	log   []string
 }
 
-func (f *fake) Save(_ context.Context, t Task) error     { f.saved[t.ID] = t; return nil }
-func (f *fake) Delete(_ context.Context, id int64) error { delete(f.saved, id); return nil }
-func (f *fake) Publish(string, any)                      {}
-func (f *fake) Record(_ events.Level, _, msg string)     { f.log = append(f.log, msg) }
+func (f *fake) Save(_ context.Context, t Task) error { f.saved[t.ID] = t; return nil }
+func (f *fake) Delete(_ context.Context, ids []int64) error {
+	for _, id := range ids {
+		delete(f.saved, id)
+	}
+	return nil
+}
+func (f *fake) Publish(string, any)                  {}
+func (f *fake) Record(_ events.Level, _, msg string) { f.log = append(f.log, msg) }
 func (f *fake) List(context.Context) (out []Task, _ error) {
 	for _, t := range f.saved {
 		out = append(out, t)

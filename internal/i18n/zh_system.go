@@ -7,6 +7,7 @@ func init() {
 		"Remote access":               "远程访问",
 		"Couldn't clear the logs":     "日志没有清空",
 		"Logs cleared":                "日志已清空",
+		"Logs are now kept for %d days": "日志现在保留 %d 天",
 		"Couldn't read the logs":      "日志读取失败",
 		"Info":                        "信息",
 		"Success":                     "成功",
