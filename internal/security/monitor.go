@@ -337,6 +337,7 @@ func (s *Service) scanOnce(ctx context.Context, seen map[string]bool) map[string
 func (s *Service) accept(ctx context.Context, id string) {
 	s.mu.Lock()
 	keep := s.st.Alerts[:0]
+	var took []string
 	for _, a := range s.st.Alerts {
 		if a.ID == id && a.Done > 0 {
 			if a.Kind == "account" {
@@ -344,6 +345,7 @@ func (s *Service) accept(ctx context.Context, id string) {
 			}
 		} else if a.ID == id || id == "all" && a.Done == 0 {
 			s.learn(a)
+			took = append(took, a.Title)
 		} else {
 			keep = append(keep, a)
 		}
@@ -351,6 +353,12 @@ func (s *Service) accept(ctx context.Context, id string) {
 	s.st.Alerts = keep
 	s.mu.Unlock()
 	s.save(ctx)
+	switch {
+	case len(took) == 1:
+		s.rec.Record(events.Info, source, "Marked as expected: "+took[0])
+	case len(took) > 1:
+		s.rec.Record(events.Info, source, fmt.Sprintf("Marked %d alerts as expected", len(took)))
+	}
 }
 
 // learn records a change into the approved state; s.mu must be held.

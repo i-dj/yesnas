@@ -457,6 +457,9 @@ func (s *Service) stop(id string) {
 	defer s.mu.Unlock()
 	if stop := s.busy[id]; stop != nil {
 		stop()
+		if j := s.find(id); j != nil {
+			s.rec.Record(events.Info, source, "Stopped backing up "+j.Name)
+		}
 	}
 }
 
@@ -587,6 +590,9 @@ func (s *Service) toDest(ctx context.Context, j Job, d Dest) {
 		}
 		d.State, d.Note, d.Vers, d.Good, d.Size = "ok", res.note, res.vers, res.vers[0], res.size
 	})
+	if errors.Is(err, context.Canceled) {
+		return // stopped by hand; that was logged when it was stopped
+	}
 	if err != nil {
 		s.rec.RecordNote(events.Error, source, fmt.Sprintf("%s → %s failed: %s", j.Name, d.Name, err), run.summary(res))
 		return

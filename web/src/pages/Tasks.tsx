@@ -177,8 +177,10 @@ export function Tasks() {
       </section>
 
       <section className="card mt-4">
-        <div className="flex min-h-[57px] items-center justify-between gap-3 border-b border-edge px-5 py-3">
-          <Segmented size="sm" label={t`Filter tasks`} value={tab} onChange={setTab} options={TABS.map((id) => ({ id, name: `${VIEW[id].name} ${lists[id].length}` }))} />
+        <div className="flex min-h-[57px] items-center justify-between gap-3 border-b border-edge px-5 py-3 max-md:px-4">
+          <div className="-my-1 min-w-0 overflow-x-auto py-1 [scrollbar-width:none]">
+            <Segmented size="sm" label={t`Filter tasks`} value={tab} onChange={setTab} options={TABS.map((id) => ({ id, name: `${VIEW[id].name} ${lists[id].length}` }))} />
+          </div>
           {(tab === 'done' || tab === 'fail') && rows.length > 0 && (
             <button type="button" onClick={() => removeTask(tab)} className="shrink-0 text-[13px] text-sub hover:text-ink">
               {t`Clear history`}

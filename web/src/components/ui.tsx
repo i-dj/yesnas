@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { Icon } from './Icon'
 import { ICON } from './icons'
@@ -281,6 +281,35 @@ export function PageHead({ title, meta, children }: { title: string; meta?: Reac
   )
 }
 
+/** The small ↗ mark in the corner of a phone card that opens a page */
+export function OpenMark() {
+  return (
+    <span aria-hidden="true" className="flex size-[26px] shrink-0 items-center justify-center rounded-lg border border-edge text-sub">
+      <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3.5 8.5l5-5M4.5 3.5h4v4" />
+      </svg>
+    </span>
+  )
+}
+
+/** A phone card: label and ↗ on top, a big number, a gray line under it, and anything else below */
+export function PhoneCard({ href, label, value, unit, sub, wide, children }: { href: string; label: string; value: ReactNode; unit?: string; sub?: ReactNode; wide?: boolean; children?: ReactNode }) {
+  return (
+    <a href={href} className={cn('block min-w-0 rounded-lg bg-card p-4 active:opacity-70', wide && 'col-span-2')}>
+      <div className="flex items-center justify-between gap-2 text-[13px] text-sub">
+        <span className="truncate">{label}</span>
+        <OpenMark />
+      </div>
+      <div className={cn('mt-1 truncate font-light tracking-tight tabular-nums', wide ? 'text-[38px] leading-[1.15]' : 'text-[30px] leading-[1.2]')}>
+        {value}
+        {unit && <span className="ml-1.5 text-[14px] font-normal tracking-normal text-sub">{unit}</span>}
+      </div>
+      {sub && <div className="mt-0.5 truncate text-[12px] text-mute">{sub}</div>}
+      {children}
+    </a>
+  )
+}
+
 /** Section title outside cards */
 export function SectionHead({ title, meta, children }: { title: string; meta?: ReactNode; children?: ReactNode }) {
   return (
@@ -296,6 +325,26 @@ export function SectionHead({ title, meta, children }: { title: string; meta?: R
 
 /** On mobile the page title already has the name, so the card inside doesn't repeat it; with no buttons the whole title bar is removed */
 export const UNDER_TITLE = 'max-md:[&_[data-name]]:hidden max-md:[&_[data-head]:not(:has([data-acts]))]:hidden'
+
+/** Applies UNDER_TITLE only while it holds a single card: with several cards each keeps its own title */
+export function UnderTitle({ className, children }: { className?: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [many, setMany] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const check = () => setMany(el.querySelectorAll('[data-head]').length > 1)
+    check()
+    const watch = new MutationObserver(check)
+    watch.observe(el, { childList: true, subtree: true })
+    return () => watch.disconnect()
+  }, [])
+  return (
+    <div ref={ref} className={cn(className, !many && UNDER_TITLE)}>
+      {children}
+    </div>
+  )
+}
 
 /** Card title bar: title + count/description, main button on the right; a divider line below */
 export function CardTitle({ title, meta, children }: { title: string; meta?: ReactNode; children?: ReactNode }) {

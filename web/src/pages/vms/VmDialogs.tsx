@@ -155,7 +155,11 @@ export function CreateVmDialog({ open, onClose }: { open: boolean; onClose: () =
                 )}
               >
                 <Icon d={o.id === FILE ? ICON.download : OS_GLYPH[o.id === OWN ? 'windows' : 'linux']} size={16} stroke={1.5} className="shrink-0 text-sub" />
-                <span className="truncate">{o.name}</span>
+                {/* the ready-made systems are downloaded from their official sites when the VM is created */}
+                <span className="min-w-0">
+                  <span className="block truncate">{o.name}</span>
+                  {o.id !== OWN && o.id !== FILE && <span className="block truncate text-[11px] leading-4 text-mute">{t`Downloads online`}</span>}
+                </span>
               </button>
             ))}
           </div>

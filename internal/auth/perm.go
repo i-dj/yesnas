@@ -162,7 +162,7 @@ var areas = map[string]string{
 	"containers": "apps", "docker": "apps", "images": "apps", "compose": "apps", "projects": "apps", "apps": "apps",
 	"vms":      "vm",
 	"terminal": "terminal",
-	"tasks":    "system", "events": "system", "system": "system", "security": "system", "notify": "system", "advisor": "system", "remote": "system", "services": "system",
+	"tasks":    "system", "events": "system", "system": "system", "security": "system", "notify": "system", "remote": "system", "services": "system",
 }
 
 // visible to everyone after login: status and icons on the overview
@@ -201,7 +201,7 @@ func need(r *http.Request) (area string, level int, ok bool) {
 var areaName = map[string]string{"home": "Overview", "files": "Files", "storage": "Storage", "apps": "Apps", "vm": "Virtual machines", "terminal": "Terminal", "system": "System"}
 
 func (s *Service) allow(r *http.Request, got session) string {
-	if !got.perm.Remote && !near(visitor(r)) {
+	if !got.perm.Remote && !inside(r.Context(), visitor(r)) {
 		return "This account can't be used from the internet. Open YesNAS on your local network"
 	}
 	if got.role == Admin {
@@ -254,9 +254,10 @@ func (s *Service) Topics(r *http.Request) func(topic string) bool {
 // visitor is the device visiting the web page; when passing through the local reverse proxy, it uses the address the proxy forwards.
 func visitor(r *http.Request) string {
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if a := net.ParseIP(ip); a != nil && a.IsLoopback() {
-		if f := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0]); f != "" {
-			return f
+	// a proxy on this machine or in a container appends the real peer last; earlier entries come from the client and can be forged
+	if a := net.ParseIP(ip); a != nil && (a.IsLoopback() || a.IsPrivate()) {
+		if l := strings.Split(r.Header.Get("X-Forwarded-For"), ","); net.ParseIP(strings.TrimSpace(l[len(l)-1])) != nil {
+			return strings.TrimSpace(l[len(l)-1])
 		}
 	}
 	return ip

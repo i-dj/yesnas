@@ -17,7 +17,6 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"yesnas/internal/advisor"
 	"yesnas/internal/auth"
 	"yesnas/internal/backup"
 	"yesnas/internal/config"
@@ -88,6 +87,9 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 	prefs := settings.NewStore(db)
 	journal.Prefs = prefs
 	alerts, err := notify.New(ctx, prefs)
+	if alerts != nil {
+		alerts.Rec = journal
+	}
 	if err != nil {
 		return err
 	}
@@ -151,6 +153,9 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 	room.Docker, room.Snaps = docker.Space, history.Oldest
 	disks.Wiped = room.Forget
 	finder, err := search.New(ctx, db, prefs, manager, docker, jobs, mounts.Self)
+	if finder != nil {
+		finder.Rec = journal
+	}
 	if err != nil {
 		return err
 	}
@@ -168,6 +173,16 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 		}
 		return names
 	}
+	// share links are checked against their creator on every use
+	manager.Account = func(ctx context.Context, name string) (auth.User, auth.Perm, bool) {
+		list, _ := login.Users(ctx)
+		for _, u := range list {
+			if u.Name == name {
+				return u, login.Effective(u.ID, u.Role, u.Perm), true
+			}
+		}
+		return auth.User{}, auth.Perm{}, false
+	}
 	jobs.Own = finder.Used
 	machines, err := vm.New(ctx, prefs, share, journal, jobs, hub, cfg.State)
 	if err != nil {
@@ -175,14 +190,7 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 	}
 	share.Guests = machines.Guests
 	room.Keep = func() []string { return append(machines.Dirs(), cfg.State) }
-	adviser, err := advisor.New(ctx, db, prefs, room, journal)
-	if err != nil {
-		return err
-	}
-	journal.Explain = (&hints.Service{Why: docker.Why, Ask: adviser.Hint}).Explain
-	adviser.Facts = map[string]func(context.Context) any{
-		"pools": disks.BriefPools, "disks": disks.BriefDisks, "backups": safe.Brief, "containers": docker.Brief, "virtual_machines": machines.Brief,
-	}
+	journal.Explain = (&hints.Service{Why: docker.Why}).Explain
 	front := system.NewWeb(prefs, cfg.Addr, cfg.HTTPS)
 	away, err := remote.New(ctx, prefs, journal, filepath.Join(cfg.State, "tunnel"), func() int { return front.Info().HTTPS }, shares.Live())
 	if err != nil {
@@ -206,6 +214,7 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 		return nil
 	}
 	settingsPage := system.New(journal, jobs, device, login, front)
+	settingsPage.Power = filepath.Join(cfg.State, "power.json")
 	device.Release = settingsPage.LatestRelease
 	guard, err := security.New(ctx, prefs, journal)
 	if err != nil {
@@ -259,7 +268,6 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 		machines,
 		finder,
 		room,
-		adviser,
 		guard,
 	}
 
@@ -273,6 +281,10 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := db.PingContext(r.Context()); err != nil {
 			httpx.Fail(w, http.StatusServiceUnavailable, "database unavailable")
+			return
+		}
+		if login.Me(r) == "" { // the version only after sign-in, so it can't be used to find boxes with a known bug
+			httpx.JSON(w, map[string]string{"status": "ok"})
 			return
 		}
 		httpx.JSON(w, map[string]string{"status": "ok", "version": version, "build": update.Build})

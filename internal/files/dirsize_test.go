@@ -15,13 +15,13 @@ func TestDirSize(t *testing.T) {
 		os.WriteFile(p, make([]byte, n), 0o644)
 	}
 	os.Symlink("/usr", filepath.Join(root, "link")) // do not follow links
-	size, files, err := dirSize(context.Background(), root)
+	size, files, err := dirSize(context.Background(), root, nil)
 	if err != nil || size != 13 || files != 2 {
 		t.Errorf("size=%d files=%d err=%v", size, files, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := dirSize(ctx, root); err == nil {
+	if _, _, err := dirSize(ctx, root, nil); err == nil {
 		t.Error("cancelled walk should stop")
 	}
 }

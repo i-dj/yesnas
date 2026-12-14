@@ -361,13 +361,18 @@ func (s *Service) alarm(ctx context.Context, w *watcher, ip, user, share, why st
 
 func (s *Service) dismiss(ctx context.Context, id string) {
 	s.mu.Lock()
+	share := ""
 	for i := range s.st.Incidents {
 		if s.st.Incidents[i].ID == id {
 			s.st.Incidents[i].Done = true
+			share = s.st.Incidents[i].Share
 		}
 	}
 	s.mu.Unlock()
 	s.save(ctx)
+	if share != "" {
+		s.rec.Record(events.Info, source, "Dismissed the ransomware alert on "+share)
+	}
 }
 
 // restore brings the damaged files back from the snapshot before the incident and deletes the encrypted copies.

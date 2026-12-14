@@ -177,5 +177,14 @@ func init() {
 		"Nothing to change": "没有需要修改的配置",
 		"Found %d occurrences of %s in the Compose file. Change it to %s manually.": "在 Compose 文件里找到 %d 处 %s，请手动把它改成 %s",
 		"Couldn't find environment variable %s":                                     "没有找到环境变量 %s",
+
+		"Only admins can run containers with privileged access":                        "只有管理员能运行带特权的容器",
+		"Only admins can run containers on the host network":                           "只有管理员能让容器使用主机网络",
+		"Only admins can give a container access to devices":                           "只有管理员能让容器访问硬件设备",
+		"Only admins can let a container use another container's mounts or namespaces": "只有管理员能让容器借用别的容器的挂载或命名空间",
+		"Only admins can build images with extra access":                               "只有管理员能用额外权限构建镜像",
+		"Only admins can mount %s into a container":                                    "只有管理员能把 %s 挂载到容器里",
+		"Only admins can use %s in a container":                                        "只有管理员能在容器里使用 %s",
+		"Only admins can use volume %s":                                                "只有管理员能使用存储卷 %s",
 	})
 }

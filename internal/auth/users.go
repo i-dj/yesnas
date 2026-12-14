@@ -5,12 +5,15 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
 	"time"
 	"unicode/utf8"
+
+	"yesnas/internal/events"
 )
 
 const (
@@ -26,6 +29,7 @@ type User struct {
 	LastAt   int64  `json:"lastAt"` // last web login, in milliseconds; 0 means never
 	LastFrom string `json:"lastFrom"`
 	Two      bool   `json:"two"`  // two-step verification is on
+	Keys     int    `json:"keys"` // how many passkeys
 	Perm     Own    `json:"perm"` // own permission settings; unset items follow the groups
 	Email    string `json:"email"`
 	FullName string `json:"fullName"`        // full name; may be written in Chinese
@@ -129,9 +133,17 @@ func (s *Service) DeleteUser(ctx context.Context, id int64) error {
 }
 
 // SetPassword changes the password and logs this user out elsewhere; r is the current request, whose own login is kept.
+// Unless people change their own while signed in, the passkeys go too: whoever knew the old password may have added one.
 func (s *Service) SetPassword(r *http.Request, id int64, password string) error {
 	if err := CheckPassword(password); err != nil {
 		return err
+	}
+	if got, err := s.session(r); err != nil || got.id != id {
+		if n, err := s.DropPasskeys(r.Context(), id); err != nil {
+			return err
+		} else if n > 0 {
+			s.rec.Record(events.Info, "Accounts", fmt.Sprintf("Removed %d passkeys after the password was reset", n))
+		}
 	}
 	s.hashing.Lock()
 	defer s.hashing.Unlock()
@@ -227,7 +239,7 @@ func newSalt() []byte {
 /* —— storage —— */
 
 func (s *Store) list(ctx context.Context) ([]User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, role, enabled, last_at, last_from, totp IS NOT NULL, perms, email, full_name FROM users ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, role, enabled, last_at, last_from, totp IS NOT NULL, (SELECT count(*) FROM passkeys p WHERE p.user_id = users.id), perms, email, full_name FROM users ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +248,7 @@ func (s *Store) list(ctx context.Context) ([]User, error) {
 	for rows.Next() {
 		var u User
 		var at sql.NullTime
-		if err := rows.Scan(&u.ID, &u.Name, &u.Role, &u.On, &at, &u.LastFrom, &u.Two, jsonOf(&u.Perm), &u.Email, &u.FullName); err != nil {
+		if err := rows.Scan(&u.ID, &u.Name, &u.Role, &u.On, &at, &u.LastFrom, &u.Two, &u.Keys, jsonOf(&u.Perm), &u.Email, &u.FullName); err != nil {
 			return nil, err
 		}
 		if at.Valid {

@@ -16,7 +16,7 @@ import { toast } from '../lib/toast'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
 import { ICON } from './icons'
-import { FullMenu, Popover } from './overlay'
+import { Popover, SideMenu } from './overlay'
 import { PrefRows } from './Prefs'
 import { pctText, TaskBar } from './TaskBar'
 import { pausedText, TaskPause } from './TaskControls'
@@ -60,68 +60,55 @@ const leave = async () => {
 }
 
 /** Mobile menu: destinations on top, tools and account at the bottom within thumb reach */
-function MobileMenu({ route, me, avatar }: { route: Route; me: string; avatar?: string }) {
-  const [open, setOpen] = useState(false)
-  const close = () => setOpen(false)
+function MobileMenu({ route, me, avatar, open, onClose }: { route: Route; me: string; avatar?: string; open: boolean; onClose: () => void }) {
   const current = useCurrent(route)
   const can = useCan()
   const h = useStore(host)
   const dot = can('system') && h?.update ? (h.required ? 'bg-orange-300' : 'bg-accent') : ''
+  const link = 'flex h-10 items-center text-[15px] text-sub active:opacity-50'
   return (
-    <>
-      <button
-        type="button"
-        aria-label={t`Open menu`}
-        aria-expanded={open}
-        onClick={() => setOpen(true)}
-        className="relative -mr-2.5 flex size-11 shrink-0 items-center justify-center active:opacity-50 md:hidden"
-      >
-        <Icon d="M4 8.5h16M4 15.5h16" size={22} stroke={1.6} />
-        {dot && <span aria-hidden="true" className={cn('absolute top-2.5 right-2 size-2 rounded-full ring-2 ring-nav', dot)} />}
-      </button>
-      <FullMenu open={open} onClose={close}>
-        <div className="flex min-h-full flex-col px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-          <nav aria-label={t`Main navigation`}>
-            {LINKS.filter((l) => can(l.need)).map((l) => {
-              const on = current(l)
-              return (
-                <a
-                  key={l.name}
-                  href={l.tab === 'system' ? '#/nas?tab=system' : l.href}
-                  onClick={close}
-                  aria-current={on ? 'page' : undefined}
-                  className={cn('flex h-13 items-center gap-5 text-[20px] active:opacity-50', on ? 'font-semibold text-ink' : 'text-ink/75')}
-                >
-                  <Icon d={l.icon} size={24} stroke={on ? 1.7 : 1.3} className={cn('shrink-0', !on && 'text-sub')} />
-                  {l.name}
-                  {l.tab === 'system' && dot && <span role="img" aria-label={t`Update available`} className={cn('size-2 rounded-full', dot)} />}
-                </a>
-              )
-            })}
-          </nav>
-          <div className="mt-auto pt-6">
-            <nav aria-label={t`Tools`} className="grid grid-cols-3 gap-2.5">
-              {TOOLS.filter((l) => can(appById(l.id).need)).map((l) => (
-                <a key={l.id} href={appById(l.id).href} onClick={close} className="flex h-19 flex-col items-center justify-center gap-2 rounded-lg bg-card text-[13px] text-ink/75 active:opacity-50">
-                  <Icon d={appById(l.id).icon} size={22} stroke={1.3} />
-                  {l.name}
-                </a>
-              ))}
-            </nav>
-            <PrefRows className="mt-4 -mx-2.5 [&>div]:h-11 [&>div]:text-[15px]" />
-            <div className="mt-2 flex items-center gap-5 text-[14px] text-sub">
-              <a href="#/me" onClick={close} className="flex min-w-0 flex-1 items-center gap-3 text-[15px] text-ink active:opacity-50">
-                <Avatar value={avatar} name={me} className="size-8 text-[13px]" />
-                <span className="truncate">{me}</span>
-              </a>
-              <button type="button" className="h-11 shrink-0 active:opacity-50" onClick={() => (close(), void leave())}>
-                {t`Sign out`}
-              </button>
-            </div>
-          </div>
-        </div>
-      </FullMenu>
-    </>
+    <SideMenu open={open} onClose={onClose}>
+      <a href="#/me" onClick={onClose} className="flex shrink-0 items-center gap-3.5 border-b border-edge px-6 pt-[calc(1.5rem+env(safe-area-inset-top))] pb-5 active:opacity-60">
+        <Avatar value={avatar} name={me} className="size-11 text-base" />
+        <span className="min-w-0">
+          <span className="block truncate text-[17px] font-semibold">{me}</span>
+          <span className="mt-0.5 block text-[13px] text-sub">{t`View account`}</span>
+        </span>
+      </a>
+      <nav aria-label={t`Main navigation`} className="px-3 py-3">
+        {LINKS.filter((l) => can(l.need)).map((l) => {
+          const on = current(l)
+          return (
+            <a
+              key={l.name}
+              href={l.tab === 'system' ? '#/nas?tab=system' : l.href}
+              onClick={onClose}
+              aria-current={on ? 'page' : undefined}
+              className={cn('flex h-12 items-center gap-4 rounded-[10px] px-3 text-base active:opacity-60', on ? 'bg-tint/[0.06] font-semibold text-ink' : 'text-ink/80')}
+            >
+              <Icon d={l.icon} size={21} stroke={1.5} className={cn('shrink-0', on ? 'text-accent' : 'text-sub')} />
+              {l.name}
+              {l.tab === 'system' && dot && <span role="img" aria-label={t`Update available`} className={cn('ml-auto size-2 rounded-full', dot)} />}
+            </a>
+          )
+        })}
+      </nav>
+      <div className="mx-6 border-t border-edge" />
+      <nav aria-label={t`Tools`} className="px-6 pt-2">
+        {TOOLS.filter((l) => can(appById(l.id).need)).map((l) => (
+          <a key={l.id} href={appById(l.id).href} onClick={onClose} className={link}>
+            {l.name}
+          </a>
+        ))}
+        <button type="button" className={link} onClick={() => (onClose(), void leave())}>
+          {t`Sign out`}
+        </button>
+      </nav>
+      <div className="mt-auto px-6 pt-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+        <PrefRows className="-mx-2.5 [&>div]:h-11 [&>div]:text-[14px] [&>div]:text-sub" />
+        {h?.version && <div className="mt-2 font-mono text-[11px] text-mute">YesNAS {h.version}</div>}
+      </div>
+    </SideMenu>
   )
 }
 
@@ -158,20 +145,25 @@ export function TopNav({ route }: { route: Route }) {
   const current = useCurrent(route)
   const can = useCan()
   const update = can('system') ? h?.update : '' // only tell those who can manage the system
+  const [menu, setMenu] = useState(false)
+  const deeper = route !== 'home' && back !== '#/'
+  const dot = update ? (h?.required ? 'bg-orange-300' : 'bg-accent') : ''
+  const pad = 'flex size-9 items-center justify-center rounded-[10px] bg-card active:opacity-60 md:hidden'
   return (
-    <header className="sticky top-0 z-40 border-b border-nav-line bg-nav text-nav-fg">
+    <header className="sticky top-0 z-40 border-b border-nav-line bg-nav text-nav-fg max-md:border-transparent">
       <div className="page grid min-h-14 grid-cols-[auto_1fr_auto] items-center gap-6 md:gap-4 lg:gap-8">
         <div className="flex shrink-0 items-center justify-self-start">
-          {route !== 'home' && (
-            <a href={back} aria-label={t`Back`} className="-ml-3 flex size-11 items-center justify-center active:opacity-50 md:hidden">
-              <Icon d="M15 5l-7 7 7 7" size={24} stroke={1.7} />
+          {deeper ? (
+            <a href={back} aria-label={t`Back`} className={pad}>
+              <Icon d="M15 5l-7 7 7 7" size={20} stroke={1.7} />
             </a>
+          ) : (
+            <button type="button" aria-label={t`Open menu`} aria-expanded={menu} onClick={() => setMenu(true)} className={cn(pad, 'relative')}>
+              <Icon d="M5 9h14M5 15h9" size={20} stroke={1.7} />
+              {dot && <span aria-hidden="true" className={cn('absolute top-1.5 right-1.5 size-2 rounded-full ring-2 ring-card', dot)} />}
+            </button>
           )}
-          <a
-            href={update ? '#/nas?tab=system&go=update' : '#/'}
-            aria-label={update ? t`YesNAS ${update} available` : 'YesNAS'}
-            className={cn('flex items-center gap-2.5', route !== 'home' && 'max-md:hidden')}
-          >
+          <a href={update ? '#/nas?tab=system&go=update' : '#/'} aria-label={update ? t`YesNAS ${update} available` : 'YesNAS'} className="flex items-center gap-2.5 max-md:hidden">
             <img src="/brand/logo.svg" alt="" className="hidden size-7 md:block" />
             {/* keep only the icon in small windows to leave room for the nav */}
             <span className="flex flex-col leading-none md:max-[860px]:hidden">
@@ -205,20 +197,23 @@ export function TopNav({ route }: { route: Route }) {
           })}
         </nav>
 
-        <div className="flex items-center gap-1 justify-self-end max-md:gap-0">
+        <div className="flex items-center gap-1 justify-self-end max-md:gap-2">
           <button
             type="button"
             onClick={openPalette}
             aria-label={t`Search (⌘K)`}
-            className="group flex h-8 items-center gap-2 rounded-md px-2 text-nav-sub transition-colors hover:bg-nav-chip hover:text-nav-fg max-md:size-11 max-md:justify-center max-md:bg-transparent max-md:px-0 max-md:text-nav-fg max-md:active:opacity-50"
+            className="group flex h-8 items-center gap-2 rounded-md px-2 text-nav-sub transition-colors hover:bg-nav-chip hover:text-nav-fg max-md:size-9 max-md:justify-center max-md:rounded-[10px] max-md:bg-card max-md:px-0 max-md:text-nav-fg max-md:active:opacity-60"
           >
-            <Icon d={ICON.search} size={16} stroke={1.8} className="max-md:size-[21px] max-md:[stroke-width:1.6]" />
+            <Icon d={ICON.search} size={16} stroke={1.8} className="max-md:size-[19px] max-md:[stroke-width:1.7]" />
             <span className="hidden xl:flex">
               <Kbd>⌘K</Kbd>
             </span>
           </button>
           <TaskChip />
-          <MobileMenu route={route} me={me} avatar={acc?.avatar} />
+          <button type="button" aria-label={t`Open menu`} onClick={() => setMenu(true)} className="ml-2 rounded-full active:opacity-60 md:hidden">
+            <Avatar value={acc?.avatar} name={me} className="size-9 text-sm" />
+          </button>
+          <MobileMenu route={route} me={me} avatar={acc?.avatar} open={menu} onClose={() => setMenu(false)} />
           <span className="contents max-md:hidden">
             <AccountMenu me={me} avatar={acc?.avatar} />
           </span>

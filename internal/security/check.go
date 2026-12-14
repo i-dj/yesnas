@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"yesnas/internal/events"
 	"yesnas/internal/storage"
 )
 
@@ -142,7 +143,7 @@ func (s *Service) checkBackups(ctx context.Context) Check {
 	case good:
 		return Check{ID: "backup", Level: "ok", Title: "A backup succeeded in the past week"}
 	case len(jobs) == 0:
-		return Check{ID: "backup", Level: "warn", Title: "No backups", Text: "Snapshots are on the same drives as your data, so a drive failure or someone gaining admin access would lose both. Back up a copy somewhere else", Go: "#/nas?tab=backup"}
+		return Check{} // having no backups is the owner's choice, not a warning
 	}
 	return Check{ID: "backup", Level: "warn", Title: "No successful backup in the past week", Go: "#/nas?tab=backup"}
 }
@@ -327,16 +328,26 @@ func (s *Service) fix(ctx context.Context, id string) error {
 		if s.Guard == nil {
 			return errors.New("Not ready yet")
 		}
-		return s.Guard(ctx, true)
+		err := s.Guard(ctx, true)
+		if err == nil {
+			s.rec.Record(events.Info, source, "Turned on login protection")
+		}
+		return err
 	case "ssh-root", "ssh-keys":
-		_, err := storage.CallHelper(ctx, "system/"+id, []byte("{}"))
+		out, err := storage.CallHelper(ctx, "system/"+id, []byte("{}"))
 		if err == nil {
 			s.relearn(ctx, "/etc/ssh/")
 			s.save(ctx)
+			if out.Message != "" {
+				s.rec.Record(events.Info, source, out.Message)
+			}
 		}
 		return err
 	case "auto-update":
-		_, err := storage.CallHelper(ctx, "system/auto-update", []byte(`{"check":true,"security":true}`))
+		out, err := storage.CallHelper(ctx, "system/auto-update", []byte(`{"check":true,"security":true}`))
+		if err == nil && out.Message != "" {
+			s.rec.Record(events.Info, source, out.Message)
+		}
 		return err
 	case "monitor":
 		if !storage.HelperReady(ctx) {

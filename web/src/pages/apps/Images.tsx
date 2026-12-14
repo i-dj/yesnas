@@ -29,7 +29,8 @@ function registry(repo: string) {
 /** One row per tag; untagged ones are old versions left after an update */
 type Row = { i: Image; ref: string; repo: string; tag: string }
 
-export async function pruneImages(size: number) {
+/** busy is told when the cleanup itself runs, after the question, so a button can show it */
+export async function pruneImages(size: number, busy?: (on: boolean) => void) {
   const ok = await confirm({
     title: t`Clean up unused images?`,
     desc: size
@@ -38,7 +39,9 @@ export async function pruneImages(size: number) {
     confirmText: t`Clean up`,
   })
   if (!ok) return
+  busy?.(true)
   const r = await change<{ freed: number }>('POST', 'images/prune', {}, '')
+  busy?.(false)
   if (r) toast.ok(t`Cleanup complete`, { desc: r.freed ? t`Freed ${bytes(r.freed)}` : t`No images to clean up` })
 }
 

@@ -89,35 +89,6 @@ func (s *Service) Space(ctx context.Context, windows []int) (space.Docker, error
 	return out, nil
 }
 
-// Brief is the status of each container, used for writing the status report.
-func (s *Service) Brief(ctx context.Context) any {
-	out := []map[string]any{}
-	asked := 0
-	for _, c := range *s.current.Load() {
-		m := map[string]any{"name": c.Name, "image": c.Image, "state": c.State, "restarts": c.restarts}
-		if c.Health != "" {
-			m["health"] = c.Health
-		}
-		if !c.Running() {
-			m["exit_code"] = c.ExitCode
-		} else {
-			m["running_since"] = time.UnixMilli(c.StartedAt).Format(time.DateOnly)
-		}
-		// for those with problems, also look at the log to find the cause, and write it directly in the report
-		odd := c.restarts >= 3 || c.Health == "unhealthy" || !c.Running() && !slices.Contains([]int{0, 137, 143}, c.ExitCode)
-		if odd && asked < 5 {
-			asked++
-			look, cancel := context.WithTimeout(ctx, 10*time.Second)
-			if t, err := s.diagnose(look, c.ID); err == nil {
-				m["reason"] = t.Reason // give only a one-sentence reason; the raw log may contain passwords and the like, so it is not sent out
-			}
-			cancel()
-		}
-		out = append(out, m)
-	}
-	return out
-}
-
 // pruneBuilds deletes the cache left over from building images and returns the number of bytes freed.
 func (s *Service) pruneBuilds(ctx context.Context) (uint64, error) {
 	body, err := s.docker.do(ctx, http.MethodPost, "/build/prune", url.Values{"all": {"true"}})

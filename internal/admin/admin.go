@@ -36,6 +36,7 @@ type Request struct {
 	Pass     Secret   `json:"pass"`
 	Check    bool     `json:"check"`
 	Security bool     `json:"security"`
+	All      *bool    `json:"all,omitempty"` // also install regular updates automatically; nil leaves it as it is
 	Docker   *Daemon  `json:"docker,omitempty"`
 	Root     string   `json:"root"` // Docker data directory; empty means the system default
 	Ports    []int    `json:"ports"`
@@ -112,14 +113,15 @@ func (m *Manager) Do(ctx context.Context, action string, r Request) (Result, err
 	case "ssh":
 		return Result{Message: onOff(r.On) + " SSH"}, ssh(ctx, r.On)
 	case "auto-update":
-		return Result{Message: "Changed automatic update settings"}, autoUpdate(r.Check, r.Security)
+		return Result{Message: "Changed automatic update settings"}, autoUpdate(r.Check, r.Security, r.All)
 	case "upgrade":
 		return Result{Message: "Started installing system updates"}, upgrade(ctx)
 	case "iface", "dns", "ipv6", "wifi", "wifi-off":
 		msg, err := m.net.change(ctx, action, r)
 		return Result{Message: msg, Pending: err == nil}, err
 	case "keep":
-		return Result{Pending: m.net.keep()}, nil
+		pending, msg := m.net.keep()
+		return Result{Pending: pending, Message: msg}, nil
 	case "docker":
 		if r.Docker == nil {
 			return Result{}, errors.New("Settings are missing")
@@ -266,12 +268,24 @@ func ssh(ctx context.Context, on bool) error {
 	return sys.Run(ctx, "systemctl", "stop", "ssh.service")
 }
 
-func autoUpdate(check, security bool) error {
+// AllUpdatesFile adds the regular updates archive to what unattended-upgrades installs; without it only security patches are installed.
+const AllUpdatesFile = "/etc/apt/apt.conf.d/51yesnas-all-updates"
+
+func autoUpdate(check, security bool, all *bool) error {
 	n := func(on bool) int {
 		if on {
 			return 1
 		}
 		return 0
+	}
+	if all != nil {
+		if *all && check && security {
+			if err := write(AllUpdatesFile, "// Written by YesNAS: also install regular updates automatically\nUnattended-Upgrade::Allowed-Origins { \"${distro_id}:${distro_codename}-updates\"; };\n"); err != nil {
+				return err
+			}
+		} else if err := os.Remove(AllUpdatesFile); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 	}
 	return write("/etc/apt/apt.conf.d/20auto-upgrades", fmt.Sprintf("APT::Periodic::Update-Package-Lists \"%d\";\nAPT::Periodic::Unattended-Upgrade \"%d\";\n", n(check), n(check && security)))
 }

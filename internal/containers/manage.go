@@ -96,9 +96,12 @@ func (s *Service) manageRoutes(mux *http.ServeMux) {
 		}
 		return s.after(ctx, c)
 	})
-	s.handle(mux, "POST /api/v1/apps", func(_ context.Context, r *http.Request) (any, error) {
+	s.handle(mux, "POST /api/v1/apps", func(ctx context.Context, r *http.Request) (any, error) {
 		a, err := read[App](r)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.vet(ctx, a.Name, a.spec()); err != nil {
 			return nil, err
 		}
 		return nil, s.install(a)
@@ -223,8 +226,11 @@ func (s *Service) manageRoutes(mux *http.ServeMux) {
 		if !validRef.MatchString(in.Ref) || strings.Contains(in.Ref, "..") {
 			return nil, errors.New("Invalid image name")
 		}
+		if err := s.docker.call(ctx, http.MethodDelete, "/images/"+in.Ref, nil, nil); err != nil {
+			return nil, err
+		}
 		s.rec.Record(events.Info, source, "Deleted image "+in.Ref)
-		return nil, s.docker.call(ctx, http.MethodDelete, "/images/"+in.Ref, nil, nil)
+		return nil, nil
 	})
 
 	s.handle(mux, "GET /api/v1/docker/space", func(ctx context.Context, _ *http.Request) (any, error) { return s.docker.space(ctx) })
@@ -236,8 +242,11 @@ func (s *Service) manageRoutes(mux *http.ServeMux) {
 		if !validName.MatchString(in.Name) {
 			return nil, errors.New("Use 2–63 characters: letters, digits, _ . -, starting with a letter or digit")
 		}
+		if err := s.docker.call(ctx, http.MethodPost, "/volumes/create", nil, object{"Name": in.Name}); err != nil {
+			return nil, err
+		}
 		s.rec.Record(events.Info, source, "Created volume "+in.Name)
-		return nil, s.docker.call(ctx, http.MethodPost, "/volumes/create", nil, object{"Name": in.Name})
+		return nil, nil
 	})
 	// delete the ones confirmed; Docker refuses those in use
 	s.handle(mux, "POST /api/v1/docker/volumes/remove", func(ctx context.Context, r *http.Request) (any, error) {
@@ -262,8 +271,11 @@ func (s *Service) manageRoutes(mux *http.ServeMux) {
 		if !validName.MatchString(name) {
 			return nil, errors.New("Network not found")
 		}
+		if err := s.docker.call(ctx, http.MethodDelete, "/networks/"+name, nil, nil); err != nil {
+			return nil, err
+		}
 		s.rec.Record(events.Warn, source, "Deleted network "+name)
-		return nil, s.docker.call(ctx, http.MethodDelete, "/networks/"+name, nil, nil)
+		return nil, nil
 	})
 
 	type file struct {
@@ -331,7 +343,11 @@ func (s *Service) manageRoutes(mux *http.ServeMux) {
 		return nil, s.clear(ctx, left, r.URL.Query().Has("data"), false, r.URL.Query().Has("image"))
 	})
 	s.handle(mux, "POST /api/v1/projects/{name}/adopt", func(ctx context.Context, r *http.Request) (any, error) {
-		return nil, s.adopt(ctx, r.PathValue("name"))
+		if err := s.adopt(ctx, r.PathValue("name")); err != nil {
+			return nil, err
+		}
+		s.rec.Record(events.Info, source, "Took over Compose project "+r.PathValue("name"))
+		return nil, nil
 	})
 	s.handle(mux, "GET /api/v1/projects/{name}/leftovers", func(ctx context.Context, r *http.Request) (any, error) {
 		name := r.PathValue("name")
@@ -397,6 +413,9 @@ func (s *Service) createContainer(ctx context.Context, r *http.Request) (any, er
 	}
 	conf := object{"HostConfig": object{}, "NetworkingConfig": object{}}
 	f.apply(conf, Form{Restart: "no"})
+	if err := s.vet(ctx, f.Name, conf); err != nil {
+		return nil, err
+	}
 	// an image filled in from a docker run command may not be downloaded yet: pull before creating
 	var img struct{ ID string }
 	if err := s.docker.get(ctx, "/images/"+f.Image+"/json", nil, &img); err != nil {
@@ -445,6 +464,9 @@ func (s *Service) editContainer(ctx context.Context, r *http.Request) (any, erro
 	}
 	conf := d.spec()
 	f.apply(conf, d.form())
+	if err := s.vet(ctx, c.Name, conf); err != nil {
+		return nil, err
+	}
 	if err := s.docker.swap(ctx, d, f.Name, conf, f.Start, true); err != nil {
 		return nil, err
 	}

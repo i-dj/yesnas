@@ -29,6 +29,7 @@ type network struct {
 	lock    sync.Locker // the Manager's lock; the timer runs outside operations, so it must take the lock itself
 	revert  *time.Timer
 	applied bool
+	undone  bool // a change was undone because nobody confirmed it; told at the next keep, for the log
 }
 
 var ifacePattern = regexp.MustCompile(`^[a-zA-Z0-9]{1,15}$`)
@@ -117,6 +118,7 @@ func (n *network) change(ctx context.Context, action string, r Request) (string,
 		if n.revert != nil { // it was not confirmed at the last moment
 			n.restoreFiles()
 			n.revert = nil
+			n.undone = true
 		}
 	})
 	return msg, nil
@@ -181,18 +183,23 @@ func origin(dir, iface string) (hint string, ok bool) {
 }
 
 // keep means someone connected, so the new settings are kept; it returns whether it is still waiting to take effect.
-func (n *network) keep() (pending bool) {
+// keep confirms a network change that is being tried; msg is for the log when something happened.
+func (n *network) keep() (pending bool, msg string) {
 	if n.revert == nil {
-		return false
+		if n.undone {
+			n.undone = false
+			return false, "The network change wasn't confirmed in time, so it was undone"
+		}
+		return false, ""
 	}
 	if !n.applied {
-		return true
+		return true, ""
 	}
 	n.revert.Stop()
 	n.revert = nil
 	_ = os.RemoveAll(netBackup)
 	slog.Info("network kept")
-	return false
+	return false, "Kept the new network settings"
 }
 
 // Recover reverts a network change that was not confirmed in time, at startup: this program exited midway.

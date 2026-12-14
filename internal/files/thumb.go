@@ -13,7 +13,6 @@ import (
 	"regexp"
 	"time"
 
-	"yesnas/internal/auth"
 	"yesnas/internal/httpx"
 )
 
@@ -110,7 +109,7 @@ func (t *thumbs) get(ctx context.Context, path, size string) (string, error) {
 func (s *Service) thumb(w http.ResponseWriter, r *http.Request) {
 	path, err := absolute(r.URL.Query().Get("path"))
 	if err == nil {
-		err = auth.CheckPath(r.Context(), path, false)
+		err = s.check(r.Context(), path, false)
 	}
 	if err == nil {
 		path, err = s.thumbs.get(r.Context(), path, r.URL.Query().Get("size"))

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { account, post } from '../api/auth'
 import { viewUrl } from '../api/files'
 import { loadSharing, sharing } from '../api/sharing'
-import { PasswordDialog, TwoDialog } from '../components/Account'
+import { Passkeys, PasswordDialog, TwoDialog } from '../components/Account'
 import { Avatar } from '../components/Avatar'
 import { PRESETS } from '../components/avatarPresets'
 import { ICON } from '../components/icons'
@@ -94,51 +94,55 @@ export function Me() {
 
       <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
         <SettingsPanel title={t`Avatar`}>
-          <div className="px-5 py-4">
-            <div className="grid grid-cols-8 gap-2.5 max-sm:grid-cols-4">
-              {PRESETS.map((p) => {
-                const on = me?.avatar === `preset:${p.id}`
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    title={p.name}
-                    aria-pressed={on}
-                    onClick={() => !on && void saveAvatar(`preset:${p.id}`, t`Avatar changed`)}
-                    className={cn('rounded-full p-0.5 transition-shadow', on ? 'ring-2 ring-accent' : 'hover:ring-2 hover:ring-tint/20')}
-                  >
-                    <Avatar value={`preset:${p.id}`} name={name} className="aspect-square w-full" />
-                  </button>
-                )
-              })}
+          <div className="flex h-full flex-col">
+            <div className="flex flex-1 items-center px-5 py-4">
+              <div className="grid w-full grid-cols-10 gap-x-2.5 gap-y-4 max-sm:grid-cols-5">
+                {PRESETS.map((p) => {
+                  const on = me?.avatar === `preset:${p.id}`
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => !on && void saveAvatar(`preset:${p.id}`, t`Avatar changed`)}
+                      className="group flex min-w-0 flex-col items-center gap-1.5"
+                    >
+                      <span className={cn('w-full rounded-full p-0.5 transition-shadow', on ? 'ring-2 ring-accent' : 'group-hover:ring-2 group-hover:ring-tint/20')}>
+                        <Avatar value={`preset:${p.id}`} name={name} className="aspect-square w-full" />
+                      </span>
+                      <span className={cn('text-[11px] whitespace-nowrap transition-colors', on ? 'text-ink' : 'text-sub group-hover:text-ink')}>{p.name}</span>
+                    </button>
+                  )
+                })}
+              </div>
             </div>
-          </div>
-          <SettingRow title={t`Your own picture`} desc={t`Cropped to a square`}>
-            <div className="flex gap-2">
-              {me?.avatar && (
-                <Button size="sm" variant="ghost" onClick={() => void saveAvatar('', t`Avatar removed`)}>
-                  {t`Remove`}
-                </Button>
-              )}
-              <Menu
-                label={t`Upload avatar`}
-                trigger={(p) => (
-                  <Button {...p} size="sm" icon={ICON.upload}>
-                    {t`Upload`}
+            <SettingRow title={t`Your own picture`} desc={t`Cropped to a square`}>
+              <div className="flex gap-2">
+                {me?.avatar && (
+                  <Button size="sm" variant="ghost" onClick={() => void saveAvatar('', t`Avatar removed`)}>
+                    {t`Remove`}
                   </Button>
                 )}
-                items={[
-                  { label: t`From this computer`, icon: ICON.upload, onSelect: () => file.current?.click() },
-                  { label: t`From a storage pool`, icon: ICON.folder, onSelect: () => setPicking(true) },
-                ]}
-              />
-            </div>
-          </SettingRow>
+                <Menu
+                  label={t`Upload avatar`}
+                  trigger={(p) => (
+                    <Button {...p} size="sm" icon={ICON.upload}>
+                      {t`Upload`}
+                    </Button>
+                  )}
+                  items={[
+                    { label: t`From this computer`, icon: ICON.upload, onSelect: () => file.current?.click() },
+                    { label: t`From a storage pool`, icon: ICON.folder, onSelect: () => setPicking(true) },
+                  ]}
+                />
+              </div>
+            </SettingRow>
+          </div>
           <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => (e.target.files?.[0] && void upload(e.target.files[0]), (e.target.value = ''))} />
         </SettingsPanel>
 
         <SettingsPanel title={t`Account security`}>
-          <SettingRow title={t`Password`} desc={t`Also used for shared folders`}>
+          <SettingRow title={t`Password`} desc={t`Also used to connect to services such as SMB, WebDAV and SSH`}>
             <Button size="sm" onClick={() => setPassword(true)}>
               {t`Change`}
             </Button>
@@ -155,6 +159,7 @@ export function Me() {
               </Button>
             </div>
           </SettingRow>
+          <Passkeys />
         </SettingsPanel>
 
         <section className="card lg:col-span-2">

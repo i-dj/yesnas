@@ -18,6 +18,7 @@ type Personal = { dir: string; using: string; default: string; people: Someone[]
 export function PersonalRow() {
   const [p, setP] = useState<Personal | null>(null)
   const [picking, setPicking] = useState(false)
+  const [moving, setMoving] = useState<'' | 'move' | 'change'>('') // what the button shows while saving
   const vols = useStore(sharing)?.volumes ?? []
   useEffect(() => {
     void request<Personal>('/api/v1/files/personal').then(setP, () => {})
@@ -38,7 +39,9 @@ export function PersonalRow() {
       if (!picked) return
       move = !picked.includes('other')
     }
+    setMoving(move ? 'move' : 'change')
     const r = await attempt(request<{ dir: string; using: string; people: Someone[]; later: boolean }>('/api/v1/files/personal', 'PUT', { dir, move }), '', '', t`Couldn't change`)
+    setMoving('')
     if (r) {
       toast.ok(!move ? t`Changed` : r.later ? t`Changed. Moving files in the background` : t`Changed. Files moved`)
       setP({ ...p, ...r })
@@ -80,8 +83,8 @@ export function PersonalRow() {
           {t`Reset to default`}
         </Button>
       )}
-      <Button size="sm" onClick={() => setPicking(true)}>
-        {t`Change`}
+      <Button size="sm" loading={!!moving} onClick={() => setPicking(true)}>
+        {moving === 'move' ? t`Moving@busy` : moving ? t`Changing` : t`Change`}
       </Button>
     </SettingRow>
   )

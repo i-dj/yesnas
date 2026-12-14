@@ -6,7 +6,7 @@ import { CardTitle } from './ui'
 export function SettingRow({ id, title, desc, children }: { id?: string; title: ReactNode; desc?: ReactNode; children?: ReactNode }) {
   return (
     <div id={id} className="flex scroll-mt-24 min-h-[60px] flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-edge px-5 py-3 first:border-t-0 sm:flex-nowrap">
-      <div className="min-w-0 flex-1 basis-28">
+      <div className="min-w-0 flex-1 basis-28 max-sm:basis-[62%]">
         <div className="wrap-anywhere text-sm font-medium sm:truncate">{title}</div>
         {desc && <div className="mt-0.5 wrap-anywhere text-xs text-sub">{desc}</div>}
       </div>
@@ -52,11 +52,11 @@ export function CheckRow({
 }
 
 /** Settings card: title bar + several settings rows; equal height when side by side in a grid */
-export function SettingsPanel({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
+/** actions go on the right of the title, such as a button that acts on the whole group */
+export function SettingsPanel({ id, title, actions, children }: { id?: string; title: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    // the title as large as the one on Notifications, so every settings group reads the same
-    <section id={id} className="card flex scroll-mt-20 flex-col [&_[data-name]]:text-xl [&_[data-name]]:font-semibold [&_[data-name]]:tracking-tight">
-      <CardTitle title={title} />
+    <section id={id} className="card flex scroll-mt-20 flex-col">
+      <CardTitle title={title}>{actions}</CardTitle>
       <div className="flex-1">{children}</div>
     </section>
   )

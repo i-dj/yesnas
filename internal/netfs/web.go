@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -226,16 +227,17 @@ func (s *Service) Routes(mux *http.ServeMux) {
 				return
 			}
 		}
-		word := map[string]string{"save": "Save", "on": "Connect", "off": "Disconnect", "remove": "Remove"}[action]
+		word := map[string]string{"save": "Saved network storage %s", "on": "Connected network storage %s", "off": "Disconnected network storage %s", "remove": "Removed network storage %s"}[action]
 		var after func(*Reply)
 		if action == "save" && q.ID == "" && r.URL.Query().Get("mount") == "0" {
-			word, after = "Add backup location", s.unmount(q.Mount.Mount)
+			word, after = "Added backup location %s", s.unmount(q.Mount.Mount)
+		}
+		name := q.Name
+		if name == "" && q.ID != "" { // disconnecting and removing may send only the ID
+			_, name, _ = s.Where(q.ID)
 		}
 		if s.forward(w, context.WithoutCancel(r.Context()), action, q, after) && word != "" {
-			if after == nil {
-				word += "Network storage"
-			}
-			s.rec.Record(events.Info, "Storage", word+" "+q.Name)
+			s.rec.Record(events.Info, "Storage", fmt.Sprintf(word, name))
 		}
 	})
 }

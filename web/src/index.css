@@ -134,18 +134,11 @@
   }
 }
 
-/* Mobile: pure black background, cards without borders, larger radius */
+/* Mobile: same colors as desktop, rounder corners */
 @media (width < 48rem) {
   :root {
-    --color-canvas: #000;
-    --color-nav: #000;
-    --color-nav-line: #000;
-    --color-card: #131417;
-    --color-edge: #202226;
-    --color-field: #1d1f23;
-    --color-hover: #17181b;
     --radius-md: 10px;
-    --radius-lg: 16px;
+    --radius-lg: 18px;
   }
 }
 

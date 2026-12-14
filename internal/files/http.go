@@ -37,7 +37,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 			httpx.Fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := auth.CheckPath(r.Context(), dir, false); err != nil {
+		if err := s.check(r.Context(), dir, false); err != nil {
 			httpx.Fail(w, http.StatusForbidden, err.Error())
 			return
 		}
@@ -48,7 +48,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 			httpx.Fail(w, http.StatusNotFound, err.Error())
 			return
 		}
-		list = seen(r.Context(), list) // the level of a storage pool that holds personal folders; others' are not visible
+		list = s.seen(r.Context(), list) // the level of a storage pool that holds personal folders; others' are not visible
 		httpx.Big(w, r, map[string]any{"path": dir, "entries": list, "write": writable(dir) && auth.CheckPath(r.Context(), dir, true) == nil, "free": <-space})
 	})
 	// home page: the storages, and a few lists across folders
@@ -110,7 +110,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 				places = append(places, f)
 			}
 		}
-		httpx.Big(w, r, map[string]any{"mine": own, "places": places, "shared": seen(ctx, s.pick(ctx, shared)), "starred": seen(ctx, s.pick(ctx, starred)), "recent": seen(ctx, s.pick(ctx, recent)), "trash": seen(ctx, s.trash(ctx))})
+		httpx.Big(w, r, map[string]any{"mine": own, "places": places, "shared": s.seen(ctx, s.pick(ctx, shared)), "starred": s.seen(ctx, s.pick(ctx, starred)), "recent": s.seen(ctx, s.pick(ctx, recent)), "trash": s.seen(ctx, s.trash(ctx))})
 	})
 	mux.HandleFunc("POST "+base+"/{action}", func(w http.ResponseWriter, r *http.Request) {
 		s.change(w, r)
@@ -127,7 +127,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 				httpx.Fail(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			if err := auth.CheckPath(r.Context(), p, false); err != nil {
+			if err := s.check(r.Context(), p, false); err != nil {
 				httpx.Fail(w, http.StatusForbidden, err.Error())
 				return
 			}
@@ -140,14 +140,14 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		if len(paths) == 1 && r.Header.Get("Range") == "" {
 			s.touch(r.Context(), paths[0])
 		}
-		send(w, r, paths, !q.Has("view"))
+		send(w, r, paths, !q.Has("view"), s.skipper(r.Context()))
 	})
 	mux.HandleFunc("GET "+base+"/thumb", s.thumb)
 	mux.HandleFunc("GET "+base+"/text", func(w http.ResponseWriter, r *http.Request) {
 		s.read(func(p string) (any, error) {
 			t, err := readText(p)
 			// text opened by someone who can only view cannot be edited
-			t.Write = t.Write && auth.CheckPath(r.Context(), p, true) == nil
+			t.Write = t.Write && s.check(r.Context(), p, true) == nil
 			return t, err
 		})(w, r)
 	})
@@ -162,11 +162,11 @@ func (s *Service) Routes(mux *http.ServeMux) {
 			httpx.Fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := auth.CheckPath(r.Context(), p, false); err != nil {
+		if err := s.check(r.Context(), p, false); err != nil {
 			httpx.Fail(w, http.StatusForbidden, err.Error())
 			return
 		}
-		size, files, err := dirSize(r.Context(), p)
+		size, files, err := dirSize(r.Context(), p, s.skipper(r.Context()))
 		if err != nil {
 			httpx.Fail(w, http.StatusConflict, i18n.R(r, "Couldn't finish calculating the size. Try again"))
 			return
@@ -184,16 +184,21 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		used, busy := s.usage.get(context.WithoutCancel(r.Context()), roots)
 		httpx.JSON(w, map[string]any{"used": used, "busy": busy})
 	})
-	// share link, no login needed
+	// share link, no login needed; checked again each time as the person who made it
 	mux.HandleFunc("GET /s/{token}", func(w http.ResponseWriter, r *http.Request) {
-		p := s.linked(r.PathValue("token"))
-		if p == "" || !exists(p) {
+		l, ok := s.linked(r.PathValue("token"))
+		var skip func(string) bool
+		var err error
+		if ok {
+			skip, err = s.holder(r.Context(), l)
+		}
+		if !ok || err != nil || !intact(l) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, i18n.R(r, "This link has expired"))
 			return
 		}
-		send(w, r, []string{p}, true)
+		send(w, r, []string{l.Path}, true, skip)
 	})
 }
 
@@ -205,7 +210,7 @@ func (s *Service) read(get func(path string) (any, error)) http.HandlerFunc {
 			httpx.Fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := auth.CheckPath(r.Context(), p, false); err != nil {
+		if err := s.check(r.Context(), p, false); err != nil {
 			httpx.Fail(w, http.StatusForbidden, err.Error())
 			return
 		}
@@ -233,6 +238,7 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) {
 		// save text
 		Text, Code string
 		Modified   int64
+		Token      string // the share link to stop
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&b)
 	action := r.PathValue("action")
@@ -256,27 +262,41 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{}
 	switch ctx := r.Context(); action {
 	case "mkdir":
-		out["path"], err = s.mkdir(b.Path, b.Name)
+		if out["path"], err = s.mkdir(b.Path, b.Name); err == nil {
+			s.rec.Record(events.Info, source, "Created folder "+filepath.Join(b.Path, b.Name))
+		}
 	case "blank":
-		out["path"], err = s.blank(ctx, b.Path, b.Name)
+		if out["path"], err = s.blank(ctx, b.Path, b.Name); err == nil {
+			s.rec.Record(events.Info, source, "Created file "+filepath.Join(b.Path, b.Name))
+		}
 	case "copy", "move":
-		out["later"], err = s.paste(ctx, b.Paths, b.Path, action == "move")
+		if out["later"], err = s.paste(ctx, b.Paths, b.Path, action == "move"); err == nil {
+			verb := "Copied %d items to %s"
+			if action == "move" {
+				verb = "Moved %d items to %s"
+			}
+			s.rec.Record(events.Info, source, fmt.Sprintf(verb, len(b.Paths), b.Path))
+		}
 	case "save":
 		out["modified"], err = saveText(b.Path, b.Text, b.Code, b.Modified)
 		if errors.Is(err, errChanged) { // let the web page ask whether to overwrite
 			out["changed"], err = true, nil
+		} else if err == nil {
+			s.rec.Record(events.Info, source, "Edited "+b.Path)
 		}
 		if st, e := os.Stat(b.Path); e == nil {
 			out["size"] = st.Size()
 		}
 	case "rename":
-		out["path"], err = s.rename(ctx, b.Path, b.Name)
+		if out["path"], err = s.rename(ctx, b.Path, b.Name); err == nil {
+			s.rec.Record(events.Info, source, fmt.Sprintf("Renamed %s to %s", b.Path, b.Name))
+		}
 	case "trash":
 		got := make(chan []string, 1)
 		out["later"], err = s.slowly(fmt.Sprintf("Move %d items to Trash", len(b.Paths)), func() error {
 			ids, err := s.remove(ctx, b.Paths)
 			if len(ids) > 0 {
-				s.rec.Record(events.Info, source, fmt.Sprintf("Move %d items to Trash", len(ids)))
+				s.rec.Record(events.Info, source, fmt.Sprintf("Moved %d items to Trash", len(ids)))
 			}
 			got <- ids
 			return err
@@ -286,14 +306,17 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) {
 		}
 	case "restore":
 		out["later"], err = s.slowly(fmt.Sprintf("Restore %d items from Trash", len(b.IDs)), func() error {
-			_, err := s.restore(ctx, b.IDs)
+			n, err := s.restore(ctx, b.IDs)
+			if n > 0 {
+				s.rec.Record(events.Info, source, fmt.Sprintf("Restored %d items from Trash", n))
+			}
 			return err
 		})
 	case "purge":
 		out["later"], err = s.slowly(fmt.Sprintf("Permanently delete %d items", len(b.IDs)), func() error {
 			n, err := s.purge(ctx, b.IDs)
 			if n > 0 {
-				s.rec.Record(events.Warn, source, fmt.Sprintf("Permanently delete %d items", n))
+				s.rec.Record(events.Warn, source, fmt.Sprintf("Permanently deleted %d items", n))
 			}
 			return err
 		})
@@ -305,6 +328,8 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) {
 		}
 	case "link":
 		out["token"], err = s.share(ctx, b.Path)
+	case "unlink":
+		out["stopped"], err = s.unshare(ctx, b.Token, b.Path)
 	default:
 		httpx.Fail(w, http.StatusNotFound, "Unknown action")
 		return
@@ -316,8 +341,8 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, out)
 }
 
-// send sends a file; a folder or several files are packed into a ZIP.
-func send(w http.ResponseWriter, r *http.Request, paths []string, download bool) {
+// send sends a file; a folder or several files are packed into a ZIP, leaving out folders skip says yes to.
+func send(w http.ResponseWriter, r *http.Request, paths []string, download bool, skip func(string) bool) {
 	h := w.Header()
 	h.Set("Cache-Control", "private, no-cache")
 	st, err := os.Stat(paths[0])
@@ -335,7 +360,7 @@ func send(w http.ResponseWriter, r *http.Request, paths []string, download bool)
 		if r.Method == http.MethodHead {
 			return
 		}
-		if err := pack(w, paths); err != nil && r.Context().Err() == nil {
+		if err := pack(w, paths, skip); err != nil && r.Context().Err() == nil {
 			slog.Warn("zip", "err", err)
 			panic(http.ErrAbortHandler) // let the browser know the download is incomplete
 		}
@@ -376,7 +401,8 @@ func disposition(name string) string {
 }
 
 // pack sends while reading. Photos and videos are already compressed, so they are stored without compression; links are not followed.
-func pack(w io.Writer, paths []string) error {
+// Folders skip says yes to are left out, such as others' personal folders.
+func pack(w io.Writer, paths []string, skip func(string) bool) error {
 	z := zip.NewWriter(w)
 	seen := map[string]bool{}
 	for _, top := range paths {
@@ -395,7 +421,7 @@ func pack(w io.Writer, paths []string) error {
 				}
 				return nil
 			}
-			if d.Name() == trashName {
+			if d.Name() == trashName || d.IsDir() && p != top && skip != nil && skip(p) {
 				return fs.SkipDir
 			}
 			info, err := d.Info()
@@ -431,21 +457,22 @@ func pack(w io.Writer, paths []string) error {
 	return z.Close()
 }
 
-// seen removes what the current user has no permission to see.
-func seen(ctx context.Context, list []Entry) []Entry {
-	return slices.DeleteFunc(list, func(e Entry) bool { return auth.CheckPath(ctx, e.Path, false) != nil })
+// seen removes what the current user has no permission to see, including others' personal folders inside snapshots.
+func (s *Service) seen(ctx context.Context, list []Entry) []Entry {
+	skip := s.skipper(ctx)
+	return slices.DeleteFunc(list, func(e Entry) bool { return auth.CheckPath(ctx, e.Path, false) != nil || skip != nil && skip(e.Path) })
 }
 
 // allowed checks whether the current user may do this operation on these paths: favorites, share links and sending email only need view access, copying needs view access to the source and write access to the target, and everything else needs write access.
 func (s *Service) allowed(ctx context.Context, action, path string, paths, ids []string) error {
-	read := action == "star" || action == "link" || action == "mail"
+	read := action == "star" || action == "link" || action == "unlink" || action == "mail"
 	for _, p := range paths {
-		if err := auth.CheckPath(ctx, p, !read && action != "copy"); err != nil {
+		if err := s.check(ctx, p, !read && action != "copy"); err != nil {
 			return err
 		}
 	}
 	if path != "" {
-		if err := auth.CheckPath(ctx, path, !read); err != nil {
+		if err := s.check(ctx, path, !read); err != nil {
 			return err
 		}
 	}
@@ -458,7 +485,7 @@ func (s *Service) allowed(ctx context.Context, action, path string, paths, ids [
 			if !auth.IsAdmin(ctx) && trash[i].By != auth.Name(ctx) {
 				return errors.New("You didn't delete this item, so you don't have permission")
 			}
-			if err := auth.CheckPath(ctx, trash[i].From, true); err != nil {
+			if err := s.check(ctx, trash[i].From, true); err != nil {
 				return err
 			}
 		}

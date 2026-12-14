@@ -259,8 +259,8 @@ func (s Spec) check() error {
 			return errors.New("Enter the addresses allowed to access over NFS")
 		}
 		for _, h := range x.Hosts {
-			if !Host(h) {
-				return fmt.Errorf("Invalid address: %s", h)
+			if err := CheckHost(h); err != nil {
+				return err
 			}
 		}
 		for _, id := range slices.Concat(x.Read, x.Write) {
@@ -275,13 +275,25 @@ func (s Spec) check() error {
 // RecycleBin is the folder in a share that holds deleted files; how long they stay is counted from access time.
 const RecycleBin = ".recycle"
 
-// Host means it can be used as an address NFS allows: an IP or a network range.
-func Host(s string) bool {
-	if _, err := netip.ParsePrefix(s); err == nil {
-		return true
+// CheckHost checks an address NFS allows: an IP or a network range. NFS has no passwords and writes as the YesNAS user,
+// so a range may be no wider than /16 for IPv4 or /48 for IPv6; 0.0.0.0/0 would let in the whole internet.
+func CheckHost(s string) error {
+	if p, err := netip.ParsePrefix(s); err == nil {
+		bits, least := p.Bits(), 48
+		if p.Addr().Is4() {
+			least = 16
+		} else if p.Addr().Is4In6() {
+			bits, least = bits-96, 16
+		}
+		if bits < least {
+			return fmt.Errorf("The address range %s is too wide for NFS. Enter single addresses, or a range no wider than /16 for IPv4 or /48 for IPv6.", s)
+		}
+		return nil
 	}
-	a, err := netip.ParseAddr(s)
-	return err == nil && a.Zone() == ""
+	if a, err := netip.ParseAddr(s); err == nil && a.Zone() == "" && !a.IsUnspecified() {
+		return nil
+	}
+	return fmt.Errorf("Invalid address: %s", s)
 }
 
 // checkPlace allows sharing a whole storage pool (dir empty); the system drive also holds other programs' data, so only folders inside it can be shared.
@@ -295,8 +307,9 @@ func checkPlace(pool, dir string) error {
 	return checkDir(dir)
 }
 
-// closed are the top folders of the system's own files, which can't be shared even by entering the path.
-var closed = []string{"boot", "dev", "etc", "proc", "run", "sys", "var"}
+// closed are the top folders of the system's own files and programs, which can't be shared even by entering the path.
+// Every share is reached as the YesNAS user, which can manage the whole system.
+var closed = []string{"bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "lost+found", "proc", "root", "run", "sbin", "snap", "sys", "tmp", "usr", "var"}
 
 // checkRoot allows a folder entered by its full path, outside the system's own folders.
 func checkRoot(dir string) error {
@@ -308,6 +321,59 @@ func checkRoot(dir string) error {
 		return fmt.Errorf("/%s holds the system's own files and can't be shared", top)
 	}
 	return nil
+}
+
+// CheckRoot checks a folder entered by its full path (dir is relative to /). own are the folders of YesNAS itself:
+// the YesNAS user's home and the program's folder; they, what is inside them, and the folders that contain them can't be shared.
+func CheckRoot(dir string, own ...string) error {
+	if err := checkRoot(dir); err != nil {
+		return err
+	}
+	for _, o := range own {
+		if o = strings.TrimPrefix(filepath.Clean(o), "/"); o == "" || o == "." {
+			continue
+		}
+		if dir == o || strings.HasPrefix(dir, o+"/") || strings.HasPrefix(o, dir+"/") {
+			return fmt.Errorf("/%s holds YesNAS's own files and can't be shared", dir)
+		}
+	}
+	return nil
+}
+
+// CheckRootFolder checks an existing folder entered by its full path: where it really is, after following links, must also be allowed,
+// and it must belong to a person (or the YesNAS user, owner), as folders shared in storage pools belong to the YesNAS user; folders of root and system programs can't be shared.
+func CheckRootFolder(dir string, owner int, own ...string) error {
+	if err := CheckRoot(dir, own...); err != nil {
+		return err
+	}
+	path := "/" + dir
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return fmt.Errorf("The folder %s doesn't exist", path)
+	}
+	i, err := os.Stat(real)
+	if err != nil || !i.IsDir() {
+		return fmt.Errorf("The folder %s doesn't exist", path)
+	}
+	if real != path && CheckRoot(strings.TrimPrefix(real, "/"), own...) != nil {
+		return fmt.Errorf("%s leads to %s, which can't be shared", path, real)
+	}
+	if o := uid(i); o != owner && (o < 1000 || o >= 60000) {
+		return fmt.Errorf("The folder %s belongs to the system and can't be shared. Choose a folder that belongs to a user.", path)
+	}
+	return nil
+}
+
+// Own are the folders of YesNAS itself for the user uid: its home and the folder of the running program.
+func Own(uid int) []string {
+	var out []string
+	if u, err := user.LookupId(strconv.Itoa(uid)); err == nil && u.HomeDir != "" {
+		out = append(out, u.HomeDir)
+	}
+	if exe, err := os.Executable(); err == nil {
+		out = append(out, filepath.Dir(exe))
+	}
+	return out
 }
 
 func checkDir(dir string) error {
@@ -398,10 +464,7 @@ func (m *Manager) mkdir(ctx context.Context, pool, dir string) error {
 	}
 	if pool == Root {
 		// a folder entered by path must already exist; Samba reaches it as the YesNAS user, so only what that user may read or write is shared
-		if i, err := os.Stat(filepath.Join(base, dir)); err != nil || !i.IsDir() {
-			return fmt.Errorf("The folder %s doesn't exist", filepath.Join(base, dir))
-		}
-		return nil
+		return CheckRootFolder(dir, m.UID) // YesNAS folders are refused when a share is created on the web side; shares made before stay usable
 	}
 	if pool == System {
 		if err := os.MkdirAll(base, 0o755); err != nil {

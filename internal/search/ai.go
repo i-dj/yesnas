@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"yesnas/internal/events"
 	"yesnas/internal/gpu"
 	"yesnas/internal/httpx"
 	"yesnas/internal/i18n"
@@ -457,6 +458,7 @@ func (s *Service) setup(w http.ResponseWriter, r *http.Request) {
 			httpx.Fail(w, http.StatusConflict, "The recognition service isn't running")
 			return
 		}
+		s.note(map[string]string{"auto": "Smart recognition picks the graphics card or processor itself", "gpu": "Smart recognition now uses the graphics card", "cpu": "Smart recognition now uses the processor"}[*b.Use])
 		httpx.JSON(w, struct{}{})
 		return
 	}
@@ -516,7 +518,27 @@ func (s *Service) setup(w http.ResponseWriter, r *http.Request) {
 		}
 		s.dirty()
 	}
+	switch {
+	case setup:
+		s.note("Started installing smart recognition")
+	case old.Model != "" && old.Model != p.Model:
+		s.note("Changed the smart recognition model. Files will be recognized again")
+	case p.Off != old.Off && p.Off:
+		s.note("Paused smart recognition")
+	case p.Off != old.Off:
+		s.note("Resumed smart recognition")
+	case p.When != old.When:
+		s.note("Changed when smart recognition runs")
+	case b.Start:
+		s.note("Restarted smart recognition")
+	}
 	httpx.JSON(w, struct{}{})
+}
+
+func (s *Service) note(msg string) {
+	if s.Rec != nil && msg != "" {
+		s.Rec.Record(events.Info, source, msg)
+	}
 }
 
 func total() int {

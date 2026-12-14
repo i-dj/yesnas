@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { useEdit } from '../../../api/access'
 import { cpuTemp, disks, heat, HEAT, host, metrics } from '../../../api/live'
 import { remote } from '../../../api/remote'
@@ -15,7 +15,7 @@ import { confirm, prompt } from '../../../lib/confirm'
 import { attempt, request } from '../../../lib/http'
 import { copyText } from '../../../lib/copy'
 import { toast } from '../../../lib/toast'
-import { ago, bytes, disk as size } from '../../../lib/format'
+import { ago, bytes, disk as size, dur } from '../../../lib/format'
 import { useMinute, usePoll } from '../../../lib/hooks'
 import { cn } from '../../../lib/cn'
 import { useStore } from '../../../lib/store'
@@ -23,8 +23,7 @@ import { locale, t } from '../../../lib/i18n'
 import { timeZones } from '../../../lib/timezones'
 import { nfsAddress, smbAddress } from '../Access'
 import { byBay, modelOf } from '../poolUtils'
-import { PersonalRow } from './Personal'
-import { mono, type Props } from './utils'
+import { type Props } from './utils'
 
 type Stats = { load: number; diskUsed: number; diskTotal: number; diskFree: number; mem: number; swap: number; temp: number; procs: number }
 
@@ -49,15 +48,22 @@ export function General({ s }: Props) {
   const pct = (v: number) => `${Math.round(v * 100)}`
   // Temperature uses the same per-second push as the overview, so both show the same; until it arrives, use its own read
   const temp = cpuTemp(useStore(metrics.live)) || st?.temp || 0
-  const state: { k: string; v: string; unit?: string; sub?: string; hot?: boolean; tone?: string }[] = st
+  const state: { k: string; v: string; unit?: string; sub?: string; hot?: boolean; tone?: string; bar?: number; more?: boolean }[] = st
     ? [
-        { k: t`Load`, v: st.load.toFixed(2), sub: h ? t`${h.cores} cores` : undefined, hot: st.load > (h?.cores ?? 4) },
+        { k: t`Load`, v: st.load.toFixed(2), bar: st.load / (h?.cores || 4), sub: h ? t`${h.cores} cores` : undefined, hot: st.load > (h?.cores ?? 4) },
         // Computed as "used ÷ (used + available)" like the storage pool page and df; space reserved for root does not count as available
-        { k: t`System drive`, v: pct(st.diskUsed / (st.diskUsed + st.diskFree)), unit: '%', sub: t`${bytes(st.diskTotal)} total`, hot: st.diskUsed / (st.diskUsed + st.diskFree) > 0.9 },
-        { k: t`Memory`, v: pct(st.mem), unit: '%', sub: h ? t`${Math.ceil(h.memTotal)} GB total` : undefined, tone: heat(st.mem * 100, HEAT.mem) },
-        ...(st.swap >= 0 ? [{ k: t`Swap`, v: pct(st.swap), unit: '%', hot: st.swap > 0.5 }] : []),
-        ...(temp > 0 ? [{ k: t`Temperature`, v: temp.toFixed(0), unit: '℃', sub: 'CPU', tone: heat(temp, HEAT.temp) }] : []),
-        { k: t`Processes`, v: String(st.procs) },
+        {
+          k: t`System drive`,
+          v: pct(st.diskUsed / (st.diskUsed + st.diskFree)),
+          unit: '%',
+          bar: st.diskUsed / (st.diskUsed + st.diskFree),
+          sub: t`${bytes(st.diskTotal)} total`,
+          hot: st.diskUsed / (st.diskUsed + st.diskFree) > 0.9,
+        },
+        { k: t`Memory`, v: pct(st.mem), unit: '%', bar: st.mem, sub: h ? t`${Math.ceil(h.memTotal)} GB total` : undefined, tone: heat(st.mem * 100, HEAT.mem) },
+        ...(st.swap >= 0 ? [{ k: t`Swap`, v: pct(st.swap), unit: '%', bar: st.swap, hot: st.swap > 0.5 }] : []),
+        ...(temp > 0 ? [{ k: t`Temperature`, v: temp.toFixed(0), unit: '℃', bar: temp / 100, sub: 'CPU', tone: heat(temp, HEAT.temp) }] : []),
+        { k: t`Processes`, v: String(st.procs), more: true },
       ]
     : []
   const name = h?.name ?? ''
@@ -71,22 +77,25 @@ export function General({ s }: Props) {
   const addr = (named && both ? s.mdns : ip) || s.mdns || (name && `${name}.local`)
   const port = (n: number, def: number) => (n === def ? '' : `:${n}`)
   const web = location.protocol === 'https:' && s.web.https ? `https://${addr}${port(s.web.https, 443)}` : `http://${addr}${port(s.web.http, 80)}`
-  const lan: [string, string][] = !addr ? [] : [['YesNAS', web]]
-  if (r?.my.on && r.my.ready) lan.push(['YesNAS · Go', 'https://go.yesnas.com'])
-  const wan: [string, string][] = []
+  // The web page, from the local network and from outside
+  const pages: Way[] = !addr ? [] : [{ name: t`Local network`, icon: ICON.monitor, url: web }]
+  if (r?.my.on && r.my.ready) pages.push({ name: 'YesNAS Go', icon: ICON.link, url: 'https://go.yesnas.com' })
   // Remote access works only if the router has the port open and there is a public IP
   if (r?.ddns.enabled && !r.ddns.error && r.upnp.on && r.upnp.port && !r.upnp.error && (!r.wan.ip || r.wan.public) && s.web.https)
-    wan.push(['YesNAS · DDNS', `https://${r.ddns.domain}${port(s.web.https, 443)}`])
-  if (r?.tunnel.state === 'on' && r.tunnel.url) wan.push(['YesNAS · Tailscale', r.tunnel.url])
+    pages.push({ name: 'DDNS', icon: ICON.globe, url: `https://${r.ddns.domain}${port(s.web.https, 443)}` })
+  if (r?.tunnel.state === 'on' && r.tunnel.url) pages.push({ name: 'Tailscale', icon: ICON.shield, url: r.tunnel.url })
+  // Files and the command line, on the local network
+  const files: Way[] = []
   if (addr && share) {
     const at = { ...share, addr }
     const has = (p: string) => share.shares.filter((x) => x.proto.includes(p) && x.path)
-    if (share.service.smb) lan.push(['SMB · Mac', smbAddress(at, '', 'mac')], ['SMB · Windows', smbAddress(at, '', 'win')])
-    if (share.service.nfs) for (const x of has('NFS')) lan.push(['NFS', nfsAddress(at, x.path)])
-    if (has('WebDAV').length) lan.push(['WebDAV', `${web}/dav/`])
-    if (s.ftp.installed && s.ftp.on) lan.push(['FTP', `ftp://${addr}${port(s.ftp.port, 21)}`])
+    if (share.service.smb)
+      files.push({ name: 'SMB', kind: 'Mac', icon: ICON.folder, url: smbAddress(at, '', 'mac') }, { name: 'SMB', kind: 'Windows', icon: ICON.folder, url: smbAddress(at, '', 'win') })
+    if (share.service.nfs) for (const x of has('NFS')) files.push({ name: 'NFS', icon: ICON.disk, url: nfsAddress(at, x.path) })
+    if (has('WebDAV').length) files.push({ name: 'WebDAV', icon: ICON.cloud, url: `${web}/dav/` })
+    if (s.ftp.installed && s.ftp.on) files.push({ name: 'FTP', icon: ICON.upload, url: `ftp://${addr}${port(s.ftp.port, 21)}` })
     const me = share.users.find((u) => u.name === share.me)?.account
-    if (s.ssh && me) lan.push(['SSH', `ssh ${s.sshPort === 22 ? '' : `-p ${s.sshPort} `}${me}@${addr}`])
+    if (s.ssh && me) files.push({ name: 'SSH', icon: ICON.terminal, url: `ssh ${s.sshPort === 22 ? '' : `-p ${s.sshPort} `}${me}@${addr}` })
   }
   const zone = s.timezone === 'Etc/UTC' ? 'UTC' : s.timezone
   const zones = useMemo(() => {
@@ -94,7 +103,8 @@ export function General({ s }: Props) {
     // The command line may have set a time zone not in the list
     return list.some((z) => z.id === zone) ? list : [...list, { id: zone, name: zone, sub: '', hint: '', group: t`Other`, keywords: zone.toLowerCase() }]
   }, [zone])
-  const time = new Intl.DateTimeFormat(locale, { timeZone: s.timezone || 'UTC', dateStyle: 'medium', timeStyle: 'short' }).format(new Date())
+  const now = new Date()
+  const time = new Intl.DateTimeFormat(locale, { timeZone: s.timezone || 'UTC', dateStyle: 'medium', timeStyle: 'short' }).format(now)
 
   const setServer = async () => {
     const v = await prompt({
@@ -113,77 +123,113 @@ export function General({ s }: Props) {
   }
 
   const panel = (
-    <SettingsPanel id="sys-general" title={t`General`}>
-      <div className="grid grid-cols-1 border-b border-edge sm:grid-cols-3">
-        {facts.map(([k, v]) => (
-          <div key={k} className="min-w-0 px-5 py-3 max-sm:border-t max-sm:first:border-t-0 sm:border-l sm:first:border-l-0 border-edge">
-            <div className="text-xs text-mute">{k}</div>
-            <div title={v} className={cn('mt-1 line-clamp-2 text-[13px] break-words text-ink-2 select-all', k === t`Serial number` && 'font-mono')}>
-              {v || '—'}
-            </div>
-          </div>
-        ))}
-      </div>
-      {state.length > 0 && (
-        // On a computer all fit in one row, as many columns as items, leaving no gaps
-        <div className="grid grid-cols-3 lg:grid-cols-[repeat(var(--n),minmax(0,1fr))]" style={{ '--n': state.length } as CSSProperties}>
-          {state.map((x) => (
-            <div key={x.k} className="min-w-0 border-edge px-5 py-3 [&:not(:first-child)]:border-l max-lg:[&:nth-child(3n+1)]:border-l-0 max-lg:[&:nth-child(n+4)]:border-t">
-              <div className="text-xs text-mute">{x.k}</div>
-              <div className={cn('mt-1 text-xl font-light tabular-nums', x.tone || (x.hot ? 'text-orange-300' : 'text-ink'))}>
-                {x.v}
-                {x.unit && <span className="ml-0.5 text-xs text-sub">{x.unit}</span>}
+    <>
+      <SettingsPanel id="sys-general" title={t`This NAS`} actions={h?.bootAt ? <span className="text-[13px] text-sub">{t`Up ${dur(now.getTime() - h.bootAt)}`}</span> : null}>
+        <div className="grid grid-cols-1 sm:grid-cols-3">
+          {facts.map(([k, v]) => (
+            <div key={k} className="min-w-0 px-5 py-3 max-sm:border-t max-sm:first:border-t-0 sm:border-l sm:first:border-l-0 border-edge">
+              <div className="text-xs text-mute">{k}</div>
+              <div title={v} className={cn('mt-1 line-clamp-2 text-[13px] break-words text-ink-2 select-all', k === t`Serial number` && 'font-mono')}>
+                {v || '—'}
               </div>
-              {x.sub && <div className="truncate text-[11px] text-mute">{x.sub}</div>}
             </div>
           ))}
         </div>
+        {state.length > 0 && (
+          // On a computer all fit in one row, as many columns as items, leaving no gaps
+          <div className="grid grid-cols-3 border-t border-edge lg:grid-cols-[repeat(var(--n),minmax(0,1fr))]" style={{ '--n': state.length } as CSSProperties}>
+            {state.map((x) => {
+              const tone = x.tone || (x.hot ? 'text-orange-300' : '')
+              return (
+                <div key={x.k} className="min-w-0 border-edge px-5 py-3 [&:not(:first-child)]:border-l max-lg:[&:nth-child(3n+1)]:border-l-0 max-lg:[&:nth-child(n+4)]:border-t">
+                  <div className="text-xs text-mute">{x.k}</div>
+                  <div className={cn('mt-1 text-xl font-light tabular-nums', tone || 'text-ink')}>
+                    {x.v}
+                    {x.unit && <span className="ml-0.5 text-xs text-sub">{x.unit}</span>}
+                  </div>
+                  {x.bar != null && (
+                    <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-track">
+                      <div
+                        className={cn('h-full rounded-full', tone === 'text-red-300' ? 'bg-red-300' : tone ? 'bg-orange-300' : 'bg-accent')}
+                        style={{ width: `${Math.min(100, Math.max(2, x.bar * 100))}%` }}
+                      />
+                    </div>
+                  )}
+                  {x.sub && <div className="mt-1 truncate text-[11px] text-mute">{x.sub}</div>}
+                  {x.more && (
+                    // the full list is in the card below; lines up with the notes under the bars
+                    <button
+                      type="button"
+                      onClick={() => document.getElementById('sys-procs')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                      className="mt-[14px] flex items-center gap-0.5 text-[11px] text-mute transition-colors hover:text-accent"
+                    >
+                      {t`View all`}
+                      <Icon d={ICON.chevronRight} size={11} stroke={2} />
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+        <div className="border-t border-edge empty:hidden">
+          <RunModeRow />
+        </div>
+      </SettingsPanel>
+      {(pages.length > 0 || files.length > 0) && (
+        <SettingsPanel
+          title={t`Access addresses`}
+          actions={
+            both && (
+              <Segmented
+                size="sm"
+                label={t`Access addresses`}
+                value={named ? 'name' : 'ip'}
+                onChange={(v) => setNamed(v === 'name')}
+                options={[
+                  { id: 'ip', name: ip },
+                  { id: 'name', name: s.mdns },
+                ]}
+              />
+            )
+          }
+        >
+          <Addresses title={t`Web page@access`} list={pages} />
+          <Addresses title={t`File sharing`} list={files} />
+        </SettingsPanel>
       )}
-      <Addresses title={t`Local network access`} list={lan}>
-        {both && (
-          <Segmented
+      <SettingsPanel title={t`Time`}>
+        <SettingRow title={t`Time zone`} desc={t`Server time: ${time}`}>
+          <Select
             size="sm"
-            label={t`Local network access`}
-            value={named ? 'name' : 'ip'}
-            onChange={(v) => setNamed(v === 'name')}
-            options={[
-              { id: 'ip', name: ip },
-              { id: 'name', name: s.mdns },
-            ]}
+            label={t`Time zone`}
+            searchable
+            placeholder={t`Search city, country or UTC offset`}
+            value={zone}
+            onChange={(timezone) => void saveSystem('timezone', { value: timezone }, t`Time zone changed`, { timezone })}
+            options={zones}
+            width={340}
+            className="w-56"
           />
-        )}
-      </Addresses>
-      <Addresses title={t`Remote access`} list={wan} />
-      <SettingRow title={t`Time zone`} desc={t`Server time: ${time}`}>
-        <Select
-          size="sm"
-          label={t`Time zone`}
-          searchable
-          placeholder={t`Search city, country or UTC offset`}
-          value={zone}
-          onChange={(timezone) => void saveSystem('timezone', { value: timezone }, t`Time zone changed`, { timezone })}
-          options={zones}
-          width={340}
-          className="w-56"
-        />
-      </SettingRow>
-      <SettingRow title={t`Set time automatically`} desc={!s.ntp ? t`Off. The clock may drift over time` : s.ntpAt ? t`Last synced ${ago(s.ntpAt)}` : t`Syncing`}>
-        <Toggle on={s.ntp} label={t`Set time automatically`} onChange={(ntp) => void saveSystem('ntp', { on: ntp }, ntp ? t`Automatic time turned on` : t`Automatic time turned off`, { ntp })} />
-      </SettingRow>
-      <SettingRow title={t`Time server`} desc="NTP">
-        {s.ntpServer ? mono(s.ntpServer) : <span className="text-xs text-sub">{t`System default`}</span>}
-        {s.ntpServer && (
-          <Button size="sm" variant="ghost" onClick={() => void resetServer()}>
-            {t`Reset to default`}
-          </Button>
-        )}
-        <Button size="sm" disabled={!s.ntp} onClick={() => void setServer()}>
-          {t`Change`}
-        </Button>
-      </SettingRow>
-      <RunModeRow />
-      <PersonalRow />
-    </SettingsPanel>
+        </SettingRow>
+        <SettingRow
+          title={t`Set time automatically`}
+          desc={!s.ntp ? t`Off. The clock may drift over time` : [s.ntpAt ? t`Last synced ${ago(s.ntpAt)}` : t`Syncing`, s.ntpServer || t`System default server`].join(' · ')}
+        >
+          {s.ntp && s.ntpServer && (
+            <Button size="sm" variant="ghost" onClick={() => void resetServer()}>
+              {t`Reset to default`}
+            </Button>
+          )}
+          {s.ntp && (
+            <Button size="sm" onClick={() => void setServer()}>
+              {t`Change server`}
+            </Button>
+          )}
+          <Toggle on={s.ntp} label={t`Set time automatically`} onChange={(ntp) => void saveSystem('ntp', { on: ntp }, ntp ? t`Automatic time turned on` : t`Automatic time turned off`, { ntp })} />
+        </SettingRow>
+      </SettingsPanel>
+    </>
   )
   return (
     <div className="space-y-6">
@@ -358,51 +404,38 @@ function InstallDrive({ kept, onClose }: { kept: boolean; onClose: () => void })
   )
 }
 
-/** Connection method icon, found by the names before and after " · ", the latter taking priority */
-const WAY: Record<string, string> = {
-  YesNAS: ICON.monitor,
-  Go: ICON.link,
-  SMB: ICON.folder,
-  NFS: ICON.disk,
-  WebDAV: ICON.cloud,
-  FTP: ICON.upload,
-  SSH: ICON.terminal,
-  DDNS: ICON.globe,
-  Tailscale: ICON.shield,
-}
+/** A way to reach the NAS: its name, what kind (a gray note after it), icon and address */
+type Way = { name: string; kind?: string; icon: string; url: string }
 
-/** A group of access addresses: the title is like other settings rows, columns below; click a cell to copy */
-function Addresses({ title, list, children }: { title: string; list: [string, string][]; children?: ReactNode }) {
+/** A group of access addresses: a small heading, columns below; click one to copy */
+function Addresses({ title, list }: { title: string; list: Way[] }) {
   if (!list.length) return null
   return (
-    <div className="border-t border-edge">
-      <SettingRow title={title}>{children}</SettingRow>
-      <div className="grid grid-cols-1 gap-y-1 px-3 pb-4 sm:grid-cols-2 lg:grid-cols-3">
-        {list.map(([what, u]) => {
-          const [name, kind] = what.split(' · ')
-          return (
-            <button
-              key={what + u}
-              type="button"
-              title={t`Copy ${u}`}
-              onClick={() => void copyText(u, t`Address copied`)}
-              className="group flex min-w-0 items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-tint/[0.05]"
-            >
-              <span className="relative flex size-9 shrink-0 items-center justify-center rounded-lg bg-tint/[0.05] text-sub transition-colors group-hover:bg-accent/15 group-hover:text-accent">
-                <Icon d={WAY[kind] ?? WAY[name]} size={17} className="transition-opacity group-hover:opacity-0" />
-                <Icon d={ICON.copy} size={16} className="absolute opacity-0 transition-opacity group-hover:opacity-100" />
+    <div className="border-t border-edge first:border-t-0">
+      <div className="px-5 pt-3.5 text-xs text-mute">{title}</div>
+      <div className="grid grid-cols-1 gap-y-1 px-3 pt-1.5 pb-3 sm:grid-cols-2 lg:grid-cols-3">
+        {list.map((w) => (
+          <button
+            key={w.name + w.url}
+            type="button"
+            title={t`Copy ${w.url}`}
+            onClick={() => void copyText(w.url, t`Address copied`)}
+            className="group flex min-w-0 items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-tint/[0.05]"
+          >
+            <span className="relative flex size-9 shrink-0 items-center justify-center rounded-lg bg-tint/[0.05] text-sub transition-colors group-hover:bg-accent/15 group-hover:text-accent">
+              <Icon d={w.icon} size={17} className="transition-opacity group-hover:opacity-0" />
+              <Icon d={ICON.copy} size={16} className="absolute opacity-0 transition-opacity group-hover:opacity-100" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-medium">
+                {w.name}
+                {w.kind && <span className="ml-1.5 font-normal text-mute">{w.kind}</span>}
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13px] font-medium">
-                  {name}
-                  {kind && <span className="ml-1.5 font-normal text-mute">{kind}</span>}
-                </span>
-                {/* URLs are shown without http://, but the full one is copied */}
-                <span className="mt-0.5 block truncate font-mono text-xs text-sub transition-colors group-hover:text-ink-2">{u.replace(/^https?:\/\//, '')}</span>
-              </span>
-            </button>
-          )
-        })}
+              {/* URLs are shown without http://, but the full one is copied */}
+              <span className="mt-0.5 block truncate font-mono text-xs text-sub transition-colors group-hover:text-ink-2">{w.url.replace(/^https?:\/\//, '')}</span>
+            </span>
+          </button>
+        ))}
       </div>
     </div>
   )
@@ -502,7 +535,7 @@ function Processes() {
     return null
   }
   return (
-    <SettingsPanel title={t`Processes`}>
+    <SettingsPanel id="sys-procs" title={t`Processes`}>
       <table className="w-full table-fixed text-[13px]">
         <thead>
           <tr className="border-b border-edge text-left text-xs text-mute">

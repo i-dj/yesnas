@@ -38,3 +38,37 @@ func TestSoonPathsSkipsStuck(t *testing.T) {
 		t.Fatal("an item on stuck storage was asked")
 	}
 }
+
+func TestSoonAtRemembersUntilItAnswers(t *testing.T) {
+	list := netMounts()
+	if len(list) == 0 {
+		t.Skip("no network storage mounted here")
+	}
+	m := list[0].dir
+	defer func() {
+		stuck.Lock()
+		delete(stuck.until, m)
+		stuck.Unlock()
+	}()
+	hang, back := make(chan struct{}), make(chan struct{})
+	soonAt([]string{m + "/x"}, func(p string) string { return p }, func(string) (int, error) {
+		<-hang
+		defer close(back)
+		return 0, nil
+	})
+	stuck.Lock()
+	held := time.Now().Before(stuck.until[m])
+	stuck.Unlock()
+	if !held {
+		t.Fatal("storage that did not answer was not remembered")
+	}
+	close(hang)
+	<-back
+	time.Sleep(10 * time.Millisecond)
+	stuck.Lock()
+	_, still := stuck.until[m]
+	stuck.Unlock()
+	if still {
+		t.Fatal("storage that answered again is still skipped")
+	}
+}

@@ -10,6 +10,7 @@ import { Button, Callout, DialogActions, Dot, Spinner, Toggle } from '../../../c
 import { ifaceErrors, ipError, maskOf } from '../../../lib/net'
 import { mono, speed, type Props } from './utils'
 import { WifiDialog } from './WifiDialog'
+import { FinderRow } from './Remote'
 import { t } from '../../../lib/i18n'
 
 /** The DNS and IPv6 switches change this network port; Wi-Fi never connected does not count */
@@ -22,7 +23,7 @@ export function Network({ s }: Props) {
   const [dns, setDns] = useState(false)
   const name = useStore(host)?.name ?? ''
   return (
-    <SettingsPanel id="sys-network" title={t`Network`}>
+    <SettingsPanel id="sys-network" title={t`Local network`}>
       <SettingRow
         title={t`Hostname`}
         desc={
@@ -82,6 +83,7 @@ export function Network({ s }: Props) {
       <WifiDialog iface={wifi} onClose={() => setWifi(null)} />
       <IfaceDialog s={s} iface={editing} onClose={() => setEditing(null)} />
       <DnsDialog s={s} open={dns} onClose={() => setDns(false)} />
+      <FinderRow />
     </SettingsPanel>
   )
 }

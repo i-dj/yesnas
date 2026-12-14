@@ -54,6 +54,7 @@ type Entry struct {
 	Modified int64  `json:"modified"` // milliseconds
 	Shared   bool   `json:"shared"`
 	Starred  bool   `json:"starred"`
+	Link     bool   `json:"link,omitempty"`    // has a share link the current user can stop
 	Hidden   bool   `json:"hidden,omitempty"`  // a hidden file or a folder the system keeps, listed only when asked
 	ID       string `json:"id,omitempty"`      // ID in the trash
 	Deleted  int64  `json:"deleted,omitempty"` // deletion time
@@ -76,6 +77,9 @@ type link struct {
 	Token   string `json:"token"`
 	Path    string `json:"path"`
 	Expires int64  `json:"expires"`
+	// who made it, checked again each time it is used; empty for old links, which leave out every personal folder
+	By   string `json:"by,omitempty"`
+	Real string `json:"real,omitempty"` // Path with links resolved when it was made; if that changes, the link stops working
 }
 
 type used struct {
@@ -114,6 +118,9 @@ type Service struct {
 	Users           func() []string                                        // names of all users
 	PersonalChanged func()                                                 // the personal folder location changed; shares must follow
 	SystemDirs      func() []string                                        // folders the system keeps its own data in, such as the Docker folder
+	// Account looks up a user for share links: whether enabled, the role and effective permissions; ok is false if there is no such user.
+	// Wired by the app; until then a link only needs its creator to still exist, and leaves out others' personal folders.
+	Account func(ctx context.Context, name string) (u auth.User, p auth.Perm, ok bool)
 
 	store  *settings.Store
 	shares Shares
@@ -249,12 +256,12 @@ func (s *Service) places() []Place {
 }
 
 type marks struct {
-	shared, starred map[string]bool
-	clouds          map[uint64]bool
+	shared, starred, linked map[string]bool
+	clouds                  map[uint64]bool
 }
 
 func (s *Service) marks(ctx context.Context) marks {
-	m := marks{map[string]bool{}, map[string]bool{}, clouds()}
+	m := marks{map[string]bool{}, map[string]bool{}, map[string]bool{}, clouds()}
 	for _, p := range s.shares.Shared() {
 		m.shared[p.Path] = true
 	}
@@ -265,6 +272,12 @@ func (s *Service) marks(ctx context.Context) marks {
 			m.starred[x.Path] = true
 		}
 	}
+	now := time.Now().UnixMilli()
+	for _, l := range s.doc.Links {
+		if now < l.Expires && stoppable(ctx, l) {
+			m.linked[l.Path] = true
+		}
+	}
 	return m
 }
 
@@ -273,7 +286,7 @@ func (m marks) entry(path string) (Entry, error) {
 	if err != nil {
 		return Entry{}, plain(err)
 	}
-	e := Entry{Path: path, Name: filepath.Base(path), Dir: st.IsDir(), Modified: st.ModTime().UnixMilli(), Shared: m.shared[path], Starred: m.starred[path]}
+	e := Entry{Path: path, Name: filepath.Base(path), Dir: st.IsDir(), Modified: st.ModTime().UnixMilli(), Shared: m.shared[path], Starred: m.starred[path], Link: m.linked[path]}
 	if x, ok := st.Sys().(*syscall.Stat_t); e.Dir && ok && m.clouds[x.Dev] {
 		e.Items = -1
 	} else if e.Dir {
@@ -284,13 +297,19 @@ func (m marks) entry(path string) (Entry, error) {
 	return e, nil
 }
 
+// countMax is how many items count reads at most, so a huge folder doesn't slow the list down; more than that returns countMax+1, shown as "10000+".
+const countMax = 10000
+
 func count(dir string) int {
 	f, err := os.Open(dir)
 	if err != nil {
 		return 0
 	}
 	defer f.Close()
-	names, _ := f.Readdirnames(10000)
+	names, _ := f.Readdirnames(countMax + 1)
+	if len(names) > countMax {
+		return countMax + 1
+	}
 	n := 0
 	for _, x := range names {
 		if !hidden(x) {
@@ -370,7 +389,7 @@ func (s *Service) trash(ctx context.Context) []Entry {
 	if slices.ContainsFunc(list, func(t trashed) bool { return t.Info != nil }) {
 		places = s.places()
 	}
-	return soon(list, func(t trashed) (e Entry, err error) {
+	return soonAt(list, trashed.at, func(t trashed) (e Entry, err error) {
 		if t.Info == nil {
 			e, err = marks{clouds: net}.entry(t.at())
 			if st, x := os.Stat(t.at()); err == nil && x == nil && net[st.Sys().(*syscall.Stat_t).Dev] {
@@ -494,6 +513,10 @@ func (s *Service) rename(ctx context.Context, path, name string) (string, error)
 
 // follow makes favorites, recent items and share links follow after path is moved to to.
 func (s *Service) follow(ctx context.Context, path, to string) {
+	real, err := filepath.EvalSymlinks(to)
+	if err != nil {
+		real = to
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	follow := func(p string) string {
@@ -508,8 +531,10 @@ func (s *Service) follow(ctx context.Context, path, to string) {
 	for i := range s.doc.Recent {
 		s.doc.Recent[i].Path = follow(s.doc.Recent[i].Path)
 	}
-	for i := range s.doc.Links {
-		s.doc.Links[i].Path = follow(s.doc.Links[i].Path)
+	for i, l := range s.doc.Links {
+		if p := follow(l.Path); p != l.Path {
+			s.doc.Links[i].Path, s.doc.Links[i].Real = p, real+strings.TrimPrefix(l.Path, path)
+		}
 	}
 	s.save(ctx)
 }
@@ -668,7 +693,11 @@ func (s *Service) share(ctx context.Context, path string) (string, error) {
 	}) {
 		return "", errors.New("You can't share an entire storage location. Choose a folder inside it.")
 	}
-	l := link{strings.ToLower(rand.Text()), path, time.Now().Add(linkLife).UnixMilli()}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", plain(err)
+	}
+	l := link{Token: strings.ToLower(rand.Text()), Path: path, Expires: time.Now().Add(linkLife).UnixMilli(), By: auth.Name(ctx), Real: real}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.doc.Links = append(s.doc.Links, l)
@@ -677,15 +706,95 @@ func (s *Service) share(ctx context.Context, path string) (string, error) {
 	return l.Token, nil
 }
 
-func (s *Service) linked(token string) string {
+func (s *Service) linked(token string) (link, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, l := range s.doc.Links {
 		if l.Token == token && time.Now().UnixMilli() < l.Expires {
-			return l.Path
+			return l, true
 		}
 	}
-	return ""
+	return link{}, false
+}
+
+// stoppable says the current user may stop the link: the person who made it, or an administrator.
+func stoppable(ctx context.Context, l link) bool {
+	return auth.IsAdmin(ctx) || l.By != "" && l.By == auth.Name(ctx)
+}
+
+// unshare stops the share link with token, or with no token all links to path, among those the current user may stop; returns how many stopped.
+func (s *Service) unshare(ctx context.Context, token, path string) (int, error) {
+	if token == "" && path == "" {
+		return 0, errors.New("Invalid request")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var gone []string
+	s.doc.Links = slices.DeleteFunc(s.doc.Links, func(l link) bool {
+		hit := (token != "" && l.Token == token || token == "" && l.Path == path) && stoppable(ctx, l)
+		if hit {
+			gone = append(gone, l.Path)
+		}
+		return hit
+	})
+	if len(gone) == 0 { // someone else's links look the same as ones that are gone
+		return 0, errLinkGone
+	}
+	s.save(ctx)
+	s.rec.Record(events.Info, source, fmt.Sprintf("Stopped sharing the link to %s", filepath.Base(gone[0])))
+	return len(gone), nil
+}
+
+var errLinkGone = errors.New("This link has expired")
+
+// holder checks a share link again each time it is used, as the person who made it: the account must still exist and be enabled, and still be able to read the path.
+// It returns what to leave out when the shared folder is packed: personal folders other than the creator's.
+func (s *Service) holder(ctx context.Context, l link) (func(string) bool, error) {
+	skip := others(s.personalBase(), l.By)
+	if l.By == "" { // an old link that doesn't say who made it: every personal folder is left out
+		if skip(l.Path) {
+			return nil, errLinkGone
+		}
+		return skip, nil
+	}
+	if s.Account == nil {
+		if s.Users == nil || !slices.Contains(s.Users(), l.By) || skip(l.Path) {
+			return nil, errLinkGone
+		}
+		return skip, nil
+	}
+	u, p, ok := s.Account(ctx, l.By)
+	if !ok || !u.On {
+		return nil, errLinkGone
+	}
+	if u.Role == auth.Admin {
+		return nil, nil
+	}
+	if p.Apps["files"] < auth.View || skip(l.Path) {
+		return nil, errLinkGone
+	}
+	// the same folders auth gives a member on the web page: granted ones, their own personal folder and the shared folders they can use
+	data := slices.Clone(p.Data)
+	if d := s.personalDir(l.By); d != "" {
+		data = append(data, auth.Folder{Path: d})
+	}
+	if auth.SharedDirs != nil {
+		data = append(data, auth.SharedDirs(l.By)...)
+	}
+	if (auth.Perm{Data: data}).CanPath(l.Path, false) != nil {
+		return nil, errLinkGone
+	}
+	return skip, nil
+}
+
+// intact says the shared item is still what was shared: not a link itself, and its real location hasn't changed.
+func intact(l link) bool {
+	st, err := os.Lstat(l.Path)
+	if err != nil || st.Mode()&os.ModeSymlink != 0 {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(l.Path)
+	return err == nil && real == cmp.Or(l.Real, l.Path)
 }
 
 // receive writes content into dir; it writes a temporary file first, so no half-written file is left if interrupted. Adds a number on name conflicts.

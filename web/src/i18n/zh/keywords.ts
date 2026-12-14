@@ -77,8 +77,6 @@ export const MENU_WORDS = {
   'System update': '升级 安全补丁 版本',
   'Power management': '停电 硬盘休眠 来电自动开机',
   'Smart recognition': '文字识别 图片搜索 模型 暂停 夜间 空闲',
-  'AI analysis': '智谱 免费 通义千问 大模型 密钥',
-  'System report': '每周 周报 总结 健康',
   Images: '清理',
   Volumes: '目录挂载',
   'Container networks': '网桥',

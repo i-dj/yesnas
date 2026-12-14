@@ -12,7 +12,6 @@ import { copyText } from '../../../lib/copy'
 import { useMinute, usePoll } from '../../../lib/hooks'
 import { useStore } from '../../../lib/store'
 import { locale, t } from '../../../lib/i18n'
-import { AdvisorRows } from './AdvisorRows'
 
 // need is the memory seen (MB): a machine with 8 GB has about 7 GB after subtracting the GPU's share
 const MODELS = [
@@ -31,6 +30,7 @@ export function SmartLook() {
   const [picking, setPicking] = useState(false)
   const [pick, setPick] = useState('')
   const [saving, setSaving] = useState(false)
+  const [starting, setStarting] = useState(false)
   const d = a?.driver
   usePoll(loadAi, busy || d?.busy ? 2000 : 5000, busy || !!d?.busy)
   const size = (id: string) => gb(a?.models.find((m) => m.id === id)?.size_mb ?? 0)
@@ -38,6 +38,11 @@ export function SmartLook() {
   const p = now?.downloaded ? null : now?.progress
   const n = (x: number) => x.toLocaleString(locale)
 
+  const start = async () => {
+    setStarting(true)
+    await saveAi({ start: true }, t`Started`)
+    setStarting(false)
+  }
   const install = async () => {
     setSaving(true)
     if (await saveAi({ model: pick })) setPicking(false)
@@ -86,14 +91,15 @@ export function SmartLook() {
   return (
     <SettingsPanel id="sys-ai" title={t`Smart recognition`}>
       <SettingRow title={t`Recognize images`} desc={state()}>
-        {a?.state === 'none' && !busy && (
-          <Button size="sm" onClick={() => (setPick(a.model || best(a)), setPicking(true))}>
-            {t`Install`}
+        {/* buttons stay while they work, with a spinner and what they are doing */}
+        {a?.state === 'none' && (
+          <Button size="sm" loading={busy} onClick={() => (setPick(a.model || best(a)), setPicking(true))}>
+            {busy ? t`Installing` : t`Install`}
           </Button>
         )}
-        {a?.state === 'stopped' && (
-          <Button size="sm" onClick={() => void saveAi({ start: true }, t`Started`)}>
-            {t`Start`}
+        {(a?.state === 'stopped' || starting) && (
+          <Button size="sm" loading={starting} onClick={() => void start()}>
+            {starting ? t`Starting` : t`Start`}
           </Button>
         )}
         {a?.state === 'on' && <Toggle on={!a.off} label={t`Recognize images`} onChange={(on) => void saveAi({ off: !on })} />}
@@ -124,9 +130,9 @@ export function SmartLook() {
                 className="w-24"
               />
             )}
-            {d && d.kept && !d.busy && !d.restart && (
-              <Button size="sm" onClick={() => void getDriver()}>
-                {t`Download driver`}
+            {d && d.kept && !d.restart && (
+              <Button size="sm" loading={d.busy} onClick={() => void getDriver()}>
+                {d.busy ? t`Installing` : t`Download driver`}
               </Button>
             )}
             {d?.restart && (
@@ -155,7 +161,6 @@ export function SmartLook() {
           </SettingRow>
         </>
       )}
-      <AdvisorRows />
       <Dialog
         open={picking}
         onClose={() => setPicking(false)}

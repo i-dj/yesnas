@@ -13,6 +13,7 @@ import (
 
 	"yesnas/internal/events"
 	"yesnas/internal/httpx"
+	"yesnas/internal/i18n"
 	"yesnas/internal/storage"
 	"yesnas/internal/update"
 )
@@ -58,12 +59,13 @@ type releases struct {
 	told       int64 // build number already notified
 }
 
-func (s *Service) releaseInfo() Release {
+// lang translates the reason when this device cannot update online
+func (s *Service) releaseInfo(lang string) Release {
 	r := &s.rel
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	can, why := update.Updatable()
-	return Release{Version: update.Version, Build: update.Current(), Beta: r.prefs.Beta, Can: can, Why: why,
+	return Release{Version: update.Version, Build: update.Current(), Beta: r.prefs.Beta, Can: can, Why: i18n.T(lang, why),
 		Latest: r.latest, CheckedAt: r.checkedAt, Error: r.err, Installing: r.installing, Keeps: update.Keeps()}
 }
 
@@ -137,7 +139,7 @@ func (s *Service) releaseRoutes(mux *http.ServeMux) {
 			httpx.Fail(w, http.StatusBadGateway, err.Error())
 			return
 		}
-		httpx.JSON(w, s.releaseInfo())
+		httpx.JSON(w, s.releaseInfo(i18n.Of(w)))
 	})
 	mux.HandleFunc("POST /api/v1/system/release/beta", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ On bool }
@@ -154,8 +156,13 @@ func (s *Service) releaseRoutes(mux *http.ServeMux) {
 			httpx.Fail(w, http.StatusServiceUnavailable, "The database isn't available right now. Try again later.")
 			return
 		}
+		if in.On {
+			s.rec.Record(events.Info, source, "Turned on beta updates")
+		} else {
+			s.rec.Record(events.Info, source, "Turned off beta updates")
+		}
 		_ = s.checkRelease(r.Context()) // the channel changed; check right away for a matching version; failing to connect does not affect saving
-		httpx.JSON(w, s.releaseInfo())
+		httpx.JSON(w, s.releaseInfo(i18n.Of(w)))
 	})
 	mux.HandleFunc("POST /api/v1/system/release/install", s.installRelease)
 }
@@ -196,6 +203,7 @@ func (s *Service) installRelease(w http.ResponseWriter, r *http.Request) {
 	err := storage.AskHelper(ctx, "update", body, &out)
 	end(err)
 	if err != nil {
+		s.rec.Record(events.Error, source, "Couldn't update YesNAS: "+err.Error())
 		rel.mu.Lock()
 		rel.installing = false
 		rel.mu.Unlock()

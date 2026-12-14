@@ -9,9 +9,10 @@ import (
 	"strings"
 )
 
-// home and Tailscale addresses; not blocked even when remote access is restricted
+// home addresses; not blocked even when remote access is restricted.
+// 100.64.0.0/10 is left out: it is also carrier-grade NAT, shared with strangers. A system Tailscale is let in by its interface.
 var (
-	home4 = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "127.0.0.0/8"}
+	home4 = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8"}
 	home6 = []string{"fc00::/7", "fe80::/10", "::1"}
 )
 
@@ -49,6 +50,7 @@ flush set inet yesnas open
 		for _, r := range []string{
 			"fib daddr type != local return",
 			"ct state != new return",
+			`iifname "tailscale0" return`,
 			"ip saddr @home4 return",
 			"ip6 saddr @home6 return",
 			"tcp dport @open return",

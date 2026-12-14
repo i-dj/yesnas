@@ -23,6 +23,7 @@ import (
 
 	"github.com/lib/pq"
 
+	"yesnas/internal/events"
 	"yesnas/internal/files"
 	"yesnas/internal/settings"
 	"yesnas/internal/shares"
@@ -59,6 +60,10 @@ type Tasks interface {
 }
 
 type Service struct {
+	// Rec is the event log; settings changes are written to it
+	Rec interface {
+		Record(level events.Level, source, msg string)
+	}
 	db      *sql.DB
 	store   *settings.Store
 	files   Files

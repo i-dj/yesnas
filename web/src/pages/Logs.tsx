@@ -13,12 +13,10 @@ import { Button, CardTitle, EmptyState, PageHead, Toggle } from '../components/u
 import { cn } from '../lib/cn'
 import { confirm } from '../lib/confirm'
 import { hm, md, mdhm, MIN } from '../lib/format'
-import { navigate } from '../lib/router'
 import { SystemTabs } from '../components/SystemTabs'
 import { usePhone } from '../lib/device'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
-import { WeekSheet } from './logs/WeekSheet'
 import { isEn, locale, t } from '../lib/i18n'
 
 type Level = SysEvent['level']
@@ -168,7 +166,6 @@ export function Logs() {
   return (
     <main className="page pb-16">
       <PageHead title={phone ? t`Logs` : t`System`} meta={phone ? t`Kept for 1 year · ${all.toLocaleString(locale)} entries` : undefined}>
-        <Button onClick={() => navigate('#/logs?report=1')}>{t`System report`}</Button>
         <Button icon={ICON.download} disabled={!total} onClick={() => (location.href = `${PATH}/export?tz=${encodeURIComponent(zone.get())}&${query}`)}>
           {t`Export`}
         </Button>
@@ -180,7 +177,6 @@ export function Logs() {
       </PageHead>
       <SystemTabs at="logs" />
 
-      <WeekSheet />
       <Activity stats={stats} span={span} onPick={(s, l) => (setSpan(s), setLevel(l))} />
 
       <section className="card mt-8">

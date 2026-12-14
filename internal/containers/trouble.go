@@ -266,6 +266,9 @@ func (s *Service) fixContainer(ctx context.Context, c Container, fixes []Fix) er
 	}
 	conf := d.spec()
 	f.apply(conf, d.form())
+	if err := s.vet(ctx, c.Name, conf); err != nil {
+		return err
+	}
 	return s.docker.swap(ctx, d, cmp.Or(f.Name, c.Name), conf, true, true)
 }
 

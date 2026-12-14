@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { nameError } from '../api/sharing'
 import { changePassword, oidcNext, post, submit } from '../api/auth'
+import { passkeySignIn, passkeyHere } from '../api/passkey'
 import { Checkbox } from '../components/form'
 import { strayed, wanted } from '../api/my'
 import { account } from '../api/auth'
@@ -50,6 +51,14 @@ export function Login({ setup, fixed, temporary, recover }: { setup: boolean; fi
     fail(r.error!)
   }
   const back = (msg = '') => (setStep(null), setPass(''), setErr(msg), setTries((n) => n + 1))
+  const withKey = async () => {
+    if (busy) return
+    setBusy(true)
+    const r = await passkeySignIn(remember)
+    if (r?.name) return localStorage.setItem(LAST, r.name)
+    setBusy(false)
+    if (r?.error) fail(r.error)
+  }
 
   const type = show ? 'text' : 'password'
   if (step === 'code') return <Code login={{ name: name.trim(), password: pass, remember }} onBack={back} />
@@ -144,6 +153,16 @@ export function Login({ setup, fixed, temporary, recover }: { setup: boolean; fi
           <Primary busy={busy} disabled={!name.trim() || !pass || (setup && !again)}>
             {setup ? t`Create and sign in` : t`Sign in`}
           </Primary>
+          {!setup && passkeyHere() && (
+            <button
+              type="button"
+              onClick={() => void withKey()}
+              disabled={busy}
+              className="mt-3 h-12 w-full rounded-md text-[15px] text-ink-2 transition-colors hover:bg-tint/[0.06] hover:text-ink disabled:cursor-default"
+            >
+              {t`Sign in with a passkey`}
+            </button>
+          )}
         </div>
       </form>
     </Page>

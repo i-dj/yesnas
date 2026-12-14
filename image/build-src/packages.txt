@@ -87,6 +87,9 @@ qemu-system-x86
 qemu-utils
 ovmf
 swtpm
+# Installs system updates automatically, on by default (see customize.sh)
+unattended-upgrades
+
 # Common terminal commands
 htop
 less

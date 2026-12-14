@@ -390,7 +390,7 @@ func (s *Service) authorize(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/?oidc="+url.QueryEscape("/oidc/authorize?"+next.Encode()), http.StatusFound)
 		return
 	}
-	if !got.perm.Remote && !near(visitor(r)) {
+	if !got.perm.Remote && !inside(r.Context(), visitor(r)) {
 		fail("access_denied", "This account can only sign in from the local network")
 		return
 	}

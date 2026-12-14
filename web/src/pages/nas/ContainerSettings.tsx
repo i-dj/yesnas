@@ -4,7 +4,7 @@ import { change, engine, loadEngine, loadSpace, space } from '../../api/docker'
 import { containers } from '../../api/live'
 import { loadSharing, sharing } from '../../api/sharing'
 import { request } from '../../lib/http'
-import { Segmented, Select } from '../../components/form'
+import { Select } from '../../components/form'
 import { ICON } from '../../components/icons'
 import { Menu } from '../../components/overlay'
 import { PathPicker } from '../../components/PathPicker'
@@ -127,8 +127,8 @@ export function ContainerSettings() {
                 {t`Reset to default`}
               </Button>
             )}
-            <Button size="sm" disabled={!!s.setup} onClick={() => setPicking(true)}>
-              {t`Change`}
+            <Button size="sm" disabled={!!s.setup} loading={busy} onClick={() => setPicking(true)}>
+              {busy ? t`Changing` : t`Change`}
             </Button>
           </SettingRow>
           <Storage {...props} />
@@ -295,6 +295,7 @@ function Storage({ s, save }: Props) {
   const used = useStore(space)
   const docker = useStore(engine)
   const cts = useStore(containers) ?? []
+  const [cleaning, setCleaning] = useState(false)
   const idle = (docker?.images ?? []).filter((i) => !cts.some((c) => c.imageId === i.id)).reduce((a, i) => a + i.size, 0)
   const usage = [
     { label: t`Images`, n: used?.images ?? 0, cls: 'bg-accent' },
@@ -305,8 +306,8 @@ function Storage({ s, save }: Props) {
   return (
     <>
       <SettingRow title={t`Space used`} desc={used ? t`${bytes(total)} total` : t`Calculating…`}>
-        <Button size="sm" disabled={!idle} onClick={() => void pruneImages(idle).then(loadSpace)}>
-          {idle ? t`Clean up images` : t`Nothing to clean up`}
+        <Button size="sm" disabled={!idle} loading={cleaning} onClick={() => void pruneImages(idle, setCleaning).then(loadSpace)}>
+          {cleaning ? t`Cleaning up` : idle ? t`Clean up images` : t`Nothing to clean up`}
         </Button>
       </SettingRow>
       <div className="flex min-h-[60px] flex-col justify-center border-t border-edge px-5 py-3">
@@ -372,29 +373,31 @@ function Defaults({ s, apply }: Props) {
   }
   return (
     <>
+      {/* One choice says both where the logs go and how big they may grow */}
       <SettingRow
-        title={t`Log storage`}
-        desc={!file ? t`Written to the system log and rotated with it` : d.logMax ? t`One file per container, up to ${parseInt(d.logMax)} MB` : t`One file per container, no size limit`}
+        title={t`Container logs`}
+        desc={
+          !file
+            ? t`Kept in the system log; old entries are cleaned up automatically`
+            : d.logMax
+              ? t`A file per container; past ${parseInt(d.logMax)} MB the oldest part is dropped`
+              : t`A file per container that keeps growing`
+        }
       >
         <Off when={locked}>
-          {file && (
-            <Select
-              size="sm"
-              label={t`Log size limit per container`}
-              value={d.logMax}
-              onChange={(logMax) => void apply({ logMax }, t`Log size limit`)}
-              className="w-28"
-              options={[{ id: '', name: t`No limit` }, ...[...new Set([...SIZES, ...(d.logMax ? [d.logMax] : [])])].map((v) => ({ id: v, name: `${parseInt(v)} MB` }))]}
-            />
-          )}
-          <Segmented
+          <Select
             size="sm"
-            label={t`Log storage`}
-            value={file ? 'json-file' : 'journald'}
-            onChange={(logDriver) => void apply({ logDriver, logMax: '' }, t`Log storage`)}
+            label={t`Container logs`}
+            value={file ? `json-file:${d.logMax}` : 'journald'}
+            onChange={(v) => {
+              const [logDriver, logMax = ''] = v.split(':')
+              void apply({ logDriver, logMax }, t`Container logs`)
+            }}
+            className="w-48"
             options={[
-              { id: 'journald', name: t`System log` },
-              { id: 'json-file', name: t`File` },
+              { id: 'journald', name: t`In the system log` },
+              ...[...new Set([...SIZES, ...(d.logMax ? [d.logMax] : [])])].map((v) => ({ id: `json-file:${v}`, name: t`In a file, up to ${parseInt(v)} MB` })),
+              { id: 'json-file:', name: t`In a file, no limit` },
             ]}
           />
         </Off>

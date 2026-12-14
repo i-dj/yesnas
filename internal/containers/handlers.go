@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"yesnas/internal/events"
 	"yesnas/internal/httpx"
 	"yesnas/internal/i18n"
 )
@@ -56,7 +57,13 @@ func (s *Service) known(match func(Container) bool) bool {
 
 func (s *Service) actContainer(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	s.act(w, r, s.known(func(c Container) bool { return c.ID == id }), func(ctx context.Context, action string) error {
+	name := id
+	for _, c := range *s.current.Load() {
+		if c.ID == id {
+			name = c.Name
+		}
+	}
+	s.act(w, r, name, s.known(func(c Container) bool { return c.ID == id }), func(ctx context.Context, action string) error {
 		return s.docker.Act(ctx, id, action)
 	})
 }
@@ -64,7 +71,7 @@ func (s *Service) actContainer(w http.ResponseWriter, r *http.Request) {
 // actProject hands off to docker compose, which starts and stops in dependency order.
 func (s *Service) actProject(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	s.act(w, r, name != "" && s.known(func(c Container) bool { return c.Project == name }), func(ctx context.Context, action string) error {
+	s.act(w, r, name, name != "" && s.known(func(c Container) bool { return c.Project == name }), func(ctx context.Context, action string) error {
 		cmd := exec.CommandContext(ctx, "docker", "compose", "--project-name="+name, action)
 		cmd.Dir = "/" // unaffected by Compose files in the current directory
 		out, err := cmd.CombinedOutput()
@@ -76,7 +83,7 @@ func (s *Service) actProject(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Service) act(w http.ResponseWriter, r *http.Request, exists bool, do func(ctx context.Context, action string) error) {
+func (s *Service) act(w http.ResponseWriter, r *http.Request, name string, exists bool, do func(ctx context.Context, action string) error) {
 	action := r.PathValue("action")
 	if !exists || !slices.Contains(actions, action) {
 		httpx.Fail(w, http.StatusNotFound, "Container or action not found")
@@ -90,6 +97,7 @@ func (s *Service) act(w http.ResponseWriter, r *http.Request, exists bool, do fu
 		httpx.Fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	s.rec.Record(events.Info, source, map[string]string{"start": "Started ", "stop": "Stopped ", "restart": "Restarted "}[action]+name)
 	// return the newest list directly, so the web page needn't wait for the next push
 	s.reload(ctx)
 	httpx.JSON(w, *s.current.Load())

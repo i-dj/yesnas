@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 )
 
-// dirSize computes the total size and number of files in a folder. It does not follow links, and the trash and snapshots are not counted.
-func dirSize(ctx context.Context, root string) (size int64, files int, err error) {
+// dirSize computes the total size and number of files in a folder. It does not follow links, and the trash, snapshots and folders skip says yes to are not counted.
+func dirSize(ctx context.Context, root string, skip func(string) bool) (size int64, files int, err error) {
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -19,7 +19,7 @@ func dirSize(ctx context.Context, root string) (size int64, files int, err error
 			return nil
 		}
 		if d.IsDir() {
-			if p != root && (d.Name() == trashName || d.Name() == ".snapshots") {
+			if p != root && (d.Name() == trashName || d.Name() == ".snapshots" || skip != nil && skip(p)) {
 				return fs.SkipDir
 			}
 			return nil

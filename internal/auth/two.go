@@ -33,7 +33,6 @@ const (
 var (
 	errCode   = errors.New("The verification code is incorrect or has already been used")
 	errCoding = errors.New("Too many incorrect verification codes. Try again in 30 minutes")
-	tailnet   = netip.MustParsePrefix("100.64.0.0/10")
 )
 
 func totp(secret []byte, step int64) string {
@@ -232,6 +231,10 @@ func (s *Service) password(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusForbidden, "Sign in first")
 		return
 	}
+	if len(u.secret) > 0 && name == "" && !inside(r.Context(), visitor(r)) { // the password alone isn't enough when two-step verification is on
+		httpx.Fail(w, http.StatusForbidden, "With two-step verification on, change the password on the local network")
+		return
+	}
 	// change the share password first: if it fails, the web password stays unchanged, keeping both the same
 	if s.OnPassword != nil {
 		err = s.OnPassword(context.WithoutCancel(r.Context()), u.id, in.Next)
@@ -250,14 +253,41 @@ func (s *Service) password(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, struct{}{})
 }
 
-// near means connecting from the home network or Tailscale.
+// near means connecting from a home network address. Tailscale peers are not trusted by address:
+// 100.64.0.0/10 is also carrier-grade NAT, shared with strangers; see inside.
 func near(ip string) bool {
 	if h, _, err := net.SplitHostPort(ip); err == nil {
 		ip = h
 	}
 	a, err := netip.ParseAddr(ip)
 	a = a.Unmap()
-	return err == nil && (a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() || tailnet.Contains(a))
+	return err == nil && (a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast())
+}
+
+type tailnetKey struct{}
+
+// FromTailnet marks a request that came through the built-in Tailscale tunnel; its peers count as the home network.
+func FromTailnet(ctx context.Context) context.Context {
+	return context.WithValue(ctx, tailnetKey{}, true)
+}
+
+// inside means the home network, or the built-in Tailscale tunnel.
+func inside(ctx context.Context, ip string) bool {
+	t, _ := ctx.Value(tailnetKey{}).(bool)
+	return t || near(ip)
+}
+
+// bucket groups addresses when counting wrong attempts: an IPv6 /64 usually belongs to one household, or one attacker.
+func bucket(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	if a = a.Unmap(); a.Is6() {
+		p, _ := a.Prefix(64)
+		return p.String()
+	}
+	return a.String()
 }
 
 func (s *Store) setTwo(ctx context.Context, id int64, secret, recovery []byte, step int64) error {

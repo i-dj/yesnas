@@ -3,9 +3,7 @@ import { CheckupBack } from '../components/CheckupBack'
 import { disks, volumes } from '../api/live'
 import { netMounts } from '../api/mounts'
 import { loadSharing, sharing } from '../api/sharing'
-import { ICON } from '../components/icons'
-import { NavRow } from '../components/NavRow'
-import { EmptyState, PageHead, Spinner, Tabs, UNDER_TITLE } from '../components/ui'
+import { EmptyState, PageHead, PhoneCard, Spinner, Tabs, UnderTitle } from '../components/ui'
 import { cn } from '../lib/cn'
 import { t } from '../lib/i18n'
 import { usePhone } from '../lib/device'
@@ -100,18 +98,29 @@ export function Nas() {
   if (phone && !inside) {
     const warm = Math.max(0, ...(layout?.disks ?? []).map((d) => d.temp ?? 0))
     const free = (layout?.pools ?? []).reduce((a, p) => a + (p.mount ? p.free : 0), 0)
-    const rows = [
-      { id: 'pools', icon: ICON.layers, value: layout && t`${disk(free)} free` },
-      { id: 'disks', icon: ICON.disk, value: layout && `${t`${layout.disks.length} drives`}${warm ? ` · ${t`Max ${warm}°C`}` : ''}` },
-      { id: 'shares', icon: ICON.folder, value: files && files.shares.length + files.manual.length },
-    ] as const
+    const size = (layout?.pools ?? []).reduce((a, p) => a + (p.mount ? p.size : 0), 0)
+    const used = size ? (size - free) / size : 0
+    const pools = layout?.pools.length ?? 0
     return (
       <main className="page pb-16">
         <PageHead title={t`Storage`} />
-        <nav aria-label={t`Storage`} className="mt-4">
-          {rows.map((r) => (
-            <NavRow key={r.id} icon={r.icon} name={NAMES[r.id]} value={'value' in r ? r.value : undefined} href={`#/nas?tab=${r.id}`} />
-          ))}
+        <nav aria-label={t`Storage`} className="mt-5 grid grid-cols-2 gap-2.5">
+          <PhoneCard
+            wide
+            href="#/nas?tab=pools"
+            label={NAMES.pools}
+            value={layout ? (size ? disk(free) : pools) : '—'}
+            unit={layout ? (size ? t`free` : t('pools', pools)) : ''}
+            sub={size ? t`${disk(size)} total · ${Math.round(used * 100)}% used` : undefined}
+          >
+            {size > 0 && (
+              <div className="mt-3.5 h-[5px] overflow-hidden rounded-full bg-track">
+                <div className={cn('h-full rounded-full', used >= 0.9 ? 'bg-orange-300' : 'bg-accent')} style={{ width: `${used * 100}%` }} />
+              </div>
+            )}
+          </PhoneCard>
+          <PhoneCard href="#/nas?tab=disks" label={NAMES.disks} value={layout ? layout.disks.length : '—'} sub={warm ? t`Max ${warm}°C` : undefined} />
+          <PhoneCard href="#/nas?tab=shares" label={NAMES.shares} value={files ? files.shares.length + files.manual.length : '—'} />
         </nav>
       </main>
     )
@@ -138,7 +147,7 @@ export function Nas() {
         </div>
       )}
       {(tab === 'system' || tab === 'users') && <SystemTabs at={tab} />}
-      <div className={cn('mt-4 md:mt-6', ['shares', 'users', 'backup'].includes(tab) && UNDER_TITLE)}>{body()}</div>
+      {['shares', 'users', 'backup'].includes(tab) ? <UnderTitle className="mt-4 md:mt-6">{body()}</UnderTitle> : <div className="mt-4 md:mt-6">{body()}</div>}
     </main>
   )
 }

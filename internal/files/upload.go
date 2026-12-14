@@ -69,6 +69,11 @@ type batch struct {
 	speed float64
 }
 
+// owned says the batch belongs to who: only the person who started an upload can send to it; batches that don't say who count as the administrators'.
+func (b *batch) owned(who string, admin bool) bool {
+	return b.By == who || b.By == "" && admin
+}
+
 func (b *batch) part(i int) string {
 	return filepath.Join(b.Dir, ".yesnas-upload-"+b.ID+"-"+strconv.Itoa(i))
 }
@@ -333,6 +338,7 @@ type wanted struct {
 	// files and folders, by their top name, that replace the same name: a file is overwritten, a folder is merged into
 	Replace []string `json:"replace"`
 	by      string
+	admin   bool
 }
 
 func (u *uploads) routes(mux *http.ServeMux) {
@@ -342,12 +348,25 @@ func (u *uploads) routes(mux *http.ServeMux) {
 			httpx.Fail(w, http.StatusBadRequest, "Invalid request")
 			return
 		}
-		// the batch being resumed was already checked at the start
-		if err := auth.CheckPath(r.Context(), filepath.Clean(in.Dir), true); in.Batch == "" && err != nil {
+		in.by, in.admin = auth.Name(r.Context()), auth.IsAdmin(r.Context())
+		// a batch being resumed must be the caller's, and its folder is checked again: permissions may have changed since
+		dir := filepath.Clean(in.Dir)
+		if in.Batch != "" {
+			u.mu.Lock()
+			i := slices.IndexFunc(u.list, func(b *batch) bool { return b.ID == in.Batch && b.owned(in.by, in.admin) })
+			if i >= 0 {
+				dir = u.list[i].Dir
+			}
+			u.mu.Unlock()
+			if i < 0 {
+				httpx.Fail(w, http.StatusConflict, errFinished.Error())
+				return
+			}
+		}
+		if err := auth.CheckPath(r.Context(), dir, true); err != nil {
 			httpx.Fail(w, http.StatusForbidden, err.Error())
 			return
 		}
-		in.by = auth.Name(r.Context())
 		id, slots, err := u.open(in)
 		if err != nil {
 			httpx.Fail(w, http.StatusConflict, err.Error())
@@ -397,9 +416,11 @@ func (u *uploads) routes(mux *http.ServeMux) {
 		}
 		httpx.JSON(w, struct{}{})
 	})
+	// the uploader cancels their own; admins can cancel anyone's from the task list
 	mux.HandleFunc("DELETE "+upBase+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+		who, admin := auth.Name(r.Context()), auth.IsAdmin(r.Context())
 		u.mu.Lock()
-		i := slices.IndexFunc(u.list, func(b *batch) bool { return b.ID == r.PathValue("id") })
+		i := slices.IndexFunc(u.list, func(b *batch) bool { return b.ID == r.PathValue("id") && (admin || b.owned(who, false)) })
 		var b *batch
 		if i >= 0 {
 			b = u.list[i]
@@ -410,6 +431,9 @@ func (u *uploads) routes(mux *http.ServeMux) {
 		u.mu.Unlock()
 		if b != nil {
 			b.clear()
+			if u.rec != nil {
+				u.rec.Record(events.Info, upSource, "Canceled an upload to "+b.Dir)
+			}
 		}
 		httpx.JSON(w, struct{}{})
 	})
@@ -435,7 +459,7 @@ func (u *uploads) open(in wanted) (string, []slot, error) {
 	at := in.Dir
 	u.mu.Lock()
 	for _, x := range u.list {
-		if in.Batch != "" && x.ID == in.Batch {
+		if in.Batch != "" && x.ID == in.Batch && x.owned(in.by, in.admin) {
 			at = x.Dir
 		}
 	}
@@ -447,9 +471,9 @@ func (u *uploads) open(in wanted) (string, []slot, error) {
 	defer u.mu.Unlock()
 	var b *batch
 	if in.Batch != "" {
-		i := slices.IndexFunc(u.list, func(b *batch) bool { return b.ID == in.Batch })
+		i := slices.IndexFunc(u.list, func(b *batch) bool { return b.ID == in.Batch && b.owned(in.by, in.admin) })
 		if i < 0 {
-			return "", nil, errors.New("This upload has already finished or been canceled")
+			return "", nil, errFinished
 		}
 		b = u.list[i]
 	} else {
@@ -465,7 +489,7 @@ func (u *uploads) open(in wanted) (string, []slot, error) {
 			want[p.same()] = true
 		}
 		for _, x := range u.list {
-			if x.Dir == dir && slices.ContainsFunc(x.Files, func(p *piece) bool { return !p.Done && want[p.same()] }) {
+			if x.Dir == dir && x.By == in.by && slices.ContainsFunc(x.Files, func(p *piece) bool { return !p.Done && want[p.same()] }) {
 				b = x
 				break
 			}
@@ -547,12 +571,19 @@ type same struct {
 
 func (p *piece) same() same { return same{p.Name, p.Size, p.Modified} }
 
+var errFinished = errors.New("This upload has already finished or been canceled")
+
 func (u *uploads) find(r *http.Request) (*batch, int) {
-	n, err := strconv.Atoi(r.PathValue("n"))
+	return u.lookup(r.PathValue("id"), r.PathValue("n"), auth.Name(r.Context()), auth.IsAdmin(r.Context()))
+}
+
+// lookup finds file n of batch id; someone else's batch is as good as gone.
+func (u *uploads) lookup(id, file, who string, admin bool) (*batch, int) {
+	n, err := strconv.Atoi(file)
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	for _, b := range u.list {
-		if b.ID == r.PathValue("id") && err == nil && n >= 0 && n < len(b.Files) {
+		if b.ID == id && b.owned(who, admin) && err == nil && n >= 0 && n < len(b.Files) {
 			return b, n
 		}
 	}

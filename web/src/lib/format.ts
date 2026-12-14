@@ -22,6 +22,11 @@ export const mdhm = (t: number) => {
 }
 
 /** YYYY-MM-DD HH:mm */
+export const ymd = (t: number) => {
+  const d = local(t)
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`
+}
+
 export const ymdhm = (t: number) => {
   const d = local(t)
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${hm(t)}`

@@ -42,8 +42,10 @@ const (
 	longSession  = 30 * 24 * time.Hour
 	shortSession = 24 * time.Hour
 
-	maxFails = 5 // pause login after this many consecutive wrong attempts from the same address
-	lockFor  = 30 * time.Minute
+	maxFails    = 5  // pause login after this many consecutive wrong attempts from the same address
+	maxAccount  = 10 // pause an account after this many wrong attempts from the internet; the home network is not paused
+	lockFor     = 30 * time.Minute
+	maxCounters = 10000
 )
 
 type Recorder interface {
@@ -90,9 +92,10 @@ type Service struct {
 	PasswordChanged func(id int64)
 	guard           atomic.Bool // pause login after too many wrong attempts
 	// only one password is computed at a time: this prevents concurrent guessing and keeps floods of login requests from dragging down the CPU
-	hashing sync.Mutex
-	fails   map[string]failures // protected by hashing
-	known   sync.Map            // passwords verified over WebDAV, see Verify
+	hashing  sync.Mutex
+	fails    map[string]failures // protected by hashing
+	ceremony ceremonies          // passkey requests waiting for the browser
+	known    sync.Map            // passwords verified over WebDAV, see Verify
 
 	mu    sync.RWMutex
 	cache map[[32]byte]session
@@ -136,7 +139,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+prefix+"/two-off", s.twoOff)
 	mux.HandleFunc("POST "+prefix+"/avatar", s.setAvatar)
 	mux.HandleFunc("POST "+prefix+"/ui", s.setUI)
+	mux.HandleFunc("POST "+prefix+"/fav", s.setFav)
 	s.ssoRoutes(mux)
+	s.passkeyRoutes(mux)
 }
 
 // Fresh means there are no accounts yet and setup is happening for the first time.
@@ -197,7 +202,7 @@ func (s *Service) who(r *http.Request) (string, error) {
 // CookieUser returns the user already logged in in the browser (including members who can only use shared folders); ok is false if there is none or it can't be used from here. Used when WebDAV is opened in a browser.
 func (s *Service) CookieUser(r *http.Request) (id int64, name string, ok bool) {
 	got, err := s.lookup(r)
-	if err != nil || got.id == 0 || time.Now().After(got.expires) || !got.perm.Remote && !near(visitor(r)) {
+	if err != nil || got.id == 0 || time.Now().After(got.expires) || !got.perm.Remote && !inside(r.Context(), visitor(r)) {
 		return 0, "", false
 	}
 	return got.id, got.name, true
@@ -255,10 +260,11 @@ type status struct {
 	// when not logged in: whether the password can be recovered by email
 	Recover bool `json:"recover,omitempty"`
 	// avatar: empty means none; preset:name is a built-in cartoon avatar, data:image/... is an uploaded image (already shrunk)
-	Avatar string `json:"avatar,omitempty"`
-	UI     *UI    `json:"ui,omitempty"` // theme and language
-	Admin  bool   `json:"admin,omitempty"`
-	Perm   *Perm  `json:"perm,omitempty"` // actual permissions; the web page shows features accordingly
+	Avatar string   `json:"avatar,omitempty"`
+	UI     *UI      `json:"ui,omitempty"`  // theme and language
+	Fav    []string `json:"fav,omitempty"` // home page shortcuts, the same on every device
+	Admin  bool     `json:"admin,omitempty"`
+	Perm   *Perm    `json:"perm,omitempty"` // actual permissions; the web page shows features accordingly
 }
 
 func (s *Service) status(w http.ResponseWriter, r *http.Request) {
@@ -279,6 +285,7 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 		_ = s.prefs.Load(r.Context(), avatarKey(name), &out.Avatar)
 		// send only what the user chose; if never chosen, the web page uses the browser's choice, not overridden by "follow system"
 		_ = s.prefs.Load(r.Context(), uiKey(name), &out.UI)
+		_ = s.prefs.Load(r.Context(), favKey(name), &out.Fav)
 		out.Admin, out.Perm = got.role == Admin, &got.perm
 		out.Wizard = out.Admin && s.Setting != nil && s.Setting()
 	}
@@ -384,7 +391,7 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, status{Member: true})
 		return
 	}
-	if !perm.Remote && !near(visitor(r)) {
+	if !perm.Remote && !inside(r.Context(), visitor(r)) {
 		s.rec.Record(events.Warn, "Accounts", fmt.Sprintf("%s was denied sign-in from the internet (%s): this account can only sign in from the local network", c.Name, visitor(r)))
 		httpx.Fail(w, http.StatusForbidden, "This account can only sign in from the local network")
 		return
@@ -411,13 +418,14 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 
 // check verifies the password; if wrong, it has already replied wrong. Take hashing first.
 func (s *Service) check(w http.ResponseWriter, r *http.Request, name, password, wrong string) (u user, ok bool) {
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	ip := bucket(visitor(r))
 	now := time.Now()
-	f := s.fails[ip]
-	if now.After(f.until) {
-		f = failures{}
-	}
-	if f.n >= maxFails && s.guard.Load() {
+	f := s.counter(ip, now)
+	// many addresses guessing one account: count by account too, but only from the internet, so the owner can still sign in at home
+	far := !inside(r.Context(), visitor(r))
+	acct := "@" + strings.ToLower(name)
+	a := s.counter(acct, now)
+	if s.guard.Load() && (f.n >= maxFails || far && a.n >= maxAccount) {
 		httpx.Fail(w, http.StatusTooManyRequests, ErrLocked.Error())
 		return u, false
 	}
@@ -433,11 +441,34 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request, name, password, 
 		if f.n == maxFails && s.guard.Load() {
 			s.rec.Record(events.Warn, "Accounts", ip+" entered wrong passwords too many times. Sign-in paused for 30 minutes")
 		}
+		if far && u.id != 0 {
+			a.n, a.until = a.n+1, now.Add(lockFor)
+			s.fails[acct] = a
+			if a.n == maxAccount && s.guard.Load() {
+				s.rec.Record(events.Warn, "Accounts", fmt.Sprintf("Wrong passwords for %s from many addresses. Sign-in from the internet paused for 30 minutes", u.name))
+			}
+		}
 		httpx.Fail(w, http.StatusForbidden, wrong)
 		return u, false
 	}
 	delete(s.fails, ip)
 	return u, true
+}
+
+// counter returns the wrong attempts counted for key, empty once expired. Take hashing first.
+func (s *Service) counter(key string, now time.Time) failures {
+	if len(s.fails) > maxCounters { // keep memory bounded when many addresses are tried
+		for k, v := range s.fails {
+			if now.After(v.until) {
+				delete(s.fails, k)
+			}
+		}
+	}
+	f := s.fails[key]
+	if now.After(f.until) {
+		f = failures{}
+	}
+	return f
 }
 
 func (s *Service) start(w http.ResponseWriter, r *http.Request, userID int64, c credentials) {
@@ -455,7 +486,7 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request, userID int64, c 
 		ck.MaxAge = int(life.Seconds())
 	}
 	http.SetCookie(w, ck)
-	if s.OnLogin != nil {
+	if s.OnLogin != nil && c.Password != "" { // a passkey sign-in has no password to sync
 		s.OnLogin(userID, c.Password)
 	}
 	httpx.JSON(w, status{Name: c.Name})
@@ -475,6 +506,9 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 	ck := newCookie(r, "")
 	ck.MaxAge = -1
 	http.SetCookie(w, ck)
+	if name := events.Actor(); name != "" {
+		s.rec.Record(events.Info, "Accounts", name+" signed out")
+	}
 	httpx.JSON(w, status{})
 }
 
@@ -550,6 +584,36 @@ func (s *Service) setUI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.prefs.Save(r.Context(), uiKey(name), in); err != nil {
+		unavailable(w, err)
+		return
+	}
+	httpx.JSON(w, in)
+}
+
+func favKey(name string) string { return "fav/" + name }
+
+// setFav saves one's own home page shortcuts, so every device shows the same ones.
+func (s *Service) setFav(w http.ResponseWriter, r *http.Request) {
+	name, err := s.who(r)
+	if err != nil || name == "" {
+		httpx.Fail(w, http.StatusUnauthorized, "Sign in first")
+		return
+	}
+	var in []string
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil || len(in) > 32 {
+		httpx.Fail(w, http.StatusBadRequest, "Invalid request")
+		return
+	}
+	for _, k := range in {
+		if k == "" || len(k) > 128 {
+			httpx.Fail(w, http.StatusBadRequest, "Invalid request")
+			return
+		}
+	}
+	if in == nil {
+		in = []string{}
+	}
+	if err := s.prefs.Save(r.Context(), favKey(name), in); err != nil {
 		unavailable(w, err)
 		return
 	}

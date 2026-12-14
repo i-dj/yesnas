@@ -24,6 +24,7 @@ export type User = {
   lastFrom: string
   ready: boolean
   two: boolean
+  /** How many passkeys */ keys?: number
   /** Own permission settings; unset ones follow the group */ perm?: Own
   /** Admin created on first setup; the username cannot be changed */ fixed?: boolean
   /** System account name, used to sign in over SSH */ account?: string

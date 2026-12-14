@@ -54,5 +54,6 @@ func (s *Service) installDriver(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusConflict, err.Error())
 		return
 	}
+	s.note("Started installing the graphics driver")
 	httpx.JSON(w, p)
 }

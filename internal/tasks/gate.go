@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"yesnas/internal/events"
 	"yesnas/internal/host"
 	"yesnas/internal/httpx"
 )
@@ -132,6 +133,14 @@ func (s *Service) set(id int64, c change) error {
 	}
 	t.gate.apply(t)
 	s.publish()
+	switch {
+	case c.Off != nil && *c.Off:
+		s.rec.Record(events.Info, t.Source, "Paused "+t.Name)
+	case c.Off != nil:
+		s.rec.Record(events.Info, t.Source, "Resumed "+t.Name)
+	case c.When != nil:
+		s.rec.Record(events.Info, t.Source, "Changed when this runs: "+t.Name)
+	}
 	return nil
 }
 

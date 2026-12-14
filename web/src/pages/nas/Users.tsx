@@ -15,6 +15,7 @@ import { accessText, merge, NO_ACCESS, over, usesWeb, type Access } from '../../
 import { Avatar } from '../../components/Avatar'
 import { GroupDialog } from './GroupDialog'
 import { UserDialog } from './UserDialog'
+import { PersonalRow } from './system/Personal'
 
 // Last login: the newer of web and SSH
 const lastText = (u: User, web: boolean) => {
@@ -80,6 +81,25 @@ export function Users({ s }: { s: Sharing }) {
                     })
                   )
                     void change('POST', `users/${u.id}/two-off`, { name: u.name }, t`Two-factor authentication turned off`, u.name)
+                },
+              },
+            ]
+          : []),
+        ...(u.keys && u.name !== s.me
+          ? [
+              {
+                label: t`Remove passkeys`,
+                icon: ICON.lock,
+                onSelect: async () => {
+                  if (
+                    await confirm({
+                      title: t`Remove ${u.name}'s passkeys?`,
+                      desc: t`Use this if they've lost a device. They can still sign in with a password and add new ones.`,
+                      confirmText: t`Remove`,
+                      danger: true,
+                    })
+                  )
+                    void change('POST', `users/${u.id}/passkeys-off`, { name: u.name }, t`Passkeys removed`, u.name)
                 },
               },
             ]
@@ -263,6 +283,9 @@ export function Users({ s }: { s: Sharing }) {
           </div>
         </div>
       )}
+      <div className="border-t border-edge">
+        <PersonalRow />
+      </div>
       <UserDialog s={s} user={editing} onClose={() => setEditing(null)} />
       <GroupDialog s={s} group={editingGroup} onClose={() => setEditingGroup(null)} />
     </section>

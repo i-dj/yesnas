@@ -22,6 +22,7 @@ func init() {
 		"Sent account details to %s's email":                       "开通信息已发到 %s 的邮箱",
 		"Reset %s's password":                                      "重置 %s 的密码",
 		"To turn off your own, go to Access & security":            "自己的请在「访问与安全」里关闭",
+		"Removed passkeys for %s":                                  "删除 %s 的通行密钥",
 		"Turned off two-factor authentication for %s":              "关闭 %s 的两步验证",
 		"You can't delete yourself":                                "不能删除自己",
 		"The server doesn't allow creating folders here":           "服务器不允许在这里新建文件夹",

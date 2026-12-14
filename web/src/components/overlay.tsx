@@ -303,29 +303,28 @@ export function Sheet({
 }
 
 /** Mobile nav, covers the whole screen */
-export function FullMenu({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
-  const { mounted, leaving } = usePresence(open, 160)
+export function SideMenu({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+  const { mounted, leaving } = usePresence(open, 200)
   const ref = useRef<HTMLDivElement>(null)
   useModalBehavior(open, onClose, ref)
   useCloseOnRouteChange(open, onClose)
   if (!mounted) return null
   return createPortal(
-    <div
-      ref={ref}
-      role="dialog"
-      aria-modal="true"
-      aria-label={t`Menu`}
-      tabIndex={-1}
-      className={cn('fixed inset-0 z-[60] flex flex-col bg-canvas outline-none', leaving && 'pointer-events-none animate-fade-out')}
-    >
-      {/* the black background covers the page at once and only the content fades in, so the two layers of text don't overlap */}
-      {/* the close button is in the same place as the button that opens it */}
-      <div className="flex h-14 shrink-0 items-center justify-end px-5">
-        <button type="button" data-close aria-label={t`Close`} onClick={onClose} className="-mr-2.5 flex size-11 items-center justify-center active:opacity-50">
-          <Icon d={ICON.close} size={22} stroke={1.6} />
-        </button>
+    <div className={cn('fixed inset-0 z-[60]', leaving && 'pointer-events-none')}>
+      <div aria-hidden="true" onClick={onClose} className={cn('absolute inset-0 bg-black/55', leaving ? 'animate-fade-out' : 'animate-fade-in')} />
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t`Menu`}
+        tabIndex={-1}
+        className={cn(
+          'absolute inset-y-0 left-0 flex w-[min(300px,82vw)] flex-col overflow-y-auto overscroll-contain bg-card shadow-2xl shadow-black/50 outline-none',
+          leaving ? 'animate-drawer-out' : 'animate-drawer-in',
+        )}
+      >
+        {children}
       </div>
-      <div className="min-h-0 flex-1 animate-fade-in overflow-y-auto overscroll-contain">{children}</div>
     </div>,
     document.body,
   )

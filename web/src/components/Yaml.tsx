@@ -43,7 +43,17 @@ function Value({ v }: { v: string }) {
   if (/^(["']).*\1$/.test(t)) node = <span className={C.str}>{body}</span>
   else if (/^-?\d+(\.\d+)?$/.test(t) || /^(true|false|yes|no|on|off|null|~)$/i.test(t)) node = <span className={C.num}>{body}</span>
   else if (body.includes('${'))
-    node = body.split(/(\$\{[^}]*\})/).map((p, i) => (p.startsWith('${') ? <span key={i} className={C.vari}>{p}</span> : <span key={i} className={C.plain}>{p}</span>))
+    node = body.split(/(\$\{[^}]*\})/).map((p, i) =>
+      p.startsWith('${') ? (
+        <span key={i} className={C.vari}>
+          {p}
+        </span>
+      ) : (
+        <span key={i} className={C.plain}>
+          {p}
+        </span>
+      ),
+    )
   else node = <span className={C.plain}>{body}</span>
   return (
     <>

@@ -96,6 +96,10 @@ func (m Message) in(lang string) Message {
 }
 
 type Service struct {
+	// Rec is the event log; changing these settings is written to it
+	Rec interface {
+		Record(level events.Level, source, msg string)
+	}
 	store *settings.Store
 	queue chan events.Event
 
@@ -211,8 +215,6 @@ func pick(cfg Config, e events.Event) (m Message, ok bool) {
 		// Intrusion detection found someone may have left a backdoor (starts with "Detected"); push right away even during do-not-disturb
 		m.Kind, m.Urgent = "security", e.Level == events.Error || bad && strings.HasPrefix(e.Message, "New login account detected")
 		return m, m.Urgent || bad && cfg.Events.Security
-	case "Weekly report": // only if turned on in AI analysis
-		return m, true
 	case "Backup":
 		m.Kind = "backup"
 		run := bad || strings.HasPrefix(e.Message, "Started backing up ") || strings.Contains(e.Message, " complete · ")
@@ -365,6 +367,9 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request) {
 	s.cfg = c
 	clear(s.errors)
 	s.mu.Unlock()
+	if s.Rec != nil {
+		s.Rec.Record(events.Info, "Notifications", "Changed notification settings")
+	}
 	httpx.JSON(w, s.view(c.Lang))
 }
 

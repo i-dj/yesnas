@@ -7,6 +7,7 @@ import { MailDialog } from './system/Notify'
 import { accessText, FEATURES, merge, NO_ACCESS, over, type Access, type Own } from '../../api/access'
 import { change, nameError, newPassword, ROLE_NAME, sharing, type Role, type Sharing, type User } from '../../api/sharing'
 import { Field, Input, Segmented } from '../../components/form'
+import { checkBox } from '../../lib/checkbox'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../components/Icon'
 import { ICON } from '../../components/icons'
@@ -207,11 +208,7 @@ export function UserDialog({ s, user, onClose }: { s: Sharing; user: User | 'new
                                 {g.desc && <span className="mt-0.5 block truncate text-xs text-sub">{g.desc}</span>}
                                 <span className="mt-1 block truncate text-xs text-mute">{accessText(g.perm ?? NO_ACCESS, false)}</span>
                               </span>
-                              <span
-                                className={cn('mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border transition-colors', on ? 'border-accent bg-accent text-white' : 'border-mute')}
-                              >
-                                {on && <Icon d={ICON.check} size={11} stroke={3} />}
-                              </span>
+                              <span className={cn(checkBox(on), 'mt-px')}>{on && <Icon d={ICON.check} size={12} stroke={3} />}</span>
                             </button>
                           )
                         })}

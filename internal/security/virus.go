@@ -514,11 +514,13 @@ func (s *Service) setVirus(ctx context.Context, on bool, every string) error {
 		every = "week"
 	}
 	s.mu.Lock()
-	was := s.st.Virus.On
+	was, wasEvery := s.st.Virus.On, s.st.Virus.Every
 	s.st.Virus.On, s.st.Virus.Every = on, every
 	s.mu.Unlock()
 	s.save(ctx)
 	switch {
+	case on && was && every != wasEvery:
+		s.rec.Record(events.Info, source, map[string]string{"week": "Virus scan now runs every week", "day": "Virus scan now runs every day", "manual": "Virus scan now runs only when started by hand"}[every])
 	case on && !was:
 		s.rec.Record(events.Info, source, "Turned on virus scan. Downloading ClamAV and virus definitions")
 		go func() {

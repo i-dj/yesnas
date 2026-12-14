@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"net/http/httptest"
 	"testing"
@@ -20,19 +21,26 @@ func TestReach(t *testing.T) {
 		{out, "8.8.8.8", false},
 		{in, "8.8.8.8", true},
 		{in, "192.168.1.5", false},
-		{in, "100.100.1.1", false}, // Tailscale
+		{in, "100.100.1.1", true}, // carrier-grade NAT, or Tailscale outside the tunnel
 		{in, "127.0.0.1", false},
 	} {
-		_, err := s.reach(c.u, c.ip)
+		_, err := s.reach(context.Background(), c.u, c.ip)
 		if errors.Is(err, ErrRemote) != c.fail {
 			t.Errorf("%d %s: %v", c.u.id, c.ip, err)
 		}
 	}
 	r := httptest.NewRequest("GET", "/dav/", nil)
 	r.RemoteAddr = "127.0.0.1:5000"
-	r.Header.Set("X-Forwarded-For", "8.8.8.8, 127.0.0.1")
+	r.Header.Set("X-Forwarded-For", "192.168.1.2, 8.8.8.8") // the client wrote the first entry; the proxy appended the real one
 	if Visitor(r) != "8.8.8.8" {
 		t.Error("proxy:", Visitor(r))
+	}
+	r.RemoteAddr = "172.17.0.5:5000" // a proxy in a container
+	if Visitor(r) != "8.8.8.8" {
+		t.Error("container proxy:", Visitor(r))
+	}
+	if _, err := s.reach(FromTailnet(context.Background()), in, "100.100.1.1"); err != nil {
+		t.Error("tunnel:", err)
 	}
 	r.RemoteAddr = "203.0.113.9:5000" // don't trust this header unless it comes from the local proxy
 	if Visitor(r) != "203.0.113.9" {

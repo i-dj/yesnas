@@ -25,6 +25,7 @@ import (
 
 	"yesnas/internal/events"
 	"yesnas/internal/httpx"
+	"yesnas/internal/i18n"
 	"yesnas/internal/settings"
 )
 
@@ -224,7 +225,7 @@ func (s *Service) saveWeb(w http.ResponseWriter, r *http.Request) {
 	if s.web.Changed != nil {
 		s.web.Changed(context.WithoutCancel(r.Context()))
 	}
-	httpx.JSON(w, s.status(r.Context()))
+	httpx.JSON(w, s.status(r.Context(), i18n.Of(w)))
 }
 
 type certPEM struct{ Cert, Key string }

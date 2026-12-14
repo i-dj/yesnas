@@ -11,6 +11,7 @@ export type Account = {
   /** When signed out: password recovery by email is available */ recover?: boolean
   /** Empty for none; preset:name is a cartoon avatar; data: is an uploaded image */ avatar?: string
   /** Theme and language; empty follows the system */ ui?: UI
+  /** Home page shortcuts, the same on every device; missing means never saved */ fav?: string[]
   /** Open the USB stick system setup wizard */ wizard?: boolean
   /** ID used by go.yesnas.com; after sign-in also the URL that lets the browser remember this device */ my?: { tag: string; link?: string }
   admin?: boolean
@@ -66,15 +67,17 @@ export async function submit(action: 'login' | 'setup', form: { name: string; pa
   const r = await post<Account & { code?: boolean; member?: boolean }>(action, { ...form, oidc: !!oidcNext })
   if (typeof r === 'string') return { error: r }
   if (r.code || r.member) return { next: r.code ? 'code' : 'member' }
-  // After sign-in return to the previous app or WebDAV; members who can only use shared folders cannot use the web UI, but are sent back too
-  if (oidcNext) {
-    location.replace(oidcNext)
-    return {}
-  }
+  await finishSignIn(r)
+  return {}
+}
+
+/** After signing in, by password or passkey */
+export async function finishSignIn(r: Account) {
+  // Return to the previous app or WebDAV; members who can only use shared folders cannot use the web UI, but are sent back too
+  if (oidcNext) return location.replace(oidcNext)
   // The sign-in response contains only the name; ask again to get permissions so the menu can show by permission immediately
   const res = await fetch(PATH).catch(() => null)
   account.set(res?.ok ? await res.json() : r)
-  return {}
 }
 
 /** Returns empty on success, the reason on failure */

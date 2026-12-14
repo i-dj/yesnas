@@ -2,7 +2,7 @@ import { containers, host } from '../../../api/live'
 import { channelCount, notify } from '../../../api/notify'
 import { remote } from '../../../api/remote'
 import { power } from '../../../api/system'
-import { NavRow } from '../../../components/NavRow'
+import { NavCard, NavRow } from '../../../components/NavRow'
 import { usePhone } from '../../../lib/device'
 import { ICON } from '../../../components/icons'
 import { Icon } from '../../../components/Icon'
@@ -14,13 +14,12 @@ import { security } from '../../../api/security'
 import type { Props } from './utils'
 import { t } from '../../../lib/i18n'
 
-export type SectionId = 'general' | 'network' | 'remote' | 'security' | 'protect' | 'files' | 'engine' | 'notify' | 'update' | 'power' | 'ai'
+export type SectionId = 'general' | 'network' | 'security' | 'protect' | 'files' | 'engine' | 'notify' | 'update' | 'power' | 'ai'
 
 /** Page title on a phone */
 export const SECTION_NAME: Record<SectionId, string> = {
   general: t`General`,
   network: t`Network`,
-  remote: t`Remote access`,
   security: t`Access & security`,
   protect: t`Protection`,
   files: t`File services`,
@@ -73,8 +72,14 @@ export function Summary({ s, onPick, active }: Props & { onPick: (id: SectionId)
       value: `${s.timezone.split('/').pop()!.replace(/_/g, ' ')} · ${s.ntp ? t`Auto time` : t`Manual time`}`,
       tone: s.ntp ? 'on' : 'warn',
     },
-    { id: 'network', icon: ICON.globe, label: SECTION_NAME.network, value: net?.ip || t`Not connected`, tone: net?.ip ? 'on' : 'warn' },
-    { id: 'remote', icon: ICON.cloud, label: SECTION_NAME.remote, value: out.value + (r?.upnp.on ? ' · UPnP' : ''), tone: out.tone },
+    {
+      id: 'network',
+      icon: ICON.globe,
+      label: SECTION_NAME.network,
+      // the local address, then how it's reached from outside when that's on
+      value: [net?.ip || t`Not connected`, out.tone !== 'off' && out.value, r?.upnp.on && 'UPnP'].filter(Boolean).join(' · '),
+      tone: !net?.ip ? 'warn' : out.tone === 'off' ? 'on' : out.tone,
+    },
     { id: 'security', icon: ICON.shield, label: SECTION_NAME.security, value: s.ssh ? t`SSH on` : s.web.force ? t`Require HTTPS` : t`HTTPS not required`, tone: s.web.force && !s.ssh ? 'on' : 'warn' },
     {
       id: 'protect',
@@ -112,11 +117,11 @@ export function Summary({ s, onPick, active }: Props & { onPick: (id: SectionId)
           <br />
           {hw}
         </p>
-        <nav aria-label={t`System`} className="mt-4">
+        <NavCard label={t`System`} className="mt-4">
           {[...items, { id: 'ai' as const, icon: ICON.search, value: '', tone: 'on' as Tone }].map((it) => (
-            <NavRow key={it.id} icon={it.icon} name={SECTION_NAME[it.id]} value={it.value} href={`#/nas?tab=system&go=${it.id}`} />
+            <NavRow key={it.id} name={SECTION_NAME[it.id]} value={it.value} href={`#/nas?tab=system&go=${it.id}`} />
           ))}
-        </nav>
+        </NavCard>
         <div className="mt-6 grid grid-cols-2 gap-3">
           <Button className="h-12! text-[15px]!" onClick={() => void power('reboot')}>
             {t`Restart`}

@@ -57,6 +57,7 @@ type Updates struct {
 	CheckedAt int64     `json:"checkedAt"`
 	Auto      bool      `json:"auto"`     // automatic check
 	Security  bool      `json:"security"` // automatically install security patches
+	All       bool      `json:"all"`      // automatically install regular updates too
 	Running   bool      `json:"running"`
 	Reboot    bool      `json:"reboot"` // a reboot is needed to take effect after installing
 }
@@ -287,6 +288,7 @@ func upgradeState(ctx context.Context) string {
 func (s *Service) readUpdates(ctx context.Context) (u Updates) {
 	u.Auto = strings.Contains(output(ctx, "apt-config", "shell", "X", "APT::Periodic::Update-Package-Lists"), "'1'")
 	u.Security = strings.Contains(output(ctx, "apt-config", "shell", "X", "APT::Periodic::Unattended-Upgrade"), "'1'")
+	u.All = u.Security && allUpdates(output(ctx, "apt-config", "dump"))
 	u.Running = slices.Contains([]string{"active", "activating"}, upgradeState(ctx))
 	_, err := os.Stat("/run/reboot-required")
 	u.Reboot = err == nil
@@ -318,4 +320,14 @@ func (s *Service) Pending(ctx context.Context) int {
 		}
 	}
 	return n
+}
+
+// allUpdates says whether unattended-upgrades also installs from the regular updates archive, not only security patches.
+func allUpdates(dump string) bool {
+	for line := range strings.SplitSeq(dump, "\n") {
+		if strings.HasPrefix(line, "Unattended-Upgrade::Allowed-Origins::") && strings.Contains(line, "_codename}-updates\"") {
+			return true
+		}
+	}
+	return false
 }

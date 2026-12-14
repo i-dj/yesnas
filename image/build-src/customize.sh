@@ -97,6 +97,12 @@ inroot systemctl enable usb-network.service yesnas-wifi.service yesnas-console.s
     docker.service postgresql.service \
     chrony.service smartmontools.service systemd-networkd.service systemd-resolved.service
 
+# Updates are on by default: check daily, install security patches and regular updates; never restart on its own.
+# The same files YesNAS writes when the switches in System update change.
+printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' >"$R/etc/apt/apt.conf.d/20auto-upgrades"
+printf '// Written by YesNAS: also install regular updates automatically\nUnattended-Upgrade::Allowed-Origins { "${distro_id}:${distro_codename}-updates"; };\n' \
+    >"$R/etc/apt/apt.conf.d/51yesnas-all-updates"
+
 # Each machine makes its own at first boot
 : >"$R/etc/machine-id"
 mkdir -p "$R/var/lib/dbus" && ln -sfn /etc/machine-id "$R/var/lib/dbus/machine-id"

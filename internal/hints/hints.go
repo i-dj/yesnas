@@ -1,4 +1,4 @@
-// Package hints adds a cause and how to handle it to problem logs: first recognize by rules, and ask an AI if not recognized.
+// Package hints adds a cause and how to handle it to problem logs, recognized by rules.
 package hints
 
 import (
@@ -14,19 +14,15 @@ import (
 
 const (
 	keep    = 6 * time.Hour // the same problem is not analyzed again within this time
-	perDay  = 30            // at most this many AI queries per day
 	maxKeys = 500
 )
 
 type Service struct {
 	// Why is the reason a container cannot start, found in its log
 	Why func(ctx context.Context, name string) string
-	// Ask asks an AI; returns empty if no AI is connected
-	Ask func(ctx context.Context, e events.Event) string
 
 	mu    sync.Mutex
 	known map[string]known
-	asked []time.Time
 }
 
 type known struct {
@@ -53,9 +49,6 @@ func (s *Service) Explain(ctx context.Context, e events.Event) string {
 	s.mu.Unlock()
 
 	hint := s.rules(ctx, e)
-	if hint == "" && failed(e.Message) && s.Ask != nil && s.allow() {
-		hint = s.Ask(ctx, e)
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.known) >= maxKeys {
@@ -63,20 +56,6 @@ func (s *Service) Explain(ctx context.Context, e events.Event) string {
 	}
 	s.known[key] = known{hint, time.Now()}
 	return hint
-}
-
-func (s *Service) allow() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	day := time.Now().Add(-24 * time.Hour)
-	for len(s.asked) > 0 && s.asked[0].Before(day) {
-		s.asked = s.asked[1:]
-	}
-	if len(s.asked) >= perDay {
-		return false
-	}
-	s.asked = append(s.asked, time.Now())
-	return true
 }
 
 // mine is an operation the owner did; recording it as a warning is only a reminder, and it needs no analysis.
@@ -88,10 +67,6 @@ func mine(msg string) bool {
 	}
 	return strings.Contains(msg, "turned off two-factor authentication") || strings.Contains(msg, ": removed drive ") || strings.Contains(msg, ": rolled back to snapshot")
 }
-
-var failure = regexp.MustCompile(`(?i)fail|error|couldn't|can't|cannot|unable|unexpected|didn't|wasn't|isn't|timed out|time ?out|not enough|running out|damaged|corrupt|missing|needs you to sign in|needs attention`)
-
-func failed(msg string) bool { return failure.MatchString(msg) }
 
 type rule struct {
 	source string // empty means no limit

@@ -161,6 +161,19 @@ func (s *Service) Run(ctx context.Context) error {
 	go s.monitor(ctx)
 	go s.avLoop(ctx)
 	s.poke()
+	// A saved health check may come from an older version whose items changed; check again once the other services are up
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Minute):
+			s.mu.Lock()
+			had := s.st.Check != nil
+			s.mu.Unlock()
+			if had {
+				s.check(ctx)
+			}
+		}
+	}()
 	tick := time.NewTicker(time.Hour)
 	defer tick.Stop()
 	for {
@@ -412,14 +425,26 @@ func (s *Service) Routes(mux *http.ServeMux) {
 			httpx.Fail(w, http.StatusConflict, "You're connected from the internet, so turning this on may cut you off. Turn it on from your local network or through Tailscale")
 			return
 		}
+		adminNote := ""
 		if in.Admin != nil {
 			s.mu.Lock()
+			was := !s.st.NoAdmin
 			s.st.NoAdmin = !*in.Admin
 			s.mu.Unlock()
+			if was != *in.Admin {
+				if *in.Admin {
+					adminNote = "Allowed opening the admin page from the internet"
+				} else {
+					adminNote = "Blocked opening the admin page from the internet"
+				}
+			}
 		}
 		if err := s.saveOutside(context.WithoutCancel(r.Context()), in.On, in.Ports); err != nil {
 			httpx.Fail(w, http.StatusConflict, err.Error())
 			return
+		}
+		if adminNote != "" {
+			s.rec.Record(events.Info, source, adminNote)
 		}
 		httpx.JSON(w, s.viewFor(r))
 	})
@@ -477,6 +502,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 				err = errors.New("Busy right now. Try scanning again in a moment")
 			default:
 				s.startScan(context.WithoutCancel(r.Context()))
+				s.rec.Record(events.Info, source, "Started a virus scan")
 				time.Sleep(200 * time.Millisecond) // let the web page see the scan started right away
 			}
 		case "stop":
@@ -663,9 +689,10 @@ func orNone(list []string) string {
 // visitor is the device visiting the web page; behind the local reverse proxy, the address the proxy forwards is used.
 func visitor(r *http.Request) string {
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if a := net.ParseIP(ip); a != nil && a.IsLoopback() {
-		if f := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0]); f != "" {
-			return f
+	// a proxy on this machine or in a container appends the real peer last; earlier entries come from the client and can be forged
+	if a := net.ParseIP(ip); a != nil && (a.IsLoopback() || a.IsPrivate()) {
+		if l := strings.Split(r.Header.Get("X-Forwarded-For"), ","); net.ParseIP(strings.TrimSpace(l[len(l)-1])) != nil {
+			return strings.TrimSpace(l[len(l)-1])
 		}
 	}
 	return ip

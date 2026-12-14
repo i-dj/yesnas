@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -46,7 +47,7 @@ func (s *Service) hold(id, state string, most time.Duration) (func(), error) {
 	}, nil
 }
 
-func (s *Service) act(ctx context.Context, id, action string, b []byte) error {
+func (s *Service) act(ctx context.Context, id, action string, b []byte) (err error) {
 	v, n, err := s.find(id)
 	if err != nil {
 		return err
@@ -65,6 +66,13 @@ func (s *Service) act(ctx context.Context, id, action string, b []byte) error {
 	if len(b) > 0 && json.Unmarshal(b, &q) != nil {
 		return errors.New("Invalid request")
 	}
+	defer func() {
+		if err == nil {
+			if level, msg := actNote(v, action, q.On, q.Path, q.Dev, q.Snap, strings.TrimSpace(q.IP)); msg != "" {
+				s.rec.Record(level, source, msg)
+			}
+		}
+	}()
 	socket := s.run(id, "qmp")
 	simple := func(cmds ...string) error {
 		return qmp(ctx, socket, func(do func(string, any, any) error) error {
@@ -289,4 +297,61 @@ func (s *Service) remove(ctx context.Context, v VM, n now) error {
 	}
 	s.rec.Record(events.Warn, source, "Deleted VM "+v.Name)
 	return nil
+}
+
+// actNote is the log entry for an action that has none of its own; empty when the action records itself or is not worth one.
+func actNote(v VM, action string, on bool, path, dev, snap, ip string) (events.Level, string) {
+	switch action {
+	case "stop":
+		return events.Info, fmt.Sprintf("Asked %s to shut down", v.Name)
+	case "kill":
+		return events.Warn, fmt.Sprintf("Forced %s to power off", v.Name)
+	case "pause":
+		return events.Info, fmt.Sprintf("Paused %s", v.Name)
+	case "resume":
+		return events.Info, fmt.Sprintf("Resumed %s", v.Name)
+	case "restart":
+		return events.Info, fmt.Sprintf("Restarted %s", v.Name)
+	case "autostart":
+		if on {
+			return events.Info, fmt.Sprintf("%s: turned on start with the NAS", v.Name)
+		}
+		return events.Info, fmt.Sprintf("%s: turned off start with the NAS", v.Name)
+	case "edit":
+		return events.Info, fmt.Sprintf("Changed the settings of %s", v.Name)
+	case "unsnap":
+		for _, x := range v.Snaps {
+			if x.ID == snap {
+				return events.Warn, fmt.Sprintf("%s: deleted snapshot \"%s\"", v.Name, x.Name)
+			}
+		}
+		return events.Warn, fmt.Sprintf("%s: deleted a snapshot", v.Name)
+	case "iso":
+		if path == "" {
+			return events.Info, fmt.Sprintf("%s: ejected the disc", v.Name)
+		}
+		return events.Info, fmt.Sprintf("%s: inserted %s", v.Name, filepath.Base(path))
+	case "cd-first":
+		if on {
+			return events.Info, fmt.Sprintf("%s: starts from the disc first", v.Name)
+		}
+		return events.Info, fmt.Sprintf("%s: starts from the drive first", v.Name)
+	case "nic-add":
+		return events.Info, fmt.Sprintf("%s: added a network adapter", v.Name)
+	case "nic-remove":
+		return events.Info, fmt.Sprintf("%s: removed a network adapter", v.Name)
+	case "ip":
+		if ip == "" {
+			return events.Info, fmt.Sprintf("%s: gets its IP address automatically", v.Name)
+		}
+		return events.Info, fmt.Sprintf("%s: set the IP address to %s", v.Name, ip)
+	case "folder-remove":
+		for _, f := range v.Folders {
+			if f.ID == dev {
+				return events.Info, fmt.Sprintf("%s: stopped sharing folder %s", v.Name, f.Path)
+			}
+		}
+		return events.Info, fmt.Sprintf("%s: stopped sharing a folder", v.Name)
+	}
+	return events.Info, ""
 }

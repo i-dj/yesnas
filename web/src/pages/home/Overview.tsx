@@ -5,6 +5,7 @@ import { containers, host, metrics, offline, volumes } from '../../api/live'
 import { useRunning } from '../../api/tasks'
 import { usage } from '../../api/types'
 import { Amount } from '../../components/Amount'
+import { PhoneCard } from '../../components/ui'
 import { cn } from '../../lib/cn'
 import { disk, dur } from '../../lib/format'
 import { useSelect, useStore } from '../../lib/store'
@@ -92,18 +93,37 @@ export function Overview() {
         )}
       </section>
 
-      {/* System details: always one row however narrow; when narrow, the unit goes under the number */}
-      <section aria-label={t`System details`} className="md:card @container mt-7 overflow-hidden md:mt-5">
+      {/* Phones: one card per thing, storage first and full width */}
+      <section aria-label={t`System details`} className="mt-6 grid grid-cols-2 gap-2.5 md:hidden">
+        <PhoneCard
+          wide
+          href="#/nas"
+          label={t`Storage`}
+          value={vols ? <Amount text={disk(free)} /> : '—'}
+          unit={vols ? t`free` : ''}
+          sub={vols && total ? t`${disk(total)} total · ${Math.round(((total - free) / total) * 100)}% used` : undefined}
+        >
+          {vols && total > 0 && (
+            <div className="mt-3.5 h-[5px] overflow-hidden rounded-full bg-track">
+              <div className={cn('h-full rounded-full', (total - free) / total >= 0.9 ? 'bg-orange-300' : 'bg-accent')} style={{ width: `${((total - free) / total) * 100}%` }} />
+            </div>
+          )}
+        </PhoneCard>
+        {stats
+          .filter((s) => s.href !== '#/nas')
+          .map((s) => (
+            <PhoneCard key={s.label} href={s.href} label={s.href === '#/tasks' ? t`Tasks` : s.label} value={s.value} sub={s.unit} />
+          ))}
+      </section>
+
+      {/* System details: always one row however narrow */}
+      <section aria-label={t`System details`} className="md:card @container mt-5 overflow-hidden max-md:hidden">
         <div className="flex justify-between whitespace-nowrap @min-[560px]:grid @min-[560px]:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.3fr)] @min-[560px]:px-0 @min-[860px]:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.6fr)]">
           {stats.map((s) => (
             <a
               key={s.label}
               href={s.href}
-              className={cn(
-                'block transition-colors max-md:active:opacity-50 md:flex-auto md:px-1.5 md:py-3',
-                s.href === '#/tasks' && 'max-md:hidden',
-                'hover:bg-hover @min-[560px]:px-[18px] @min-[560px]:py-5 @min-[860px]:px-[22px]',
-              )}
+              className={cn('block transition-colors max-md:active:opacity-50 md:flex-auto md:px-1.5 md:py-3', 'hover:bg-hover @min-[560px]:px-[18px] @min-[560px]:py-5 @min-[860px]:px-[22px]')}
             >
               <div className="text-[11px] text-sub @min-[560px]:text-xs">{s.label}</div>
               <div className={NUM}>

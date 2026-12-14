@@ -166,6 +166,7 @@ func (s *Service) muteRoutes(mux *http.ServeMux) {
 		if err := s.store.DeleteShape(r.Context(), m.Source, m.Shape); err != nil {
 			slog.Warn("delete muted", "err", err)
 		}
+		s.Record(Info, "System", "Stopped logging one kind of entry and deleted the ones already logged")
 		s.refresh <- struct{}{}
 		httpx.JSON(w, mutesIn(lang, list))
 	})
@@ -189,6 +190,7 @@ func (s *Service) muteRoutes(mux *http.ServeMux) {
 			fail(w, "save mutes", err)
 			return
 		}
+		s.Record(Info, "System", "Started logging one kind of entry again")
 		httpx.JSON(w, mutesIn(lang, append([]Mute{}, list...)))
 	})
 }

@@ -20,6 +20,7 @@ import (
 	"yesnas/internal/admin"
 	"yesnas/internal/events"
 	"yesnas/internal/httpx"
+	"yesnas/internal/i18n"
 	"yesnas/internal/storage"
 	"yesnas/internal/tasks"
 )
@@ -53,6 +54,8 @@ type Service struct {
 	login Login
 	web   *Web
 	wake  chan struct{}
+	// Power is the file that tells the next boot how the NAS stopped
+	Power string
 
 	mu       sync.Mutex
 	aptKey   [2]int64
@@ -65,7 +68,7 @@ func New(r Recorder, t Tasks, h Host, l Login, w *Web) *Service {
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/system", func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, s.status(r.Context())) })
+	mux.HandleFunc("GET /api/v1/system", func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, s.status(r.Context(), i18n.Of(w))) })
 	mux.HandleFunc("GET /api/v1/system/probe", probe)
 	mux.HandleFunc("GET /api/v1/system/stats", getStats)
 	mux.HandleFunc("GET /api/v1/system/procs", s.getProcs)
@@ -78,7 +81,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/system/{action}", s.act)
 }
 
-func (s *Service) status(ctx context.Context) Status {
+func (s *Service) status(ctx context.Context, lang string) Status {
 	st := Status{Model: model(), Web: s.web.Info(), LoginGuard: s.login.Guarded()}
 	if storage.HelperReady(ctx) {
 		st.Serial = storage.HelperText(ctx, "serial")
@@ -96,7 +99,7 @@ func (s *Service) status(ctx context.Context) Status {
 		st.Mdns = strings.Trim(strings.TrimPrefix(out, "s "), `"`)
 	})
 	wg.Go(func() { st.Updates = s.readUpdates(ctx) })
-	st.Release = s.releaseInfo()
+	st.Release = s.releaseInfo(lang)
 	wg.Wait()
 	return st
 }
@@ -143,10 +146,13 @@ func (s *Service) act(w http.ResponseWriter, r *http.Request) {
 		default:
 		}
 	case "keep", "iface", "dns", "ipv6", "wifi", "wifi-off", "reboot", "shutdown":
+		if action == "reboot" || action == "shutdown" {
+			s.askedStop()
+		}
 		httpx.JSON(w, map[string]bool{"pending": out.Pending})
 		return
 	}
-	httpx.JSON(w, s.status(ctx))
+	httpx.JSON(w, s.status(ctx, i18n.Of(w)))
 }
 
 func (s *Service) saveGuard(w http.ResponseWriter, r *http.Request) {
@@ -164,12 +170,12 @@ func (s *Service) saveGuard(w http.ResponseWriter, r *http.Request) {
 		msg = "Turned on login protection"
 	}
 	s.rec.Record(events.Info, source, msg)
-	httpx.JSON(w, s.status(r.Context()))
+	httpx.JSON(w, s.status(r.Context(), i18n.Of(w)))
 }
 
 // Run tracks updates being installed and notifies when new updates appear.
 func (s *Service) Run(ctx context.Context) error {
-	s.booted()
+	go s.keepPower(ctx, s.booted())
 	go s.watchRelease(ctx)
 	var known map[Package]bool // empty means the program just started; do not notify
 	var since time.Time        // when this installation started
@@ -292,19 +298,19 @@ func installedSince(t time.Time) int {
 	return len(seen)
 }
 
-// booted records a "NAS started" entry on the first start after boot, using the boot time.
+// booted records a "NAS started" entry on the first start after boot, using the boot time, and says whether it did.
 // The marker is in /run and is lost on reboot; restarting only this program does not record it again.
-func (s *Service) booted() {
+func (s *Service) booted() bool {
 	dir := os.Getenv("XDG_RUNTIME_DIR")
 	if dir == "" {
 		dir = fmt.Sprintf("/run/user/%d", os.Getuid())
 	}
 	mark := dir + "/yesnas-booted"
 	if _, err := os.Stat(mark); err == nil {
-		return
+		return false
 	}
 	if err := os.WriteFile(mark, nil, 0o600); err != nil {
-		return
+		return false
 	}
 	at := time.Now().UnixMilli()
 	if b, err := os.ReadFile("/proc/stat"); err == nil {
@@ -317,5 +323,11 @@ func (s *Service) booted() {
 			}
 		}
 	}
+	if s.Power != "" { // how it stopped last time goes before the start
+		if p, ok := s.readPower(); ok {
+			s.lastStop(p)
+		}
+	}
 	s.rec.RecordAt(at, events.OK, source, "NAS started")
+	return true
 }

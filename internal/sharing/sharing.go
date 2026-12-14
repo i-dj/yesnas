@@ -655,11 +655,21 @@ func (s *Service) saveShare(ctx context.Context, x Share, path string) error {
 	if !slices.Contains(x.Proto, "NFS") {
 		x.Hosts = []string{}
 	}
+	for _, h := range x.Hosts {
+		if err := shares.CheckHost(h); err != nil {
+			return err
+		}
+	}
 	i := slices.IndexFunc(d.Shares, func(o Share) bool { return o.ID == x.ID })
 	if x.ID != "" && i < 0 {
 		return errors.New("Shared folder not found. Refresh the page.")
 	}
 	if i >= 0 && (path == "" || filepath.Clean(path) == s.path(d.Shares[i])) { // folder unchanged; other things can still be changed when the storage pool is not mounted
+		if d.Shares[i].Pool == shares.Root {
+			if err := rootShare(ctx, d.Shares[i].Dir, false); err != nil {
+				return err
+			}
+		}
 		x.Pool, x.Dir = d.Shares[i].Pool, d.Shares[i].Dir
 		d.Shares[i] = x
 		return s.apply(ctx, d)
@@ -668,6 +678,9 @@ func (s *Service) saveShare(ctx context.Context, x Share, path string) error {
 	if err != nil && filepath.IsAbs(path) && filepath.Clean(path) != "/" {
 		// outside the storage pools: a folder entered by its full path
 		v, dir, err = Volume{Pool: shares.Root, Path: "/"}, strings.TrimPrefix(filepath.Clean(path), "/"), nil
+		if err := rootShare(ctx, dir, true); err != nil {
+			return err
+		}
 	}
 	if err != nil {
 		return err
@@ -693,6 +706,18 @@ func (s *Service) saveShare(ctx context.Context, x Share, path string) error {
 		d.Shares = append(d.Shares, x)
 	}
 	return s.apply(ctx, d)
+}
+
+// rootShare checks a share of a folder outside the storage pools (dir is relative to /). Every share is reached as the YesNAS user, which can manage the whole system,
+// so only administrators may share such folders, and not the system's own folders or those of YesNAS itself; exists also checks the folder on disk.
+func rootShare(ctx context.Context, dir string, exists bool) error {
+	if !auth.IsAdmin(ctx) {
+		return errors.New("Only administrators can share folders outside the storage pools")
+	}
+	if !exists { // the folder is unchanged: a share made before these rules keeps working
+		return nil
+	}
+	return shares.CheckRootFolder(dir, os.Getuid(), shares.Own(os.Getuid())...)
 }
 
 // saveGroup saves a user group and its permissions on each share (rw, ro, anything else is none).

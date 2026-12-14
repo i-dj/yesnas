@@ -56,7 +56,7 @@ func TestPackSkipsLinks(t *testing.T) {
 	os.WriteFile(top+"/sub/f", []byte("hello"), 0o600)
 	os.Symlink(dir+"/secret", top+"/link")
 	var b bytes.Buffer
-	if err := pack(&b, []string{top}); err != nil {
+	if err := pack(&b, []string{top}, nil); err != nil {
 		t.Fatal(err)
 	}
 	z, err := zip.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()))
@@ -78,7 +78,7 @@ func TestSendNeverRunsScripts(t *testing.T) {
 		p := filepath.Join(dir, name)
 		os.WriteFile(p, []byte("<script>"), 0o600)
 		w := httptest.NewRecorder()
-		send(w, httptest.NewRequest("GET", "/", nil), []string{p}, false)
+		send(w, httptest.NewRequest("GET", "/", nil), []string{p}, false, nil)
 		if got := w.Header().Get("Content-Disposition") == ""; got != inline {
 			t.Errorf("%s inline %v", name, got)
 		}

@@ -184,17 +184,18 @@ func (s *Service) notifyChanged(before, after map[int64]string, lang string) {
 	}
 }
 
-// remember records the web page's address, so emails sent in the background carry the login link
+// remember records the web page's address, so emails sent in the background carry the login link.
+// Only an admin's own page counts, and only the address the request really came to: a member could otherwise
+// point password reset links at another site.
 func (s *Service) remember(r *http.Request) {
-	site := r.Header.Get("Origin")
-	if site == "" || site == "null" {
-		scheme := "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		site = scheme + "://" + r.Host
+	if auth.Name(r.Context()) == "" || !auth.IsAdmin(r.Context()) {
+		return
 	}
-	s.site.Store(site)
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	s.site.Store(scheme + "://" + r.Host)
 }
 
 // langFor is the language for emails written to u: the one they chose; when following the system, fallback (the language of the request that triggered this email); Chinese if there is none

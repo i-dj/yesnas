@@ -44,6 +44,33 @@ async function askCert(domain: string, again = false) {
   if (ok) await act('cert', {})
 }
 
+/** go.yesnas.com: one link that finds this NAS; it belongs with the local network, since from outside it needs DDNS or Tailscale */
+export function FinderRow() {
+  const r = useStore(remote)
+  return (
+    <SettingRow
+      title="go.yesnas.com"
+      desc={
+        r?.my.on && r.my.error ? (
+          bad(r.my.error)
+        ) : (
+          <>
+            {t`Use one link to access this NAS. Shares its name and network addresses.`}
+            <span className="mt-1 block">{t`For remote access, set up DDNS or Tailscale, then sign in once through it on the local network. Other VPNs or proxies may interfere.`}</span>
+          </>
+        )
+      }
+    >
+      {r?.my.on && (
+        <Button size="sm" variant="ghost" icon={ICON.copy} onClick={() => copyText('https://go.yesnas.com', t`Address copied`)}>
+          {t`Copy`}
+        </Button>
+      )}
+      {r && <Toggle on={r.my.on} label="go.yesnas.com" onChange={(on) => void act('my', { on })} />}
+    </SettingRow>
+  )
+}
+
 export function Remote({ s }: Props) {
   const r = useStore(remote)
   const [ddns, setDdns] = useState(false)
@@ -101,86 +128,76 @@ export function Remote({ s }: Props) {
   )
 
   return (
-    <SettingsPanel id="sys-remote" title={t`Remote access`}>
-      <SettingRow
-        title="go.yesnas.com"
-        desc={
-          r?.my.on && r.my.error ? (
-            bad(r.my.error)
-          ) : (
-            <>
-              {t`Use one link to access this NAS. Shares its name and network addresses.`}
-              <span className="mt-1 block">{t`For remote access, set up DDNS or Tailscale, then sign in once through it on the local network. Other VPNs or proxies may interfere.`}</span>
-            </>
-          )
-        }
-      >
-        {r?.my.on && (
-          <Button size="sm" variant="ghost" icon={ICON.copy} onClick={() => copyText('https://go.yesnas.com', t`Address copied`)}>
-            {t`Copy`}
-          </Button>
+    <>
+      <SettingsPanel id="sys-remote" title={t`Remote access`}>
+        {r?.wan.ip && (
+          <SettingRow title={t`Public IPv4`} desc={r.wan.public ? undefined : t`Behind carrier NAT. The internet can't reach it`}>
+            <span className="font-mono text-[13px] text-ink-2">{r.wan.public ? r.wan.ip : t`None`}</span>
+          </SettingRow>
         )}
-        {r && <Toggle on={r.my.on} label="go.yesnas.com" onChange={(on) => void act('my', { on })} />}
-      </SettingRow>
-      {r?.wan.ip && (
-        <SettingRow title={t`Public IPv4`} desc={r.wan.public ? undefined : t`Behind carrier NAT. The internet can't reach it`}>
-          <span className="font-mono text-[13px] text-ink-2">{r.wan.public ? r.wan.ip : t`None`}</span>
-        </SettingRow>
-      )}
-      <SettingRow title="Tailscale" desc={account}>
-        {!!tn?.auth && (
-          <Button size="sm" onClick={() => window.open(tn.auth, '_blank', 'noopener')}>
-            {tn.state === 'login' ? t`Sign in` : t`Approve`}
-          </Button>
-        )}
-        {tn && <Toggle on={tn.on} label="Tailscale" onChange={(on) => void act('tunnel', { on })} />}
-      </SettingRow>
-      <SettingRow title="DDNS" desc={d?.enabled ? (d.error ? bad(d.error) : addr(site)) : t`Use a fixed domain when you have a public IP`}>
-        {d?.enabled && !d.error && (
-          <Button size="sm" variant="ghost" icon={ICON.copy} onClick={() => copyText(site, t`Address copied`)}>
-            {t`Copy`}
-          </Button>
-        )}
-        <Button size="sm" disabled={!d} onClick={() => setDdns(true)}>
-          {t`Configure`}
-        </Button>
-      </SettingRow>
-      {d?.enabled && c && (
-        <SettingRow
-          title={t`HTTPS certificate`}
-          desc={
-            c.error ? bad(c.error) : c.busy ? t`Requesting. This takes a few minutes…` : c.ends ? t`Let's Encrypt · Renews automatically` : t`No certificate yet. Browsers will show a security warning`
-          }
-        >
-          {c.ends > 0 && !c.busy && <span className="text-[13px] text-ink-2">{t`Expires ${day(c.ends)}`}</span>}
-          {!c.busy && (!c.ends || !!c.error) && (
-            <Button size="sm" onClick={() => void askCert(d.domain, !!c.ends)}>
-              {c.error ? t`Try again` : t`Get certificate`}
+        <SettingRow title="Tailscale" desc={account}>
+          {!!tn?.auth && (
+            <Button size="sm" onClick={() => window.open(tn.auth, '_blank', 'noopener')}>
+              {tn.state === 'login' ? t`Sign in` : t`Approve`}
             </Button>
           )}
+          {tn && <Toggle on={tn.on} label="Tailscale" onChange={(on) => void act('tunnel', { on })} />}
         </SettingRow>
-      )}
-      <SettingRow
-        title={t`UPnP port mapping`}
-        desc={
-          r?.upnp.on && r.upnp.error ? (
-            bad(r.upnp.error)
-          ) : r?.upnp.on && r.upnp.port ? (
-            <>
-              {t`Ports ${[r.upnp.port, ...(r.upnp.extra ?? [])].join(t`, `)} open on the router`}
-              {r.wan.ip && !r.wan.public ? t`, but there's no public IP, so the internet can't reach it` : ''}
-              {r.upnp.failed && bad(t`; couldn't open: ${r.upnp.failed}`)}
-            </>
-          ) : (
-            t`Automatically open the admin page port and the ports added below on your router`
-          )
-        }
-      >
-        {r && <Toggle on={r.upnp.on} label={t`UPnP port mapping`} onChange={(v) => void upnp(v)} />}
-      </SettingRow>
-      <OutsideRow />
+        <SettingRow title="DDNS" desc={d?.enabled ? (d.error ? bad(d.error) : addr(site)) : t`Use a fixed domain when you have a public IP`}>
+          {d?.enabled && !d.error && (
+            <Button size="sm" variant="ghost" icon={ICON.copy} onClick={() => copyText(site, t`Address copied`)}>
+              {t`Copy`}
+            </Button>
+          )}
+          <Button size="sm" disabled={!d} onClick={() => setDdns(true)}>
+            {t`Configure`}
+          </Button>
+        </SettingRow>
+        {d?.enabled && c && (
+          <SettingRow
+            title={t`HTTPS certificate`}
+            desc={
+              c.error
+                ? bad(c.error)
+                : c.busy
+                  ? t`Requesting. This takes a few minutes…`
+                  : c.ends
+                    ? t`Let's Encrypt · Renews automatically`
+                    : t`No certificate yet. Browsers will show a security warning`
+            }
+          >
+            {c.ends > 0 && !c.busy && <span className="text-[13px] text-ink-2">{t`Expires ${day(c.ends)}`}</span>}
+            {(c.busy || !c.ends || !!c.error) && (
+              <Button size="sm" loading={c.busy} onClick={() => void askCert(d.domain, !!c.ends)}>
+                {c.busy ? t`Requesting@busy` : c.error ? t`Try again` : t`Get certificate`}
+              </Button>
+            )}
+          </SettingRow>
+        )}
+      </SettingsPanel>
+      <SettingsPanel id="sys-ports" title={t`Internet ports`}>
+        <SettingRow
+          title={t`UPnP port mapping`}
+          desc={
+            r?.upnp.on && r.upnp.error ? (
+              bad(r.upnp.error)
+            ) : r?.upnp.on && r.upnp.port ? (
+              <>
+                {t`Ports ${[r.upnp.port, ...(r.upnp.extra ?? [])].join(t`, `)} open on the router`}
+                {r.wan.ip && !r.wan.public ? t`, but there's no public IP, so the internet can't reach it` : ''}
+                {r.upnp.failed && bad(t`; couldn't open: ${r.upnp.failed}`)}
+              </>
+            ) : (
+              t`Automatically open the admin page port and the ports added below on your router`
+            )
+          }
+        >
+          {r && <Toggle on={r.upnp.on} label={t`UPnP port mapping`} onChange={(v) => void upnp(v)} />}
+        </SettingRow>
+        <OutsideRow />
+      </SettingsPanel>
       {d && <DdnsDialog open={ddns} now={d} onClose={() => setDdns(false)} />}
-    </SettingsPanel>
+    </>
   )
 }
 

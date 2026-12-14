@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"yesnas/internal/admin"
+	"yesnas/internal/auth"
 	"yesnas/internal/events"
 	"yesnas/internal/i18n"
 	"yesnas/internal/storage"
@@ -89,6 +90,7 @@ func (s *Service) prefsRoutes(mux *http.ServeMux) {
 		if err := s.changePrefs(ctx, func(now *Prefs) { now.Off, now.Prune, now.PruneEvery = p.Off, p.Prune, p.PruneEvery }); err != nil {
 			return nil, err
 		}
+		s.rec.Record(events.Info, source, "Changed Docker settings")
 		return s.view(ctx)
 	})
 	// when switching to this directory, which apps can be moved along
@@ -112,6 +114,9 @@ func (s *Service) prefsRoutes(mux *http.ServeMux) {
 		return list, nil
 	})
 	s.handle(mux, "POST /api/v1/docker/place", func(ctx context.Context, r *http.Request) (any, error) {
+		if !auth.IsAdmin(ctx) { // Docker's own settings and folder reach the whole system
+			return nil, errors.New("Only admins can do this")
+		}
 		q, err := read[struct {
 			Dir  string
 			Move []string // apps moved along
@@ -169,6 +174,9 @@ func (s *Service) prefsRoutes(mux *http.ServeMux) {
 		return s.view(ctx)
 	})
 	s.handle(mux, "POST /api/v1/docker/daemon", func(ctx context.Context, r *http.Request) (any, error) {
+		if !auth.IsAdmin(ctx) { // Docker's own settings and folder reach the whole system
+			return nil, errors.New("Only admins can do this")
+		}
 		d, err := read[admin.Daemon](r)
 		if err != nil {
 			return nil, err

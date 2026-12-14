@@ -42,6 +42,7 @@ func init() {
 		"This location is read-only":                                              "这里是只读的",
 		"In use":                                                                  "正在使用中",
 		"No files selected":                                                       "没有选择文件",
+		"Stopped sharing the link to %s":                                          "停止分享 %s",
 		"This link has expired":                                                   "链接已失效",
 		"Missing path":                                                            "缺少路径",
 		"Move 1 item to Trash":                                                    "移动 1 项到回收站",

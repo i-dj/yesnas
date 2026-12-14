@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"yesnas/internal/events"
 )
 
 var updateTime = "04:00" // changed with -ldflags in tests
@@ -66,7 +68,11 @@ func (s *Service) autoRoutes(mux *http.ServeMux) {
 		if in.On && risky(c.Image) {
 			return nil, errors.New("This database isn't pinned to a major version. After an automatic update, its data might become unreadable.")
 		}
-		return nil, s.setAuto(ctx, autoContainer(c.Name), in.On)
+		if err := s.setAuto(ctx, autoContainer(c.Name), in.On); err != nil {
+			return nil, err
+		}
+		s.autoNote(c.Name, in.On)
+		return nil, nil
 	})
 	s.handle(mux, "PUT /api/v1/projects/{name}/auto", func(ctx context.Context, r *http.Request) (any, error) {
 		in, err := read[body](r)
@@ -77,8 +83,20 @@ func (s *Service) autoRoutes(mux *http.ServeMux) {
 		if _, err := s.project(name); err != nil || name == self {
 			return nil, errors.New("Project not found")
 		}
-		return nil, s.setAuto(ctx, autoProject(name), in.On)
+		if err := s.setAuto(ctx, autoProject(name), in.On); err != nil {
+			return nil, err
+		}
+		s.autoNote(name, in.On)
+		return nil, nil
 	})
+}
+
+func (s *Service) autoNote(name string, on bool) {
+	if on {
+		s.rec.Record(events.Info, source, "Turned on automatic updates for "+name)
+	} else {
+		s.rec.Record(events.Info, source, "Turned off automatic updates for "+name)
+	}
 }
 
 func (s *Service) updateAll(ctx context.Context) {

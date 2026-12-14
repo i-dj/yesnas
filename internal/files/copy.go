@@ -83,13 +83,18 @@ func (s *Service) paste(ctx context.Context, paths []string, dir string, move bo
 	if len(rest) > 1 {
 		name = fmt.Sprintf("%[2]d items, including %[1]s", name, len(rest))
 	}
+	// a copy leaves out what the caller can't see; a move can't hold others' personal folders (see movable)
+	var skip func(string) bool
+	if !move {
+		skip = s.skipper(ctx)
+	}
 	step, gate, end := s.jobs.BeginGate(source, fmt.Sprintf(title, name), fmt.Sprintf("To %s", dir))
 	if distant(dir) {
 		gate.Sends()
 	}
 	done := make(chan error, 1)
 	go func() {
-		err := s.transfer(rest, dir, move, func(pct float64) {
+		err := s.transfer(rest, dir, move, skip, func(pct float64) {
 			step(pct)
 			gate.Wait(context.Background())
 		})
@@ -117,10 +122,10 @@ func distant(dir string) bool {
 	return slices.Contains([]uint32{unix.SMB2_SUPER_MAGIC, unix.CIFS_SUPER_MAGIC, unix.NFS_SUPER_MAGIC, unix.FUSE_SUPER_MAGIC}, uint32(st.Type))
 }
 
-func (s *Service) transfer(paths []string, dir string, move bool, step func(float64)) error {
+func (s *Service) transfer(paths []string, dir string, move bool, skip func(string) bool, step func(float64)) error {
 	var total, got int64
 	for _, p := range paths {
-		n, err := weigh(p)
+		n, err := weigh(p, skip)
 		if err != nil {
 			return err
 		}
@@ -141,7 +146,7 @@ func (s *Service) transfer(paths []string, dir string, move bool, step func(floa
 		tmp := filepath.Join(dir, tmpName+newID())
 		to := ""
 		s.copying(tmp, true)
-		err := clone(p, tmp, add)
+		err := clone(p, tmp, skip, add)
 		if err == nil && move {
 			err = flush(dir)
 		}
@@ -168,11 +173,14 @@ func (s *Service) transfer(paths []string, dir string, move bool, step func(floa
 	return nil
 }
 
-// weigh is the number of bytes to copy.
-func weigh(path string) (n int64, err error) {
+// weigh is the number of bytes to copy; folders skip says yes to are left out.
+func weigh(path string, skip func(string) bool) (n int64, err error) {
 	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return fmt.Errorf("Couldn't read \"%s\": %s", filepath.Base(p), plain(err).Error())
+		}
+		if d.IsDir() && p != path && skip != nil && skip(p) {
+			return fs.SkipDir
 		}
 		if i, err := d.Info(); err == nil && i.Mode().IsRegular() {
 			n += i.Size()
@@ -183,7 +191,8 @@ func weigh(path string) (n int64, err error) {
 }
 
 // clone copies a file or a whole folder, keeping permissions and modification times; links are copied as links. If any item cannot be read, the whole thing fails.
-func clone(from, to string, add func(int)) error {
+// Folders inside that skip says yes to are left out.
+func clone(from, to string, skip func(string) bool, add func(int)) error {
 	st, err := os.Lstat(from)
 	if err != nil {
 		return plain(err)
@@ -210,7 +219,11 @@ func clone(from, to string, add func(int)) error {
 			return bad(err)
 		}
 		for _, d := range list {
-			if err := clone(filepath.Join(from, d.Name()), filepath.Join(to, d.Name()), add); err != nil {
+			p := filepath.Join(from, d.Name())
+			if d.IsDir() && skip != nil && skip(p) {
+				continue
+			}
+			if err := clone(p, filepath.Join(to, d.Name()), skip, add); err != nil {
 				return err
 			}
 		}

@@ -1,10 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { channelCount, CHANNELS, notify, PUSH_KINDS, pushKey, saveNotify, testNotify, type Channel, type MailSettings, type Notify as Config, type PushKind } from '../../../api/notify'
-import { Field, Input, Select } from '../../../components/form'
+import { Checkbox, Field, Input, Select } from '../../../components/form'
 import { Dialog } from '../../../components/overlay'
 import { Button, Callout, Toggle } from '../../../components/ui'
-import { Icon } from '../../../components/Icon'
-import { ICON } from '../../../components/icons'
+import { SettingRow, SettingsPanel } from '../../../components/Settings'
 import { prompt } from '../../../lib/confirm'
 import { emailError } from '../../../lib/net'
 import { useStore } from '../../../lib/store'
@@ -12,7 +11,6 @@ import { t } from '../../../lib/i18n'
 import { cn } from '../../../lib/cn'
 
 /** A phone, for push services */
-const PHONE = 'M7 3h10v18H7zM11 18h2'
 
 export function Notify() {
   const n = useStore(notify)
@@ -54,10 +52,10 @@ export function Notify() {
     }
     void saveNotify({ ...patch, events, off: next }, v ? t`${title} turned on` : t`${title} turned off`)
   }
-  const columns: { id: Channel; icon: string; name: string; detail: ReactNode; edit: () => void }[] = [
-    { id: 'push', icon: PHONE, name: t`Push services`, detail: n.push.saved && kind.name, edit: () => setPush(true) },
-    { id: 'mail', icon: ICON.mail, name: t`Email@channel`, detail: n.mail.saved && (n.mail.to || n.mail.from || n.mail.user), edit: () => setMail(true) },
-    { id: 'webhook', icon: ICON.link, name: 'Webhook', detail: n.webhook.url && new URL(n.webhook.url).host, edit: () => void editWebhook() },
+  const columns: { id: Channel; name: string; detail: ReactNode; edit: () => void }[] = [
+    { id: 'push', name: t`Push services`, detail: n.push.saved && kind.name, edit: () => setPush(true) },
+    { id: 'mail', name: t`Email@channel`, detail: n.mail.saved && (n.mail.to || n.mail.from || n.mail.user), edit: () => setMail(true) },
+    { id: 'webhook', name: 'Webhook', detail: n.webhook.url && new URL(n.webhook.url).host, edit: () => void editWebhook() },
   ]
   const errorKey = { push: 'Push service', mail: 'Email', webhook: 'Webhook' }
   const groups: { title: string; rows: { k?: Kind; title: string; desc: string }[] }[] = [
@@ -85,7 +83,6 @@ export function Notify() {
       ],
     },
   ]
-  const grid = 'grid grid-cols-[minmax(0,1fr)_repeat(3,64px)] gap-x-3 sm:grid-cols-[minmax(0,1fr)_repeat(3,168px)]'
   const editWebhook = async () => {
     const v = await prompt({
       title: 'Webhook',
@@ -99,85 +96,59 @@ export function Notify() {
   }
 
   return (
-    // One card like the other groups: the title and the channels across the top, then each group's events with a switch per channel.
-    // Hierarchy comes from type, not lines: the group name is the strongest, each event has a quieter description, and rows are split by faint lines
-    <section id="sys-notify" className="card scroll-mt-20 px-5 pt-5 pb-2 md:px-6 md:pt-6">
-      <div className={cn(grid, 'items-end')}>
-        <div className="min-w-0 self-start">
-          <h2 className="text-xl font-semibold tracking-tight">{t`Notifications`}</h2>
-          <p className="mt-1.5 text-[13px] leading-5 text-sub">{t`Choose which notifications you get, and how.`}</p>
-          <button
-            type="button"
-            disabled={!channels || testing}
-            onClick={() => void test()}
-            className="mt-3 text-[13px] text-sub underline decoration-dash underline-offset-4 hover:text-ink hover:decoration-sub disabled:opacity-40"
-          >
-            {t`Send test`}
-          </button>
-        </div>
+    // One card for the settings: the channels and Do Not Disturb; one for the switches, each group's events with a checkbox per channel
+    <div id="sys-notify" className="grid scroll-mt-20 gap-4">
+      {/* Settings read like the other settings pages: what is set on the left, the change on the right */}
+      <SettingsPanel
+        title={t`Notification settings`}
+        actions={
+          <Button size="sm" disabled={!channels} loading={testing} onClick={() => void test()}>
+            {testing ? t`Sending@busy` : t`Send test`}
+          </Button>
+        }
+      >
         {columns.map((c) => {
           const err = n.errors[errorKey[c.id]]
           return (
-            <div key={c.id} className="min-w-0">
-              <span className="flex size-8 items-center justify-center rounded-lg bg-tint/[0.06] text-sub">
-                <Icon d={c.icon} size={16} stroke={1.6} />
-              </span>
-              <div className="mt-3 truncate text-sm font-medium">{c.name}</div>
-              <button
-                type="button"
-                onClick={c.edit}
-                title={err || t`Change`}
-                className={cn(
-                  'mt-0.5 block max-w-full truncate text-xs leading-5',
-                  err ? 'text-red-300' : c.detail ? 'text-sub hover:text-ink' : 'text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent',
-                )}
-              >
-                {err ? t`Couldn't send: ${err}` : c.detail || t`Set up`}
-              </button>
-            </div>
+            <SettingRow key={c.id} title={c.name} desc={<span className={cn('block truncate', err && 'text-red-300')}>{err ? t`Couldn't send: ${err}` : c.detail || t`Not set up`}</span>}>
+              <Button size="sm" onClick={c.edit}>
+                {c.detail ? t`Change` : t`Set up`}
+              </Button>
+            </SettingRow>
           )
         })}
-      </div>
+        <SettingRow title={t`Do Not Disturb`} desc={t`23:00 to 07:00 the next day, only critical alerts are sent. The rest are sent together as a summary at 07:00`}>
+          <Toggle on={n.quiet} label={t`Do Not Disturb`} onChange={(v) => void saveNotify({ quiet: v }, v ? t`Do Not Disturb turned on` : t`Do Not Disturb turned off`)} />
+        </SettingRow>
+      </SettingsPanel>
+      {/* one card per group, like the other settings cards; its own heading so the group name stays on phones, where settings card titles are hidden */}
       {groups.map((g) => (
-        <div key={g.title} className="pt-11">
-          <h3 className="pb-3 text-[15px] font-semibold">{g.title}</h3>
-          <div className="border-t border-edge">
-            {g.rows.map((r) => (
-              <div key={r.title} className={cn(grid, 'items-center border-b border-edge/60 py-[18px] last:border-edge')}>
-                <div className="min-w-0 pr-4">
-                  <div className="text-sm">{r.title}</div>
-                  <div className="mt-1 text-xs leading-5 text-mute">{r.desc}</div>
-                </div>
+        <section key={g.title} className="card">
+          <h3 className="flex min-h-[64px] items-center border-b border-edge px-5 py-3 text-base font-medium max-md:min-h-0">{g.title}</h3>
+          {g.rows.map((r) => (
+            <div key={r.title} className="flex flex-wrap items-center gap-x-8 gap-y-3 border-t border-edge px-5 py-4 first:border-t-0">
+              <div className="min-w-0 flex-1 basis-64">
+                <div className="text-sm font-medium">{r.title}</div>
+                <div className="mt-0.5 text-xs text-sub">{r.desc}</div>
+              </div>
+              {/* the channel names never change, so the boxes line up from row to row on the right */}
+              <div className="flex shrink-0 items-center gap-6">
                 {CHANNELS.map((c) => (
                   <div key={c}>
-                    {!ready[c] ? (
-                      <span className="text-mute/60">—</span>
-                    ) : r.k ? (
-                      <Toggle on={on(r.k, c)} onChange={(v) => flip(r.k!, c, v, r.title)} label={`${r.title} · ${columns.find((x) => x.id === c)!.name}`} />
-                    ) : (
-                      <span className="text-xs text-sub">{chan[c].enabled ? t`Always on` : '—'}</span>
-                    )}
+                    {/* a checkbox named for its channel; greyed out until the channel is set up, and always ticked for critical alerts */}
+                    <Checkbox checked={!!ready[c] && (r.k ? on(r.k, c) : chan[c].enabled)} disabled={!ready[c] || !r.k} onChange={(v) => r.k && flip(r.k, c, v, r.title)}>
+                      <span className={cn('text-[13px]', ready[c] ? 'text-ink-2' : 'text-mute')}>{columns.find((x) => x.id === c)!.name}</span>
+                    </Checkbox>
                   </div>
                 ))}
               </div>
-            ))}
-          </div>
-        </div>
+            </div>
+          ))}
+        </section>
       ))}
-      <div className="pt-11">
-        <div className={cn(grid, 'items-center border-y border-edge py-[18px]')}>
-          <div className="min-w-0 pr-4">
-            <div className="text-[15px] font-semibold">{t`Do Not Disturb`}</div>
-            <div className="mt-1 text-xs leading-5 text-mute">{t`23:00–07:00, only critical alerts are sent. Others wait until morning`}</div>
-          </div>
-          <div className="col-span-3">
-            <Toggle on={n.quiet} label={t`Do Not Disturb`} onChange={(v) => void saveNotify({ quiet: v }, v ? t`Do Not Disturb turned on` : t`Do Not Disturb turned off`)} />
-          </div>
-        </div>
-      </div>
       <PushDialog n={n} open={push} onClose={() => setPush(false)} />
       <MailDialog n={n} open={mail} onClose={() => setMail(false)} />
-    </section>
+    </div>
   )
 }
 

@@ -24,7 +24,7 @@ export type System = {
   ssh: boolean
   sshPort: number
   ftp: { installed: boolean; on: boolean; port: number; from: number; to: number; managed: boolean }
-  updates: { packages: Package[]; checkedAt: number; auto: boolean; security: boolean; running: boolean; reboot: boolean }
+  updates: { packages: Package[]; checkedAt: number; auto: boolean; security: boolean; all: boolean; running: boolean; reboot: boolean }
   /** YesNAS's own version and online upgrade */
   release: Release
   web: { http: number; https: number; force: boolean; certEnds: number }

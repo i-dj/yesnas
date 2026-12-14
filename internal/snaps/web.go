@@ -214,12 +214,23 @@ func (s *Service) note(action string, q Request) {
 	p := s.pool(q.Pool)
 	switch action {
 	case "create":
-		s.rec.Record(events.OK, source, fmt.Sprintf("Created snapshot %[2]s on %[1]s", p.Name, q.Name))
+		if q.Name == "" {
+			s.rec.Record(events.OK, source, fmt.Sprintf("Took a snapshot of %s", p.Name))
+		} else {
+			s.rec.Record(events.OK, source, fmt.Sprintf("Created snapshot %[2]s on %[1]s", p.Name, q.Name))
+		}
 	case "delete":
 		s.rec.Record(events.Info, source, fmt.Sprintf("Deleted %[2]d snapshots on %[1]s", p.Name, len(q.IDs)))
 	case "policy":
 		s.rec.Record(events.Info, source, fmt.Sprintf("Changed snapshot settings for %s", p.Name))
+	case "lock":
+		if q.Locked {
+			s.rec.Record(events.Info, source, fmt.Sprintf("Locked %[2]d snapshots on %[1]s", p.Name, len(q.IDs)))
+		} else {
+			s.rec.Record(events.Info, source, fmt.Sprintf("Unlocked %[2]d snapshots on %[1]s", p.Name, len(q.IDs)))
+		}
 	case "restore":
+		s.rec.Record(events.Info, source, fmt.Sprintf("Started restoring from a snapshot of %s", p.Name))
 		go s.follow(p, q)
 	}
 }

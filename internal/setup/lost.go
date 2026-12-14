@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"yesnas/internal/events"
 	"yesnas/internal/httpx"
 	"yesnas/internal/storage"
 )
@@ -65,5 +66,6 @@ func (s *Service) restart(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusConflict, err.Error())
 		return
 	}
+	s.rec.Record(events.Info, source, "Restart requested from the setup page")
 	httpx.JSON(w, map[string]bool{"ok": true})
 }

@@ -15,8 +15,8 @@ function legacyCopy(text: string) {
   return ok
 }
 
-/** Copy to the clipboard and show the result; desc defaults to the copied content */
-export async function copyText(text: string, msg = t`Copied`, desc: string | undefined = text) {
+/** Copy to the clipboard and show the result; desc defaults to the copied content; action adds a button to the result, shown longer */
+export async function copyText(text: string, msg = t`Copied`, desc: string | undefined = text, action?: { label: string; onClick: () => void }) {
   let ok = true
   try {
     if (navigator.clipboard) await navigator.clipboard.writeText(text)
@@ -24,6 +24,6 @@ export async function copyText(text: string, msg = t`Copied`, desc: string | und
   } catch {
     ok = legacyCopy(text)
   }
-  if (ok) toast.ok(msg, { desc })
+  if (ok) toast.ok(msg, action ? { desc, action, duration: 10_000 } : { desc })
   else toast.error(t`Couldn't copy`, { desc: t`The browser didn't allow clipboard access` })
 }

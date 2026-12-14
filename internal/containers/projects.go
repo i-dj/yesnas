@@ -148,9 +148,18 @@ func (s *Service) check(ctx context.Context, name, yaml string) (out Checked, di
 func (s *Service) checkIn(ctx context.Context, p Project, yaml string) (out Checked, dirs []string) {
 	name := p.Name
 	out.Services = []string{}
+	lim, err := s.limit(ctx, p.Dir)
+	if err != nil {
+		out.Error = err.Error()
+		return out, nil
+	}
+	args := []string{"config", "--format=json"}
+	if lim != nil {
+		args = append(args, "--no-env-resolution") // keeps env_file paths, to check them
+	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := compose(ctx, p, "-", "config", "--format=json")
+	cmd := compose(ctx, p, "-", args...)
 	cmd.Stdin = strings.NewReader(yaml)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -179,6 +188,12 @@ func (s *Service) checkIn(ctx context.Context, p Project, yaml string) (out Chec
 	if len(out.Services) == 0 {
 		out.Error = "No services are defined under services"
 		return out, nil
+	}
+	if lim != nil {
+		if err := lim.compose(stdout.Bytes()); err != nil {
+			out.Error = err.Error()
+			return out, nil
+		}
 	}
 	others, mine := []Container{}, map[string]bool{}
 	for _, c := range *s.current.Load() {

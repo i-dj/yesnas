@@ -15,6 +15,8 @@ export type Entry = {
   modified: number
   shared: boolean
   starred: boolean
+  /** Has a share link the current user can stop */
+  link?: boolean
   /** A hidden file or a folder the system keeps, listed only when asked */
   hidden?: boolean
   id?: string
@@ -92,5 +94,13 @@ export async function shareLink(e: Pick<Entry, 'path'>) {
   const r = await act<{ token: string }>('link', { path: e.path })
   if (!r) return
   const url = `${location.origin}/s/${r.token}`
-  await copyText(url, t`Share link copied`, t`${url} · Valid for 7 days. Anyone with the link can download without signing in`)
+  await copyText(url, t`Share link copied`, t`${url} · Valid for 7 days. Anyone with the link can download without signing in`, {
+    label: t`Stop sharing@link`,
+    onClick: () => void stopLink({ token: r.token }),
+  })
+}
+
+/** Stop a share link: the one just made (token), or all of an item's links (path) */
+export async function stopLink(which: { token: string } | { path: string }) {
+  if (await act('unlink', which)) toast.ok(t`Share link stopped`)
 }

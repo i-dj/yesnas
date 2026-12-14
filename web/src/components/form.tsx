@@ -4,6 +4,7 @@ import { Icon } from './Icon'
 import { ICON } from './icons'
 import { Popover } from './overlay'
 import { t } from '../lib/i18n'
+import { checkBox } from '../lib/checkbox'
 
 /** Form item: label + control + hint/error */
 export function Field({ label, hint, error, children, className }: { label: ReactNode; hint?: ReactNode; error?: string | false; children: (id: string) => ReactNode; className?: string }) {
@@ -139,20 +140,16 @@ export function Checkbox({
         e.preventDefault()
         onChange(!checked)
       }}
-      className={cn(
-        'flex shrink-0 items-center justify-center rounded-sm border transition-colors disabled:opacity-50',
-        onImage ? 'size-5' : 'size-4',
-        checked || indeterminate ? 'border-accent bg-accent text-white' : onImage ? 'border-white/80 bg-black/35 hover:border-white' : 'border-dash bg-transparent hover:border-sub',
-      )}
+      className={cn(checkBox(checked || !!indeterminate, onImage), 'outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-50')}
     >
-      {indeterminate ? <span className="h-0.5 w-2 rounded-full bg-white" /> : checked && <Icon d={ICON.check} size={11} stroke={3} />}
+      {indeterminate ? <span className="h-0.5 w-2 rounded-full bg-white" /> : checked && <Icon d={ICON.check} size={12} stroke={3} />}
     </button>
   )
   if (!children) return box
   return (
     // Clicking the text makes the browser forward the click to the inner button; don't toggle here as well, or it toggles twice and nothing changes
     <label className={cn('flex items-start gap-2.5 text-sm', disabled ? 'cursor-default' : 'cursor-pointer')}>
-      <span className="mt-0.5" onClick={(e) => e.stopPropagation()}>
+      <span className="mt-px" onClick={(e) => e.stopPropagation()}>
         {box}
       </span>
       <span className="min-w-0">{children}</span>

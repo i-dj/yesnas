@@ -191,6 +191,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 			httpx.Fail(w, http.StatusConflict, err.Error())
 			return
 		}
+		s.rec.Record(events.Info, source, "Created folder "+filepath.Clean(in.Path))
 		httpx.JSON(w, map[string]string{"path": filepath.Clean(in.Path)})
 	})
 
@@ -259,8 +260,14 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	})
 	s.handle(mux, "DELETE /api/v1/groups/{id}", func(ctx context.Context, r *http.Request) (string, error) {
 		d := s.snapshot()
+		name := r.PathValue("id")
+		for _, g := range d.Groups {
+			if g.ID == name {
+				name = g.Name
+			}
+		}
 		d.Groups = slices.DeleteFunc(d.Groups, func(g Group) bool { return g.ID == r.PathValue("id") })
-		return "Deleted a group", s.apply(ctx, d)
+		return "Deleted group " + name, s.apply(ctx, d)
 	})
 
 	s.handle(mux, "POST /api/v1/users", func(ctx context.Context, r *http.Request) (string, error) {
@@ -398,6 +405,14 @@ func (s *Service) Routes(mux *http.ServeMux) {
 			return "", errors.New("To turn off your own, go to Access & security")
 		}
 		return fmt.Sprintf("Turned off two-factor authentication for %s", in.Name), s.login.DropTwo(ctx, userID(r))
+	})
+	s.handle(mux, "POST /api/v1/users/{id}/passkeys-off", func(ctx context.Context, r *http.Request) (string, error) {
+		in, err := read[userForm](r)
+		if err != nil {
+			return "", err
+		}
+		_, err = s.login.DropPasskeys(ctx, userID(r))
+		return fmt.Sprintf("Removed passkeys for %s", in.Name), err
 	})
 	s.handle(mux, "DELETE /api/v1/users/{id}", func(ctx context.Context, r *http.Request) (string, error) {
 		if _, err := helper(ctx, "status", shares.Request{}); err != nil {

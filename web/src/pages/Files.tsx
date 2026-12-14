@@ -7,7 +7,7 @@ import { Icon } from '../components/Icon'
 import { ICON } from '../components/icons'
 import { Dialog, Menu, useContextMenu, type MenuItem } from '../components/overlay'
 import { DialogActions, Button, EmptyState, IconButton, PageHead, RoundButton, Spinner } from '../components/ui'
-import { act, clipboard, dirSize, download, home, paste, KIND_ICON, kindOf, listDir, loadHome, shareLink, type Entry, type Kind, type Listing, working } from '../api/files'
+import { act, clipboard, dirSize, download, home, paste, KIND_ICON, kindOf, listDir, loadHome, shareLink, stopLink, type Entry, type Kind, type Listing, working } from '../api/files'
 import { dropped, pick, upload } from '../api/upload'
 import { disks } from '../api/live'
 import { useRunning } from '../api/tasks'
@@ -30,6 +30,8 @@ import { failed } from '../lib/http'
 const KIND_NAME: Record<Kind, string> = { folder: t`Folder`, image: t`Image`, video: t`Video`, audio: t`Audio`, doc: t`Document`, zip: t`Archive`, file: t`Files` }
 const typeOf = (e: Entry) => (!e.dir && /\.(iso|dmg)$/i.test(e.name) ? t`Disk image` : KIND_NAME[kindOf(e)])
 type Place = 'mine' | 'storage' | 'shared' | 'recent' | 'starred' | 'trash'
+/** Places whose folders, once opened, keep the place in the sidebar and path */
+const TRAIL: Place[] = ['shared', 'starred', 'recent']
 const PLACES: { id: Place; name: string; icon: string; narrow?: boolean }[] = [
   { id: 'mine', name: t`My Files`, icon: ICON.folder },
   // on desktop the sidebar lists the storages below; on narrow screens that part doesn't fit, so enter from here
@@ -110,6 +112,10 @@ export function Files() {
   /** your own personal folder; "My files" opens it */
   const mine = h?.mine ?? ''
   const to = (toPlace === 'mine' && (path || mine)) || ''
+  // A folder opened from Shared folders, Starred or Recent stays under that place: the sidebar keeps it lit and the path starts from it
+  const fromAt = useQueryParam('from')
+  const base = useQueryParam('base') ?? ''
+  const trail = TRAIL.find((x) => x === fromAt && !!base && (to === base || to.startsWith(`${base}/`)))
   const [dir, setDir] = useState<Listing | null>(null)
   const [fail, setFail] = useState({ path: '', why: '' })
   // until the new folder has been read, the view stays where it was instead of clearing first
@@ -265,11 +271,16 @@ export function Files() {
   }, [])
 
   const go = (p: Place) => (navigate(p === 'mine' ? '#/files' : `#/files?place=${p}`), setQ(''))
-  const enter = (to: string) => navigate(to ? `#/files?path=${encodeURIComponent(to).replaceAll('%2F', '/')}` : '#/files')
+  const enc = (x: string) => encodeURIComponent(x).replaceAll('%2F', '/')
+  const enter = (to: string, keep = trail, at = base) =>
+    navigate(!to ? '#/files' : keep && (to === at || to.startsWith(`${at}/`)) ? `#/files?path=${enc(to)}&from=${keep}&base=${enc(at)}` : `#/files?path=${enc(to)}`)
   const open = (e: Entry) => {
     if (place === 'trash') return
-    if (e.dir) enter(e.path)
-    else showPreview(e)
+    const list = TRAIL.find((x) => x === place)
+    // from Shared folders, Starred or Recent the folder becomes the start of the path; deeper folders keep it
+    if (!e.dir) showPreview(e)
+    else if (list) enter(e.path, list, e.path)
+    else enter(e.path)
   }
   /** Click an item: on mobile open directly, or keep selecting once some are selected; on desktop a click selects, and a click on a folder in the list opens it */
   const press = (e: Entry, opens: boolean) => (place !== 'trash' && (isTouch() ? !ids.length && !choosing : opens) ? open(e) : toggle(idOf(e)))
@@ -326,8 +337,16 @@ export function Files() {
   // in the personal folder start from "My files"; in a storage pool start from the pool's name, no longer under "My files"
   const admin = can('admin')
   const inMine = !!mine && (cwd === mine || cwd.startsWith(`${mine}/`))
-  const crumbs: { name: string; path: string }[] = !cwd || inMine || place !== 'mine' ? [{ name: PLACES.find((p) => p.id === place)!.name, path: '' }] : []
-  if (cwd) {
+  const crumbs: { name: string; path: string; place?: Place }[] = trail
+    ? [{ name: PLACES.find((p) => p.id === trail)!.name, path: '', place: trail }]
+    : !cwd || inMine || place !== 'mine'
+      ? [{ name: PLACES.find((p) => p.id === place)!.name, path: '' }]
+      : []
+  if (cwd && trail) {
+    let at = base
+    crumbs.push({ name: base.split('/').pop() || base, path: base })
+    for (const x of cwd.slice(base.length).split('/').filter(Boolean)) crumbs.push({ name: x, path: (at += `/${x}`) })
+  } else if (cwd) {
     // the system drive opens the data folder by default; an admin can go back to the whole system root from the leading "/"
     if (!inMine && root?.kind === 'system' && admin && root.path !== '/') crumbs.push({ name: '/', path: '/' })
     if (!inMine) crumbs.push({ name: root?.name ?? '/', path: root?.path ?? '/' })
@@ -401,6 +420,7 @@ export function Files() {
           { label: t`Download`, icon: ICON.download, onSelect: () => download([e]) },
           ...(e.dir && !atTop ? [{ label: t`Calculate size`, icon: ICON.disk, safe: true, onSelect: () => void countSize(e) }] : []),
           { label: t`Copy share link`, icon: ICON.link, onSelect: () => void shareLink(e) },
+          ...(e.link ? [{ label: t`Stop sharing@link`, icon: ICON.link, onSelect: () => void stopLink({ path: e.path }) }] : []),
           { label: t`Rename`, icon: ICON.edit, onSelect: () => setNaming({ mode: 'rename', entry: e }) },
           { label: e.starred ? t`Remove from Favorites` : t`Favorites`, icon: ICON.star, safe: true, onSelect: () => void star([e], !e.starred) },
           { divider: true },
@@ -424,7 +444,8 @@ export function Files() {
     const p = h?.places.find((x) => x.path === path)
     return t`${disk(p?.free ?? 0, p?.kind)} free`
   }
-  const meta = (e: Entry) => (atTop ? left(e.path) : e.dir ? (sizes[e.path] != null ? bytes(sizes[e.path]!) : e.items < 0 ? '' : t`${e.items} items`) : bytes(e.size))
+  const meta = (e: Entry) =>
+    atTop ? left(e.path) : e.dir ? (sizes[e.path] != null ? bytes(sizes[e.path]!) : e.items < 0 ? '' : e.items > 10000 ? t`10000+ items` : t`${e.items} items`) : bytes(e.size)
 
   const storeType = (path: string) => {
     const kind = h?.places.find((p) => p.path === path)?.kind ?? ''
@@ -440,7 +461,7 @@ export function Files() {
     {
       key: 'check',
       header: <Checkbox checked={allOn} indeterminate={!allOn && ids.length > 0} onChange={() => setSel(allOn ? new Set() : new Set(entries.map(idOf)))} label={t`Select all`} />,
-      width: '16px',
+      width: '18px',
       cell: (e) => <Checkbox checked={sel.has(idOf(e))} onChange={() => toggle(idOf(e))} label={t`Select ${e.name}`} />,
     },
     {
@@ -561,8 +582,8 @@ export function Files() {
           <nav aria-label={t`Locations`} className="flex gap-1 overflow-x-auto max-md:justify-between max-md:gap-2 lg:flex-col [scrollbar-width:none]">
             {PLACES.map((p) => {
               // inside a storage pool on narrow screens highlight "Storage", not "My files"
-              const pool = toPlace === 'mine' && !!to && !inMine
-              const on = !backup && (p.id === 'storage' ? toPlace === 'storage' || pool : p.id === toPlace && !(p.id === 'mine' && pool && narrow))
+              const pool = toPlace === 'mine' && !!to && !inMine && !trail
+              const on = !backup && (trail ? p.id === trail : p.id === 'storage' ? toPlace === 'storage' || pool : p.id === toPlace && !(p.id === 'mine' && pool && narrow))
               const count = p.id === 'trash' || p.id === 'shared' ? (h?.[p.id].length ?? 0) : 0
               return (
                 <button
@@ -600,7 +621,7 @@ export function Files() {
               </button>
             )}
           </nav>
-          <Storages at={inMine || backup ? '' : to} onOpen={enter} />
+          <Storages at={inMine || backup || trail ? '' : to} onOpen={(x) => enter(x, undefined)} />
         </aside>
 
         {backup && (
@@ -640,7 +661,7 @@ export function Files() {
                         type="button"
                         disabled={last}
                         title={c.name}
-                        onClick={() => enter(c.path)}
+                        onClick={() => (c.place ? go(c.place) : enter(c.path))}
                         className={cn('min-w-0 truncate rounded-md px-1.5 py-1', last ? 'cursor-default font-medium text-ink' : 'max-w-48 text-sub hover:bg-tint/[0.05] hover:text-ink')}
                       >
                         {c.name}

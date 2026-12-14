@@ -10,11 +10,13 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"yesnas/internal/events"
 	"yesnas/internal/i18n"
 
 	"yesnas/internal/auth"
 	"yesnas/internal/httpx"
 	"yesnas/internal/shares"
+	"yesnas/internal/snaps"
 )
 
 // "My files" is each person's own folder: <personal folder location>/<user name>. Only that person and administrators can enter.
@@ -201,6 +203,64 @@ func (s *Service) ensureMine(ctx context.Context) string {
 	return dir
 }
 
+var errForeign = errors.New("This is someone else's personal folder. You don't have permission")
+
+// owns says path is not in base, or is in name's own folder; the same rule as auth.CheckPath, so base itself is no one's.
+func owns(base, path, name string) bool {
+	rest, in := strings.CutPrefix(path, base)
+	if !in || rest != "" && rest[0] != '/' {
+		return true
+	}
+	owner, _, _ := strings.Cut(strings.TrimPrefix(rest, "/"), "/")
+	return owner == name
+}
+
+// live is where a path inside a snapshot is in the pool now: /pool/.snapshots/<id>/a is /pool/a; other paths are unchanged.
+func live(p string) string {
+	parts := strings.Split(p, "/")
+	if i := slices.Index(parts, snaps.Folder); i > 0 && i+1 < len(parts) {
+		return filepath.Join("/", filepath.Join(parts[:i]...), filepath.Join(parts[i+2:]...))
+	}
+	return p
+}
+
+// others returns a test for paths in a personal folder that isn't name's, including the same folder inside a snapshot; links are checked both as written and resolved.
+func others(base, name string) func(string) bool {
+	if base == "" {
+		return func(string) bool { return false }
+	}
+	real := auth.Resolve(base)
+	return func(p string) bool {
+		p = filepath.Clean(p)
+		r := auth.Resolve(p)
+		for _, x := range []string{p, live(p), r, live(r)} {
+			if !owns(base, x, name) || !owns(real, x, name) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// skipper returns what the caller can't see while walking a folder: others' personal folders; nil for admins, who see everything.
+func (s *Service) skipper(ctx context.Context) func(string) bool {
+	if auth.IsAdmin(ctx) {
+		return nil
+	}
+	return others(s.personalBase(), auth.Name(ctx))
+}
+
+// check is auth.CheckPath that also covers others' personal folders inside snapshots.
+func (s *Service) check(ctx context.Context, path string, write bool) error {
+	if err := auth.CheckPath(ctx, path, write); err != nil {
+		return err
+	}
+	if skip := s.skipper(ctx); skip != nil && skip(path) {
+		return errForeign
+	}
+	return nil
+}
+
 func isDir(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.IsDir()
@@ -275,6 +335,11 @@ func (s *Service) personalRoutes(mux *http.ServeMux) {
 			s.PersonalChanged()
 		}
 		using := s.personalBase()
+		if in.Move {
+			s.rec.Record(events.Info, source, "Moved personal files to "+using)
+		} else {
+			s.rec.Record(events.Info, source, "Personal files are now kept in "+using)
+		}
 		httpx.JSON(w, map[string]any{"dir": in.Dir, "using": using, "people": s.people(using), "later": later})
 	})
 }

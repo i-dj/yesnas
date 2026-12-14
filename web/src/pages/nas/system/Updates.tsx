@@ -41,7 +41,11 @@ export function Updates({ s }: Props) {
     setChecking(false)
   }
   const install = async () => {
-    const ok = await confirm({ title: t`Install ${n} updates?`, desc: (docker ? t`Includes Docker, so all containers will restart briefly. ` : '') + t`Don't shut down while installing. You can follow progress in background tasks.`, confirmText: t`Install` })
+    const ok = await confirm({
+      title: t`Install ${n} updates?`,
+      desc: (docker ? t`Includes Docker, so all containers will restart briefly. ` : '') + t`Don't shut down while installing. You can follow progress in background tasks.`,
+      confirmText: t`Install`,
+    })
     if (ok) void saveSystem('upgrade', {}, t`Installing updates`, { updates: { ...u, running: true } })
   }
   const update = async () => {
@@ -57,7 +61,7 @@ export function Updates({ s }: Props) {
   }
   const auto = (patch: Partial<typeof u>, what: string) => {
     const next = { ...u, ...patch }
-    void saveSystem('auto-update', { check: next.auto, security: next.security }, what, { updates: next })
+    void saveSystem('auto-update', { check: next.auto, security: next.security, all: next.all }, what, { updates: next })
   }
 
   return (
@@ -90,7 +94,8 @@ export function Updates({ s }: Props) {
             {t`What's new`}
           </Button>
         )}
-        {next && r.can && (
+        {/* a check while installing clears the latest version; the button stays until the page refreshes */}
+        {(next || updating || r.installing) && r.can && (
           <Button size="sm" variant="primary" loading={updating || r.installing} onClick={() => void update()}>
             {updating || r.installing ? t`Updating` : t`Update`}
           </Button>
@@ -143,10 +148,26 @@ export function Updates({ s }: Props) {
         </Button>
       </SettingRow>
       <SettingRow title={t`Check for updates automatically`} desc={t`Notifies you when updates are available`}>
-        <Toggle on={u.auto} label={t`Check for updates automatically`} onChange={(v) => auto({ auto: v, security: v && u.security }, v ? t`Automatic update checks turned on` : t`Automatic update checks turned off`)} />
+        <Toggle
+          on={u.auto}
+          label={t`Check for updates automatically`}
+          onChange={(v) => auto({ auto: v, security: v && u.security, all: v && u.all }, v ? t`Automatic update checks turned on` : t`Automatic update checks turned off`)}
+        />
       </SettingRow>
       <SettingRow title={t`Install security patches automatically`} desc={t`Won't restart automatically`}>
-        <Toggle on={u.security} label={t`Install security patches automatically`} onChange={(v) => auto({ security: v, auto: v || u.auto }, v ? t`Automatic security patches turned on` : t`Automatic security patches turned off`)} />
+        <Toggle
+          on={u.security}
+          label={t`Install security patches automatically`}
+          onChange={(v) => auto({ security: v, auto: v || u.auto, all: v && u.all }, v ? t`Automatic security patches turned on` : t`Automatic security patches turned off`)}
+        />
+      </SettingRow>
+      {/* regular updates go through the same automatic installer, so turning this on turns on the two above */}
+      <SettingRow title={t`Install regular updates automatically`} desc={t`Bug fixes and improvements to system software. Won't restart automatically`}>
+        <Toggle
+          on={u.all}
+          label={t`Install regular updates automatically`}
+          onChange={(v) => auto({ all: v, security: v || u.security, auto: v || u.auto }, v ? t`Automatic regular updates turned on` : t`Automatic regular updates turned off`)}
+        />
       </SettingRow>
       {r.can && (
         <SettingRow title={t`Get beta versions`} desc={t`Try new YesNAS features early. They may be less stable`}>
@@ -154,14 +175,20 @@ export function Updates({ s }: Props) {
         </SettingRow>
       )}
 
-      <Dialog open={notes} onClose={() => setNotes(false)} title={t`YesNAS ${next?.version ?? ''}`} desc={next?.publishedAt ? ago(Date.parse(next.publishedAt)) : undefined} footer={<Button variant="primary" onClick={() => setNotes(false)}>{t`Done`}</Button>}>
+      <Dialog
+        open={notes}
+        onClose={() => setNotes(false)}
+        title={t`YesNAS ${next?.version ?? ''}`}
+        desc={next?.publishedAt ? ago(Date.parse(next.publishedAt)) : undefined}
+        footer={<Button variant="primary" onClick={() => setNotes(false)}>{t`Done`}</Button>}
+      >
         <ul className="space-y-2 text-sm leading-6">
           {noteLines(next?.notes ?? '').map((l, i) => (
-              <li key={i} className="flex gap-2">
-                <span aria-hidden="true" className="mt-2.5 size-1 shrink-0 rounded-full bg-sub" />
-                {l}
-              </li>
-            ))}
+            <li key={i} className="flex gap-2">
+              <span aria-hidden="true" className="mt-2.5 size-1 shrink-0 rounded-full bg-sub" />
+              {l}
+            </li>
+          ))}
         </ul>
       </Dialog>
 

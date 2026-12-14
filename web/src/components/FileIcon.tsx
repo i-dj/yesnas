@@ -28,7 +28,15 @@ const TYPES: [RegExp, string, keyof typeof GLYPH | { text: string }][] = [
   [/\.(ya?ml|toml|ini|conf|cfg|cnf|config|env|properties|service|plist|inf|reg|mod)$/i, '#3a7d8c', 'conf'],
   [/\.(txt|log|srt|nfo|lrc)$/i, '#5b6472', 'text'],
 ]
-const BY_KIND = { image: ['#1f8f7a', 'image'], video: ['#6a54c9', 'video'], audio: ['#c04a7c', 'audio'], zip: ['#8a6d1f', 'zip'], doc: ['#5b6472', 'text'], file: ['#5b6472', 'blank'], folder: ['', 'blank'] } as const
+const BY_KIND = {
+  image: ['#1f8f7a', 'image'],
+  video: ['#6a54c9', 'video'],
+  audio: ['#c04a7c', 'audio'],
+  zip: ['#8a6d1f', 'zip'],
+  doc: ['#5b6472', 'text'],
+  file: ['#5b6472', 'blank'],
+  folder: ['', 'blank'],
+} as const
 
 export function FileIcon({ e, className }: { e: { name: string; dir?: boolean; size?: number }; className?: string }) {
   if (e.dir)
@@ -49,7 +57,16 @@ export function FileIcon({ e, className }: { e: { name: string; dir?: boolean; s
       {typeof mark === 'string' ? (
         GLYPH[mark]
       ) : (
-        <text x="16" y={mark.text.length > 2 ? 26.5 : 28} textAnchor="middle" fill="currentColor" stroke="none" fontWeight="700" fontSize={mark.text.length > 2 ? 9.5 : mark.text.length > 1 ? 11 : 15} style={{ fontFamily: 'var(--font-sans)' }}>
+        <text
+          x="16"
+          y={mark.text.length > 2 ? 26.5 : 28}
+          textAnchor="middle"
+          fill="currentColor"
+          stroke="none"
+          fontWeight="700"
+          fontSize={mark.text.length > 2 ? 9.5 : mark.text.length > 1 ? 11 : 15}
+          style={{ fontFamily: 'var(--font-sans)' }}
+        >
           {mark.text}
         </text>
       )}

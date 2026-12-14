@@ -122,6 +122,9 @@ func (m *Manager) mount(ctx context.Context, t *target) (_ string, err error) {
 		return "", err
 	}
 	kind, options := t.fs, "noatime"
+	if t.usb() {
+		options += "," + safe
+	}
 	switch t.fs {
 	case "btrfs", "ext4", "ext3", "xfs", "f2fs":
 	case "ntfs":
@@ -157,6 +160,10 @@ func (m *Manager) mount(ctx context.Context, t *target) (_ string, err error) {
 	m.adopt(dir)
 	return dir, nil
 }
+
+// safe are the mount options a USB drive gets: one brought from elsewhere may carry setuid programs or device files.
+// Built-in pools are left alone: Docker and VMs may keep their data there and need both.
+const safe = "nosuid,nodev"
 
 // adopt gives YesNAS the top folder of a pool made elsewhere, which root owns, so files can be added there.
 // Only that folder: what is already inside keeps its owner and permissions.
@@ -195,6 +202,8 @@ func (m *Manager) AdoptMounted() {
 			if out, _ := exec.CommandContext(ctx, "blkid", "-s", "LABEL", "-o", "value", dev).Output(); strings.TrimSpace(string(out)) == "YesNAS" {
 				err := forget(ctx, filepath.Base(f), dir)
 				slog.Info("storage: unmounted a system partition", "dir", dir, "err", err)
+				cancel()
+				continue
 			}
 			cancel()
 		}

@@ -96,20 +96,7 @@ func (s *Service) setup(ctx context.Context, a App, step func(pct float64)) erro
 			return err
 		}
 	}
-	a.Network = "bridge"
-	host := object{}
-	conf := object{"HostConfig": host, "NetworkingConfig": object{}}
-	a.apply(conf, Form{Restart: "no"})
-	if a.User != "" {
-		conf["User"] = a.User
-	}
-	if len(a.Cmd) > 0 {
-		conf["Cmd"] = a.Cmd
-	}
-	if a.Shm > 0 {
-		host["ShmSize"] = a.Shm
-	}
-	id, err := s.docker.create(ctx, a.Name, conf)
+	id, err := s.docker.create(ctx, a.Name, a.spec())
 	if err != nil {
 		return err
 	}
@@ -125,6 +112,24 @@ func (s *Service) setup(ctx context.Context, a App, step func(pct float64)) erro
 		err = errors.New(t.text())
 	}
 	return err
+}
+
+// spec is the create request for the app.
+func (a App) spec() object {
+	a.Network = "bridge"
+	host := object{}
+	conf := object{"HostConfig": host, "NetworkingConfig": object{}}
+	a.apply(conf, Form{Restart: "no"})
+	if a.User != "" {
+		conf["User"] = a.User
+	}
+	if len(a.Cmd) > 0 {
+		conf["Cmd"] = a.Cmd
+	}
+	if a.Shm > 0 {
+		host["ShmSize"] = a.Shm
+	}
+	return conf
 }
 
 func (s *Service) progress(name string, pct int) {

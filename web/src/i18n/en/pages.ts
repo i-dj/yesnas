@@ -3,6 +3,7 @@ import type { Dict } from '../../lib/i18n'
 /** Files, overview, logs, background tasks, sign-in page */
 export default {
   jobs: (n: number) => (n === 1 ? 'job' : 'jobs'),
+  pools: (n: number) => (n === 1 ? 'pool' : 'pools'),
   '{0} locations': (n: number | string) => `${n} ${String(n) === '1' ? 'location' : 'locations'}`,
   'Kept for 1 year · {0} entries': (n: string) => `Kept for 1 year · ${n} ${n === '1' ? 'entry' : 'entries'}`,
   'Past {0}': (r: string) => (r === '1 year' ? 'Past year' : `Past ${r}`),

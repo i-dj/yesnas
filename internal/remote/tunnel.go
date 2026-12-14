@@ -16,6 +16,7 @@ import (
 	"tailscale.com/envknob"
 	"tailscale.com/tsnet"
 
+	"yesnas/internal/auth"
 	"yesnas/internal/httpx"
 )
 
@@ -154,7 +155,7 @@ func (t *tunnel) run(ctx context.Context) error {
 			http.Redirect(w, r, u+r.URL.RequestURI(), http.StatusTemporaryRedirect)
 			return
 		}
-		t.handler.ServeHTTP(w, r)
+		t.handler.ServeHTTP(w, r.WithContext(auth.FromTailnet(r.Context()))) // peers of this tunnel count as the home network
 	}))
 	defer srv.Close()
 	fail := make(chan error, 2)

@@ -820,4 +820,6 @@ export default {
   'Games and saves': '游戏与存档',
   'An arcade in your browser': '浏览器里的街机厅',
   'Turn your games into playlists playable in browsers on TVs, phones and consoles.': '把自己的游戏做成播放列表，电视、手机和游戏机的浏览器都能玩。',
+  'Can take full control of the NAS': '可完全控制这台 NAS',
+  'Can run any program in a container on your network': '可在容器里运行任意程序并接入你的网络',
 } satisfies Dict

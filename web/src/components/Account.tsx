@@ -1,6 +1,7 @@
 import { cn } from '../lib/cn'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { account, changePassword, post } from '../api/auth'
+import { addPasskey, loadPasskeys, passkeyHere, removePasskey, type Passkey } from '../api/passkey'
 import { loadSharing } from '../api/sharing'
 import { confirm } from '../lib/confirm'
 import { copyText } from '../lib/copy'
@@ -10,7 +11,9 @@ import { toast } from '../lib/toast'
 import { Field, Input } from './form'
 import { ICON } from './icons'
 import { Dialog } from './overlay'
+import { SettingRow } from './Settings'
 import { Button, DialogActions } from './ui'
+import { ago, ymd } from '../lib/format'
 import { t } from '../lib/i18n'
 
 const MIN = 8
@@ -206,6 +209,100 @@ export function TwoDialog({ open, onClose, on }: Props & { on: boolean }) {
         ) : (
           password
         )}
+      </form>
+    </Dialog>
+  )
+}
+
+/** Own passkeys: add one on this device, or remove one */
+export function Passkeys() {
+  const [list, setList] = useState<Passkey[] | null>(null)
+  const [domain, setDomain] = useState('')
+  const [adding, setAdding] = useState(0) // each opening starts the dialog fresh
+  const [shown, setShown] = useState(false)
+  const show = (r: Awaited<ReturnType<typeof loadPasskeys>>) => (setList(r?.list ?? []), setDomain(r?.domain ?? ''))
+  const load = () => loadPasskeys().then(show)
+  useEffect(() => {
+    void loadPasskeys().then(show)
+  }, [])
+  const title = (k: Passkey) => (k.store ? t(k.store) : k.name || t`Passkey`)
+  const remove = async (k: Passkey) => {
+    if (!(await confirm({ title: t`Remove passkey ${title(k)}?`, desc: t`It won't sign in anymore. You can also delete it from the device's passwords.`, confirmText: t`Remove`, danger: true })))
+      return
+    const err = await removePasskey(k.id)
+    if (err) return toast.error(err)
+    toast.ok(t`Passkey removed`)
+    void load()
+  }
+  const here = passkeyHere()
+  const about = here ? t`Sign in with Face ID, a fingerprint or the device passcode, without a password` : t`To add one, open YesNAS through its domain over HTTPS`
+  return (
+    <div className="border-t border-edge first:border-t-0">
+      <SettingRow title={t`Passkeys`} desc={list?.length ? `${t`${list.length} added`} · ${about}` : about}>
+        {here && (
+          <Button size="sm" onClick={() => (setAdding((n) => n + 1), setShown(true))}>
+            {t`Add`}
+          </Button>
+        )}
+      </SettingRow>
+      {!!list?.length && (
+        <ul className="mx-5 mb-3 border-l border-edge pl-3.5">
+          {list.map((k) => (
+            <li key={k.id} className="flex items-center justify-between gap-4 border-t border-edge py-2 first:border-t-0">
+              <div className="min-w-0">
+                <div className="truncate text-[13px]">{title(k)}</div>
+                <div className="truncate text-xs text-sub">
+                  {[k.store && k.name ? t`Added on ${k.name}` : '', ymd(k.created), k.used ? t`Used ${ago(k.used)}` : t`Not used yet`, k.domain !== domain ? k.domain : ''].filter(Boolean).join(' · ')}
+                </div>
+              </div>
+              <button type="button" onClick={() => void remove(k)} className="shrink-0 px-1 text-xs text-sub transition-colors hover:text-ink">
+                {t`Remove`}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <AddPasskey key={adding} open={shown} onClose={() => setShown(false)} onAdded={() => void load()} />
+    </div>
+  )
+}
+
+/** Confirm the password, then the device asks for Face ID, a fingerprint or its passcode */
+function AddPasskey({ open, onClose, onAdded }: Props & { onAdded: () => void }) {
+  const me = useStore(account)?.name ?? ''
+  const [pass, setPass] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const send = async (e: FormEvent) => {
+    e.preventDefault()
+    if (busy) return
+    setBusy(true)
+    const r = await addPasskey(pass)
+    setBusy(false)
+    if (r === null) return
+    if (r) return setErr(r)
+    toast.ok(t`Passkey added`, { desc: t`Next time, choose Sign in with a passkey` })
+    onAdded()
+    onClose()
+  }
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      size="sm"
+      title={t`Add a passkey`}
+      desc={t`Your device will then ask for Face ID, a fingerprint or its passcode.`}
+      footer={
+        <DialogActions onCancel={onClose} form="passkey-form" loading={busy} disabled={!pass}>
+          {t`Next`}
+        </DialogActions>
+      }
+    >
+      <form id="passkey-form" onSubmit={send} className="space-y-5">
+        <Name value={me} />
+        <Field label={t`Password`} error={err}>
+          {(id) => <Input id={id} type="password" value={pass} autoFocus autoComplete="current-password" onChange={(e) => (setPass(e.target.value), setErr(''))} />}
+        </Field>
       </form>
     </Dialog>
   )

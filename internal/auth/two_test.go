@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -29,9 +30,21 @@ func TestTOTP(t *testing.T) {
 }
 
 func TestNear(t *testing.T) {
-	for ip, want := range map[string]bool{"192.168.1.2": true, "::ffff:10.0.0.1": true, "100.100.1.1": true, "::1": true, "fe80::1%eth0": true, "8.8.8.8": false, "2001:db8::1": false, "": false} {
+	for ip, want := range map[string]bool{"192.168.1.2": true, "::ffff:10.0.0.1": true, "100.100.1.1": false, "::1": true, "fe80::1%eth0": true, "8.8.8.8": false, "2001:db8::1": false, "": false} {
 		if near(ip) != want {
 			t.Errorf("%q: %v", ip, !want)
+		}
+	}
+	// a Tailscale address counts only when the request came through the tunnel: the same range is carrier-grade NAT
+	if inside(context.Background(), "100.100.1.1") || !inside(FromTailnet(context.Background()), "100.100.1.1") {
+		t.Error("tailnet trust")
+	}
+}
+
+func TestBucket(t *testing.T) {
+	for ip, want := range map[string]string{"203.0.113.9": "203.0.113.9", "::ffff:10.0.0.1": "10.0.0.1", "2001:db8:1:2:aaaa::1": "2001:db8:1:2::/64", "2001:db8:1:2:bbbb::9": "2001:db8:1:2::/64", "x": "x"} {
+		if got := bucket(ip); got != want {
+			t.Errorf("%q: %q, want %q", ip, got, want)
 		}
 	}
 }

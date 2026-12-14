@@ -21,6 +21,12 @@ const FILE_RIGHT = [t`Files is set to No access in Features, so these folders ca
 const levelName = (_: Feature, l: number) => LEVEL_NAME[l]
 // All are none, read-only, read-write; overview has nothing to change, and the terminal can operate the system directly, so it has no read-only
 const LEVELS: Partial<Record<Feature, number[]>> = { home: [0, 1], terminal: [0, 3] }
+// These reach much further than their names suggest. Apps can't escalate to root, but can still run any program on the network
+const REACH: Partial<Record<Feature, string>> = {
+  terminal: t`Can take full control of the NAS`,
+  system: t`Can take full control of the NAS`,
+  apps: t`Can run any program in a container on your network`,
+}
 
 /** Feature permissions: the level chosen for each feature */
 export function FeatureEditor({ value, onChange, from, admin }: { value: Own; onChange: (v: Own) => void; from?: Access; admin?: boolean }) {
@@ -50,6 +56,7 @@ export function FeatureEditor({ value, onChange, from, admin }: { value: Own; on
                 {from && !inherit && <span title={t`Custom@perm`} className="size-1.5 rounded-full bg-accent" />}
               </div>
               <div className="mt-0.5 text-xs leading-[18px] text-mute">{f.desc}</div>
+              {REACH[f.id] && <div className="text-xs leading-[18px] text-orange-300">{REACH[f.id]}</div>}
             </div>
             {/* One dropdown instead of a row of buttons, so the current choice is clear at a glance */}
             <Select<string>
