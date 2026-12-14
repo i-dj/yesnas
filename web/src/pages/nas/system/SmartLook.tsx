@@ -142,7 +142,7 @@ export function SmartLook() {
               value={a.model}
               onChange={(m) => void change(m)}
               options={MODELS.map((m) => ({ id: m.id, name: m.name, sub: m.mem, hint: size(m.id) }))}
-              className="w-32"
+              className="w-52"
             />
           </SettingRow>
           <SettingRow title={t`Serve to other apps`} desc={<span className="font-mono">{address}</span>}>
