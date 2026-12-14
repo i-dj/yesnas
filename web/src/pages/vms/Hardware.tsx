@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useEdit } from '../../api/access'
 import { loadSharing, sharing } from '../../api/sharing'
-import { loadDisks, loadIsos, vmCall, type Iso, type Vm, type VmDisk, type VmFolder } from '../../api/vms'
+import { loadDisks, loadIsos, vmCall, vmInfo, type Iso, type Vm, type VmDisk, type VmFolder } from '../../api/vms'
 import { Checkbox, Field, Input, Segmented, Select } from '../../components/form'
 import { ICON } from '../../components/icons'
 import { Dialog, Menu } from '../../components/overlay'
@@ -13,11 +13,13 @@ import { disk as size } from '../../lib/format'
 import { useLast } from '../../lib/hooks'
 import { t } from '../../lib/i18n'
 import { useStore } from '../../lib/store'
-import { added, NET, NET_HINT, NET_OPTIONS, SETTLED } from './actions'
+import { added, coreOptions, NET, NET_HINT, NET_OPTIONS, ramOptions, SETTLED } from './actions'
 import { AddDeviceDialog, DEVICE, isPci } from './Devices'
 import { Group, Item, PLAIN } from './Group'
 import { FileSelect } from './FileSelect'
 
+const CHIP = 'M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM10 10h4v4h-4zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3'
+const RAM = 'M4 7h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM7 17v3M12 17v3M17 17v3M7 10v3M11 10v3M15 10v3'
 const DISC = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z'
 const BOOT = [
   { id: 'disk', name: t`Drive first` },
@@ -50,20 +52,23 @@ export type IpTarget = { nic: string; fixed: string }
 export function IpDialog({ vm: v, target, onClose }: { vm: Vm; target: IpTarget | null; onClose: () => void }) {
   const tg = useLast(target)
   const [mode, setMode] = useState<'auto' | 'fixed'>('auto')
+  const [net, setNet] = useState<Vm['net']>('nat')
   const [ip, setIp] = useState('')
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     if (!target) return
     setMode(target.fixed ? 'fixed' : 'auto')
+    setNet(target.nic ? (v.nics.find((n) => n.id === target.nic)?.net ?? 'nat') : v.net)
     setIp(target.fixed || (target.nic ? '' : v.ip))
   }, [target])
-  const bad = mode === 'fixed' && !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip.trim())
+  const lan = net === 'lan'
+  const bad = lan && mode === 'fixed' && !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip.trim())
   return (
     <Dialog
       open={!!target}
       onClose={onClose}
       size="sm"
-      title={t`IP address`}
+      title={t`Network adapter`}
       footer={
         <DialogActions onCancel={onClose} form="vm-ip" disabled={bad} loading={saving}>
           {t`Save`}
@@ -77,27 +82,45 @@ export function IpDialog({ vm: v, target, onClose }: { vm: Vm; target: IpTarget 
           e.preventDefault()
           if (bad || !tg) return
           setSaving(true)
-          const ok = await vmCall(`${v.id}/ip`, { dev: tg.nic, ip: mode === 'fixed' ? ip.trim() : '' }, added(v, t`Saved`))
+          // The first adapter's network can be changed here; the IP can only be set on the local network
+          const moved = !tg.nic && net !== v.net
+          let ok = !moved || (await vmCall(`${v.id}/edit`, { name: v.name, vcpu: v.vcpu, ram: v.ram, net }, lan ? '' : added(v, t`Saved`)))
+          if (ok && lan) ok = await vmCall(`${v.id}/ip`, { dev: tg.nic, ip: mode === 'fixed' ? ip.trim() : '' }, added(v, t`Saved`))
           setSaving(false)
           if (ok) onClose()
         }}
       >
-        <Segmented
-          full
-          label={t`IP address`}
-          value={mode}
-          onChange={setMode}
-          options={[
-            { id: 'auto', name: t`Automatic` },
-            { id: 'fixed', name: t`Manual` },
-          ]}
-        />
-        {mode === 'fixed' ? (
-          <Field label="IP" hint={t`Leave the VM set to get its IP automatically; nothing to change inside it. Pick an IP outside the router's automatic range.`}>
-            {(id) => <Input id={id} value={ip} onChange={(e) => setIp(e.target.value)} inputMode="decimal" autoComplete="off" placeholder={t`e.g. 192.168.1.50`} className="font-mono" />}
+        {!tg?.nic && (
+          <Field label={t`Network`} hint={NET_HINT[net]}>
+            {() => <Segmented full label={t`Network`} value={net} onChange={setNet} options={NET_OPTIONS} />}
           </Field>
+        )}
+        {!lan ? (
+          tg?.nic ? <p className="text-xs leading-5 text-sub">{NET_HINT.nat}</p> : null
         ) : (
-          <p className="text-xs leading-5 text-sub">{t`Assigned by the router.`}</p>
+          <>
+            <Field label={t`IP address`}>
+              {() => (
+                <Segmented
+                  full
+                  label={t`IP address`}
+                  value={mode}
+                  onChange={setMode}
+                  options={[
+                    { id: 'auto', name: t`Automatic` },
+                    { id: 'fixed', name: t`Manual` },
+                  ]}
+                />
+              )}
+            </Field>
+            {mode === 'fixed' ? (
+              <Field label="IP" hint={t`Leave the VM set to get its IP automatically; nothing to change inside it. Pick an IP outside the router's automatic range.`}>
+                {(id) => <Input id={id} value={ip} onChange={(e) => setIp(e.target.value)} inputMode="decimal" autoComplete="off" placeholder={t`e.g. 192.168.1.50`} className="font-mono" />}
+              </Field>
+            ) : (
+              <p className="text-xs leading-5 text-sub">{t`Assigned by the router.`}</p>
+            )}
+          </>
         )}
       </form>
     </Dialog>
@@ -112,6 +135,9 @@ export function Hardware({ vm: v, onIp }: { vm: Vm; onIp: (t: IpTarget) => void 
   const [using, setUsing] = useState<VmFolder | null>(null)
   const off = v.state === 'stopped'
   const still = !SETTLED.includes(v.state)
+  const info = useStore(vmInfo)
+  // CPU and memory are set here too, so every setting is in this one list
+  const set = (p: { vcpu?: number; ram?: number }) => void vmCall(`${v.id}/edit`, { name: v.name, vcpu: v.vcpu, ram: v.ram, net: v.net, ...p }, added(v, t`Saved`))
   const close = () => setAdding('')
   const drop = async (what: string, dev: string, ask?: { title: string; desc: string; confirmText: string }) => {
     if (!ask || (await confirm({ ...ask, danger: true })))
@@ -134,7 +160,9 @@ export function Hardware({ vm: v, onIp }: { vm: Vm; onIp: (t: IpTarget) => void 
     name: t`Network adapter ${i + 2}`,
     sub: [NET[n.net], v.ips?.[n.id] || n.fixed, n.mac],
     locked: false,
-    extra: edit && n.net === 'lan' && <IconButton size="sm" d={ICON.edit} label={t`Set IP for network adapter ${i + 2}`} disabled={still} onClick={() => onIp({ nic: n.id, fixed: n.fixed })} />,
+    extra: null,
+    open: () => onIp({ nic: n.id, fixed: n.fixed }),
+    value: n.net === 'lan' ? n.fixed || t`Automatic` : '',
     drop: () => drop('nic-remove', n.id),
   }))
   const others = [
@@ -162,7 +190,7 @@ export function Hardware({ vm: v, onIp }: { vm: Vm; onIp: (t: IpTarget) => void 
     })),
   ]
   const row = (r: (typeof disks | typeof nics | typeof others)[number]) => (
-    <Item key={r.id} icon={r.icon} name={r.name} sub={r.sub.filter(Boolean).join(' · ')}>
+    <Item key={r.id} icon={r.icon} name={r.name} sub={r.sub.filter(Boolean).join(' · ')} {...('open' in r && { onClick: r.open, value: r.value, disabled: !edit || still })}>
       {r.extra}
       {del && <IconButton size="sm" danger d={ICON.trash} label={t`Remove ${r.name}`} disabled={r.locked || still} onClick={() => void r.drop()} />}
     </Item>
@@ -188,6 +216,12 @@ export function Hardware({ vm: v, onIp }: { vm: Vm; onIp: (t: IpTarget) => void 
           />
         }
       >
+        <Item icon={CHIP} name="CPU" sub="">
+          <Select size="sm" label="CPU" className={PLAIN} disabled={still || !edit} value={String(v.vcpu)} onChange={(n) => set({ vcpu: +n })} options={coreOptions(info, v.vcpu)} />
+        </Item>
+        <Item icon={RAM} name={t`Memory`} sub="">
+          <Select size="sm" label={t`Memory`} className={PLAIN} disabled={still || !edit} value={String(v.ram)} onChange={(n) => set({ ram: +n })} options={ramOptions(info, v.ram)} />
+        </Item>
         <Item icon={ICON.disk} name={t`System drive`} sub={v.dir}>
           <span className="px-2">{v.disk} GB</span>
         </Item>
@@ -195,7 +229,14 @@ export function Hardware({ vm: v, onIp }: { vm: Vm; onIp: (t: IpTarget) => void 
         <Item icon={DISC} name={t`Disc`} sub="">
           <DiscSelect vm={v} />
         </Item>
-        <Item icon={ICON.globe} name={v.nics.length ? t`Network adapter 1` : t`Network adapter`} sub={[NET[v.net], v.net === 'lan' && v.ip, v.mac].filter(Boolean).join(' · ')} />
+        <Item
+          icon={ICON.globe}
+          name={v.nics.length ? t`Network adapter 1` : t`Network adapter`}
+          sub={[NET[v.net], v.mac].join(' · ')}
+          value={v.net === 'lan' ? v.fixed || v.ip || t`Automatic` : ''}
+          disabled={!edit || still}
+          onClick={() => onIp({ nic: '', fixed: v.fixed })}
+        />
         {nics.map(row)}
         <Item icon={ICON.monitor} name={t`Graphics card`} sub={t`Virtual graphics`} />
         {v.kind === 'windows' && <Item icon={ICON.lock} name={t`Security chip`} sub="TPM 2.0" />}

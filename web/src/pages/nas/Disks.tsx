@@ -147,7 +147,7 @@ export function Disks({ layout }: { layout: Layout }) {
             </Button>
           )}
         </CardTitle>
-        <div className="grid grid-cols-3 gap-1.5 border-b border-edge px-5 py-3 sm:grid-cols-5 lg:flex">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-1.5 border-b border-edge px-5 py-3">
           {disks.map((x) => {
             const on = open && x.id === sel
             return (
@@ -158,7 +158,7 @@ export function Disks({ layout }: { layout: Layout }) {
                 aria-pressed={on}
                 title={`${x.bay} · ${x.model} ${size(x.size)}`}
                 className={cn(
-                  'flex h-11 items-center justify-center gap-1.5 rounded-md border whitespace-nowrap transition lg:flex-auto lg:px-1.5',
+                  'flex h-11 items-center justify-center gap-1.5 rounded-md border whitespace-nowrap px-1.5 transition',
                   // Position stays; drives not in the selected storage pool are dimmed
                   !match(x) && 'opacity-30',
                   on ? 'border-ink bg-field' : 'border-edge bg-hover hover:bg-field',

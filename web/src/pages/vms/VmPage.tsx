@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useEdit } from '../../api/access'
 import { loadUsage, vmCall, vmInfo, type Vm, type VmPoint, type VmUsage } from '../../api/vms'
 import { AreaChart, type Series } from '../../components/Chart'
-import { Field, Input, Select } from '../../components/form'
+import { Field, Input } from '../../components/form'
 import { Icon } from '../../components/Icon'
 import { ICON } from '../../components/icons'
 import { Dialog, Menu } from '../../components/overlay'
@@ -15,8 +15,8 @@ import { ago, disk as size, mem, rate } from '../../lib/format'
 import { usePoll } from '../../lib/hooks'
 import { t } from '../../lib/i18n'
 import { useStore } from '../../lib/store'
-import { added, allIps, coreOptions, ipLabel, NET_HINT, NET_OPTIONS, preparing, ramOptions, restart, SETTLED, snapshot, STATE, stop, uptime, vmMenu } from './actions'
-import { Group, Item, PLAIN } from './Group'
+import { allIps, ipLabel, NET, NET_HINT, preparing, ramOptions, restart, SETTLED, snapshot, STATE, stop, uptime, vmMenu } from './actions'
+import { Group, Item } from './Group'
 import { Hardware as HardwareList, IpDialog, type IpTarget } from './Hardware'
 import { Figure, Stage, StateDot } from './VmCard'
 
@@ -81,7 +81,6 @@ const NETWORK: Series<VmPoint>[] = [
   { key: 'down', label: t`Down`, color: C1 },
   { key: 'up', label: t`Up`, color: C2 },
 ]
-const NETS = NET_OPTIONS.map((x) => ({ ...x, sub: NET_HINT[x.id] }))
 
 /** The legend doubles as the current speed */
 const Speeds = ({ now, series }: { now?: VmPoint; series: Series<VmPoint>[] }) => (
@@ -142,10 +141,9 @@ export function VmPage({ vm: v, onConsole }: { vm: Vm; onConsole: () => void }) 
   const [usage, setUsage] = useState<VmUsage | null>(null)
   usePoll(() => loadUsage(v.id).then(setUsage, () => {}), on ? 3000 : 0)
   if (!on && usage) setUsage(null)
-  const set = (p: Partial<Hardware>) => void save(v, p, added(v, t`Saved`))
   const locked = !SETTLED.includes(v.state)
   const up = on && v.startedAt ? t`Running for ${uptime(Date.now() - v.startedAt)}` : ''
-  const shownIp = on ? allIps(v) : (v.net === 'lan' && v.fixed) || '—'
+  const shownIp = on ? allIps(v) || t`Getting IP…` : (v.net === 'lan' && v.fixed) || '—'
   return (
     <main className="page pb-10">
       <a href="#/vm" className="mt-3 -ml-1.5 hidden h-9 items-center gap-1 pr-2 text-[13px] text-sub transition-colors hover:text-ink md:mt-5 md:inline-flex">
@@ -188,14 +186,14 @@ export function VmPage({ vm: v, onConsole }: { vm: Vm; onConsole: () => void }) 
         <div className="grid min-w-0 grid-cols-2 gap-3 sm:gap-4">
           <Tile
             label="CPU"
-            set={<Select size="sm" className={PLAIN} label="CPU" disabled={locked || !edit} value={String(v.vcpu)} onChange={(n) => set({ vcpu: +n })} options={coreOptions(info, v.vcpu)} />}
+            set={<span className="px-2">{t`${v.vcpu} cores`}</span>}
           >
             <Figure text={on ? `${v.cpu} %` : '—'} className="text-2xl leading-8" />
             <UsageChart points={usage?.points} label="CPU" series={CPU} max={100} format={percent} height={52} />
           </Tile>
           <Tile
             label={t`Memory`}
-            set={<Select size="sm" className={PLAIN} label={t`Memory`} disabled={locked || !edit} value={String(v.ram)} onChange={(n) => set({ ram: +n })} options={ramOptions(info, v.ram)} />}
+            set={<span className="px-2">{ramOptions(info, v.ram).find((o) => o.id === String(v.ram))?.name}</span>}
           >
             <Figure text={on ? mem(v.mem) : '—'} className="text-2xl leading-8" />
             <UsageChart points={usage?.points} label={t`Memory`} series={MEM} max={v.ram * 2 ** 20} format={mem} height={52} />
@@ -205,7 +203,7 @@ export function VmPage({ vm: v, onConsole }: { vm: Vm; onConsole: () => void }) 
             <Speeds now={on ? usage?.points.at(-1) : undefined} series={DISK} />
             <UsageChart points={usage?.points} label={t`Disk I/O`} series={DISK} format={speed} height={32} />
           </Tile>
-          <Tile wide label={t`Network`} set={<Select size="sm" className={PLAIN} label={t`Network`} disabled={locked || !edit} value={v.net} onChange={(net) => set({ net })} options={NETS} />}>
+          <Tile wide label={t`Network`} set={<span className="block truncate px-2" title={NET_HINT[v.net]}>{NET[v.net]}</span>}>
             <div className="flex h-8 items-center gap-2">
               <span
                 title={`${ipLabel(v)} ${shownIp}`}
@@ -216,18 +214,6 @@ export function VmPage({ vm: v, onConsole }: { vm: Vm; onConsole: () => void }) 
               >
                 {shownIp.replaceAll(' · ', '\n')}
               </span>
-              {v.net === 'lan' && (
-                <button
-                  type="button"
-                  aria-label={t`Set IP address`}
-                  title={t`Set IP address`}
-                  disabled={locked}
-                  onClick={() => setIp({ nic: '', fixed: v.fixed })}
-                  className="-m-2 shrink-0 p-2 text-mute transition-colors hover:text-ink disabled:opacity-40"
-                >
-                  <Icon d={ICON.edit} size={14} stroke={1.7} />
-                </button>
-              )}
             </div>
             {usage && !usage.net ? <p className="h-5 text-xs leading-5 text-sub">{t`No traffic stats for this network type`}</p> : <Speeds now={usage?.points.at(-1)} series={NETWORK} />}
             <UsageChart points={usage?.net ? usage.points : undefined} label={t`Network`} series={NETWORK} format={speed} height={32} />

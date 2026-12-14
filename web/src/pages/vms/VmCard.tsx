@@ -33,7 +33,7 @@ function Screen({ vm: v, large, onClick }: { vm: Vm; large?: boolean; onClick: (
       className={cn(
         'relative overflow-hidden rounded-lg shadow-2xl ring-1 shadow-black/80 ring-white/15 transition duration-500 ease-soft hover:scale-[1.02]',
         SCREEN_BG,
-        large ? 'w-[74%] sm:w-[66%] lg:h-[84%] lg:w-auto' : 'w-[62%] max-w-[250px] @md:w-[48%]',
+        large ? 'w-[74%] sm:w-[66%] lg:h-[84%] lg:w-auto' : 'w-[62%] max-w-[250px] @md:w-[48%] @2xl:w-[68%] @2xl:max-w-none @5xl:w-[48%]',
         !shown && 'translate-y-2 opacity-0',
       )}
     >
@@ -71,7 +71,7 @@ export function Stage({ vm: v, large, onConsole }: { vm: Vm; large?: boolean; on
     <div
       className={cn(
         'relative flex items-center justify-center overflow-hidden bg-canvas',
-        large ? 'aspect-[16/10] sm:aspect-[16/9] lg:aspect-auto lg:min-h-0 lg:flex-1' : 'aspect-[2/1] @md:aspect-[5/2] @4xl:aspect-auto @4xl:h-full',
+        large ? 'aspect-[16/10] sm:aspect-[16/9] lg:aspect-auto lg:min-h-0 lg:flex-1' : 'aspect-[2/1] @md:aspect-[5/2] @2xl:aspect-auto @2xl:h-full',
       )}
     >
       <div className={cn('absolute inset-0 transition duration-1000', on ? 'brightness-[.8]' : 'opacity-25 brightness-50 saturate-[.35]')} style={{ background: WALL[v.kind] }} />
@@ -149,13 +149,13 @@ export function VmCard({ vm: v, onOpen, onConsole }: { vm: Vm; onOpen: () => voi
   const on = v.state === 'running'
   return (
     <article className="card @container relative min-w-0 cursor-pointer overflow-hidden" onClick={(e) => !(e.target as Element).closest('button, [role=menu]') && onOpen()}>
-      <div className="grid @4xl:min-h-[232px] @4xl:grid-cols-2">
-        <div className="@4xl:order-last">
+      <div className="grid @2xl:min-h-[232px] @2xl:grid-cols-[minmax(25rem,1fr)_minmax(0,1fr)]">
+        <div className="@2xl:order-last">
           <Stage vm={v} onConsole={onConsole} />
         </div>
-        <div className="flex min-w-0 flex-col p-4 @4xl:p-6">
+        <div className="flex min-w-0 flex-col p-4 @2xl:p-6">
           <div className="flex items-center justify-between gap-3">
-            <h3 className="min-w-0 truncate text-lg leading-7 font-semibold tracking-tight @4xl:text-[22px]">
+            <h3 className="min-w-0 truncate text-lg leading-7 font-semibold tracking-tight @2xl:text-[22px]">
               <button type="button" onClick={onOpen}>
                 {v.name}
               </button>
@@ -183,7 +183,7 @@ export function VmCard({ vm: v, onOpen, onConsole }: { vm: Vm; onOpen: () => voi
             <Fact label={t`Uptime`}>{on && v.startedAt ? uptime(Date.now() - v.startedAt) : '—'}</Fact>
             <Fact label={ipLabel(v)}>{on ? allIps(v) : '—'}</Fact>
           </dl>
-          <div className="mt-auto grid grid-cols-3 gap-5 pt-4 @4xl:gap-8">
+          <div className="mt-auto grid grid-cols-3 gap-5 pt-4 @2xl:gap-6 @4xl:gap-8">
             <Metrics vm={v} />
           </div>
         </div>

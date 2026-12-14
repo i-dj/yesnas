@@ -73,6 +73,7 @@ export default {
   'Shutting down': '关机中',
   '{0} {1} hours': '{0} {1} 小时',
   'Internal IP': '内部 IP',
+  'Getting IP…': '正在获取 IP…',
   "Share the NAS's network": '共享 NAS 的网络',
   "Can reach the internet and the NAS. Other devices can't connect to this VM directly.": '可上网和访问 NAS，其他设备无法直接连接此虚拟机',
   'Gets its own IP from the router. Can reach and be reached by this NAS and other devices.': '由路由器分配独立 IP，可与本机 NAS 和其他设备互访',
