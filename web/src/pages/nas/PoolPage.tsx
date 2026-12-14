@@ -126,7 +126,7 @@ export function PoolPage({ pool: p, pools, disks, items, onSpare, onReplace }: {
       </div>
 
       {p.mount && (
-        <div className="mt-8 grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-3">
+        <div className="mt-8 grid grid-cols-2 gap-3 md:gap-4 md:grid-cols-3">
           <Kpi
             title={t`Used`}
             sub={t`${disk(p.size)} total`}
@@ -207,7 +207,7 @@ function GrowthKpi({ root }: { root?: Root }) {
   return (
     <Kpi
       title={t`Growth`}
-      className="max-lg:col-span-2"
+      className="max-md:col-span-2"
       aside={
         root && root.growth.length > 1 && <Segmented size="sm" label={t`Period`} value={days} onChange={setDays} options={root.growth.map((x) => ({ id: String(x.days), name: t`${x.days} days` }))} />
       }
@@ -350,7 +350,7 @@ function Analysis({
 
   return (
     <>
-      <div className={cn('mt-4 grid gap-4', !wide && 'lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]')}>
+      <div className={cn('mt-4 grid gap-4', !wide && 'md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]')}>
         {/* When the right side is taller, center the ring and legend in the remaining height */}
         <Card title={t`Space breakdown`} aside={busy && <Spinner />} className="@container flex flex-col">
           {/* Ring and legend side by side so the card is not much taller than the disk card next to it; the ring goes on top when narrow */}
@@ -376,7 +376,7 @@ function Analysis({
         {hw}
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+      <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         <Card title={t`Added in the last 12 months`} aside={grew && <span className="tabular-nums">{t`${disk(added)} total`}</span>} className="flex flex-col">
           {/* The chart fills the remaining height so its bottom lines up with the card on the right */}
           {grew ? (
@@ -462,8 +462,8 @@ function Analysis({
         </Card>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-        <Card title={t`Usage details`} className={cn(TALL, !files.length && 'lg:col-span-2')}>
+      <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+        <Card title={t`Usage details`} className={cn(TALL, !files.length && 'md:col-span-2')}>
           <div data-keep="space-detail" className={SCROLL}>
             {main()}
           </div>
