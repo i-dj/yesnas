@@ -46,6 +46,7 @@ import (
 	"yesnas/internal/terminal"
 	"yesnas/internal/update"
 	"yesnas/internal/vm"
+	"yesnas/internal/webapps"
 	"yesnas/web"
 )
 
@@ -86,6 +87,10 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 	}
 	prefs := settings.NewStore(db)
 	journal.Prefs = prefs
+	embedded, err := webapps.New(ctx, prefs)
+	if err != nil {
+		return err
+	}
 	alerts, err := notify.New(ctx, prefs)
 	if alerts != nil {
 		alerts.Rec = journal
@@ -132,6 +137,8 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 		return err
 	}
 	manager.Mail = alerts.SendFile
+	embedded.Open, embedded.Jobs = manager.OpenFolder, jobs
+	embedded.ActAs, embedded.Access = login.ActAs, manager.AccessTo
 	safe, err := backup.New(ctx, prefs, share, journal, jobs, hub)
 	if err != nil {
 		return err
@@ -192,7 +199,7 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 	room.Keep = func() []string { return append(machines.Dirs(), cfg.State) }
 	journal.Explain = (&hints.Service{Why: docker.Why}).Explain
 	front := system.NewWeb(prefs, cfg.Addr, cfg.HTTPS)
-	away, err := remote.New(ctx, prefs, journal, filepath.Join(cfg.State, "tunnel"), func() int { return front.Info().HTTPS }, shares.Live())
+	away, err := remote.New(ctx, prefs, journal, filepath.Join(cfg.State, "tunnel"), func() int { return front.Info().HTTPS })
 	if err != nil {
 		return err
 	}
@@ -263,6 +270,7 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 		manager,
 		safe,
 		docker,
+		embedded,
 		terminal.New(docker, journal, prefs),
 		away,
 		machines,

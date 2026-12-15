@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from pathlib import Path
 
 import numpy as np
 
@@ -21,7 +22,7 @@ class OcrModel:
     def __init__(self):
         from rapidocr import RapidOCR
 
-        from .runtime import threads
+        from .runtime import providers, threads
 
         n = threads()
         self.engine = RapidOCR(
@@ -30,8 +31,23 @@ class OcrModel:
                 "EngineConfig.onnxruntime.inter_op_num_threads": 1,
             }
         )
+        if providers()[0] == "OpenVINOExecutionProvider":
+            self._find_on_gpu()
         self.lock = threading.Lock()
         log.info("text recognition model %s loaded", MODEL_ID)
+
+    def _find_on_gpu(self) -> None:
+        """Finding where the text is takes most of the time, and an Intel GPU does it several times faster. Reading it and telling
+        which way up it is stay on the CPU: their input sizes keep changing, and the GPU compiles anew for each."""
+        from .runtime import onnx_session
+
+        try:
+            # rapidocr loads a model on first use and has no setting for OpenVINO, so load it now and give it our session
+            det = self.engine._load_det_model()
+            det.session.session = onnx_session(Path(det.session.session._model_path))
+            log.info("text finding runs on %s", det.session.session.get_providers()[0])
+        except Exception as e:  # noqa: BLE001 —— another version of rapidocr may be built differently; the CPU still works
+            log.warning("text finding stays on the CPU: %s", e)
 
     def read(self, bgr: np.ndarray) -> dict:
         """Read the text in the image: text is the full text ordered top to bottom and left to right, one line per line break; lines carries the confidence of each line"""

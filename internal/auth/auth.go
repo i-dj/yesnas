@@ -161,7 +161,7 @@ func (s *Service) Fresh(ctx context.Context) bool {
 // Require makes every endpoint except login require login first; the web files themselves contain no data and need no blocking.
 func (s *Service) Require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		open := !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == prefix || strings.HasPrefix(r.URL.Path, prefix+"/")
+		open := !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == prefix || strings.HasPrefix(r.URL.Path, prefix+"/") || appCall(r)
 		if !open {
 			got, err := s.session(r)
 			if err != nil {
@@ -178,27 +178,32 @@ func (s *Service) Require(next http.Handler) http.Handler {
 			}
 			// logs written while handling this request carry the operator
 			defer events.Acting(got.name)()
-			ctx := context.WithValue(r.Context(), nameKey{}, got.name)
-			if got.role != Admin {
-				// your own personal folder is always usable; if the file is read-only, it is read-only too
-				data := slices.Clone(got.perm.Data)
-				if PersonalDir != nil {
-					if p := PersonalDir(got.name); p != "" {
-						data = append(data, Folder{Path: p, Write: got.perm.Apps["files"] >= Edit})
-					}
-				}
-				// shared folders you can use are also usable on the web page, with the same read/write access as the share
-				if SharedDirs != nil {
-					for _, f := range SharedDirs(got.name) {
-						data = append(data, Folder{Path: f.Path, Write: f.Write && got.perm.Apps["files"] >= Edit})
-					}
-				}
-				ctx = context.WithValue(ctx, pathKey{}, data)
-			}
-			r = r.WithContext(ctx)
+			r = r.WithContext(scope(r.Context(), got.name, got.role, got.perm))
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// scope puts the user and the folders they can use into the context, for Name, IsAdmin and CheckPath.
+func scope(ctx context.Context, name, role string, perm Perm) context.Context {
+	ctx = context.WithValue(ctx, nameKey{}, name)
+	if role == Admin {
+		return ctx
+	}
+	// your own personal folder is always usable; if the file is read-only, it is read-only too
+	data := slices.Clone(perm.Data)
+	if PersonalDir != nil {
+		if p := PersonalDir(name); p != "" {
+			data = append(data, Folder{Path: p, Write: perm.Apps["files"] >= Edit})
+		}
+	}
+	// shared folders you can use are also usable on the web page, with the same read/write access as the share
+	if SharedDirs != nil {
+		for _, f := range SharedDirs(name) {
+			data = append(data, Folder{Path: f.Path, Write: f.Write && perm.Apps["files"] >= Edit})
+		}
+	}
+	return context.WithValue(ctx, pathKey{}, data)
 }
 
 // who returns the current logged-in username, empty if not logged in.
@@ -532,6 +537,9 @@ func sessionToken(r *http.Request) []byte {
 	sum := sha256.Sum256([]byte(c.Value))
 	return sum[:]
 }
+
+// IsSessionCookie reports whether a cookie is YesNAS's sign-in; the proxy for embedded apps never passes it on
+func IsSessionCookie(name string) bool { return name == cookie || name == tlsCookie }
 
 func cookieName(r *http.Request) string {
 	if r.TLS != nil {

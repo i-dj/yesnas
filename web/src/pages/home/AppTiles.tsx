@@ -75,19 +75,27 @@ export function AppTiles() {
 
   return (
     <>
-      <div className="mt-8 mb-3 flex items-baseline justify-between">
-        <h2 className="text-[15px] font-medium">{t`Shortcuts`}</h2>
-        <button type="button" onClick={() => setEditing((e) => !e)} className="py-1 text-[13px] text-sub hover:text-ink">
-          {editing ? t`Done` : t`Edit`}
-        </button>
-      </div>
+      {/* On a desktop the section has no title: the dashed tile adds, and with all slots used Edit shows on hover */}
+      {(editing || phone) && (
+        <div className="mt-8 mb-3 flex items-baseline justify-between">
+          <h2 className="text-[15px] font-medium">{t`Shortcuts`}</h2>
+          <button type="button" onClick={() => setEditing((e) => !e)} className="py-1 text-[13px] text-sub hover:text-ink">
+            {editing ? t`Done` : t`Edit`}
+          </button>
+        </div>
+      )}
       {editing && (
         <p className="-mt-0.5 mb-3 animate-fade-in text-[13px] text-sub">
           {t`Click to add or remove shortcuts, up to ${MAX_FAV}. ${shown.length} selected.`}
           {full && ` ${t`Remove one to add another.`}`}
         </p>
       )}
-      <div className="space-y-5">
+      <div className={cn('group/sc relative space-y-5', !editing && !phone && 'mt-8')}>
+        {!editing && !phone && full && (
+          <button type="button" onClick={() => setEditing(true)} className="absolute -top-6 right-0 py-0.5 text-xs text-sub opacity-0 transition-opacity group-hover/sc:opacity-100 hover:text-ink focus-visible:opacity-100">
+            {t`Edit`}
+          </button>
+        )}
         {groups.map((g) => (
           <div key={g.name}>
             {g.name && (

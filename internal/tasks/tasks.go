@@ -186,8 +186,18 @@ func (s *Service) BeginProgress(source, name, detail string) (step func(pct floa
 
 // BeginKeyProgress is the same as BeginKey, and can also report progress and change the description, e.g. "Scanned 1,234 / 5,000 files".
 func (s *Service) BeginKeyProgress(source, key, name, detail string) (step func(pct float64, detail string), end func(error)) {
-	id, end := s.begin(source, key, name, detail)
-	return func(pct float64, detail string) {
+	_, step, end = s.beginReport(source, key, name, detail)
+	return step, end
+}
+
+// BeginReport is the same as BeginProgress, and can also change the description; id is the task's number.
+func (s *Service) BeginReport(source, name, detail string) (id int64, step func(pct float64, detail string), end func(error)) {
+	return s.beginReport(source, "", name, detail)
+}
+
+func (s *Service) beginReport(source, key, name, detail string) (id int64, step func(pct float64, detail string), end func(error)) {
+	id, end = s.begin(source, key, name, detail)
+	return id, func(pct float64, detail string) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if i := slices.IndexFunc(s.list, func(t Task) bool { return t.ID == id }); i >= 0 {

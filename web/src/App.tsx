@@ -7,6 +7,7 @@ import { rememberMe } from './api/my'
 import { useLive } from './api/live'
 import { loadMounts } from './api/mounts'
 import { loadSharing } from './api/sharing'
+import { loadWebApps } from './api/webapps'
 import { keepNetwork } from './api/system'
 import { CommandPalette } from './components/CommandPalette'
 import { ConfirmHost } from './components/ConfirmHost'
@@ -35,6 +36,7 @@ const PAGES = {
   logs: lazyPage(() => import('./pages/Logs').then((m) => m.Logs)),
   tasks: lazyPage(() => import('./pages/Tasks').then((m) => m.Tasks)),
   me: lazyPage(() => import('./pages/Me').then((m) => m.Me)),
+  app: lazyPage(() => import('./pages/WebApp').then((m) => m.WebApp)),
 }
 
 const Previews = lazy(() => import('./pages/files/Viewer').then((m) => ({ default: m.Previews })))
@@ -80,7 +82,7 @@ function Main() {
   useStore(zone) // Changing the time zone updates the times on the page
   useEffect(keepNetwork, [])
   // Paths everywhere are shown using stored names
-  useEffect(() => void (loadSharing(), loadMounts()), [])
+  useEffect(() => void (loadSharing(), loadMounts(), loadWebApps()), [])
   const viewing = useStore(previews).length > 0
   // Close everything on sign-out
   useEffect(() => () => previews.set([]), [])

@@ -4,7 +4,7 @@ import { listInside, makeDir, volumeOf, type Inside, type Volume } from '../api/
 import { cn } from '../lib/cn'
 import { disk } from '../lib/format'
 import { toast } from '../lib/toast'
-import { Input } from './form'
+import { Input, Select } from './form'
 import { Icon } from './Icon'
 import { ICON } from './icons'
 import { Dialog } from './overlay'
@@ -13,6 +13,7 @@ import { t } from '../lib/i18n'
 
 /**
  * Choose a host directory: storage volumes on the left, step-by-step folder browsing on the right, with in-place folder creation. Files are listed too, to help recognize folders, but can't be chosen.
+ * browse: lists folders this way instead of from the storage volumes; only for reading from a folder, so no new ones can be created.
  * check: returns the reason the current directory can't be chosen. ext: switches to choosing a file, listing only these extensions (comma-separated); one click selects.
  */
 export function PathPicker({
@@ -25,8 +26,10 @@ export function PathPicker({
   onPick,
   title = t`Choose folder`,
   note,
+  browse,
 }: {
   ext?: string
+  browse?: (path: string, all: boolean) => Promise<Inside>
   note?: string
   vols: Volume[]
   open: boolean
@@ -55,7 +58,7 @@ export function PathPicker({
     if (!open || !path) return
     let live = true
     setHere(null)
-    listInside(path, ext, all).then(
+    ;(browse ? browse(path, all) : listInside(path, ext, all)).then(
       (r) => live && setHere(r),
       () => live && (volumeOf(path, vols)?.path === path ? setHere({ dirs: [], files: [], more: 0 }) : setPath(path.slice(0, path.lastIndexOf('/')))),
     )
@@ -135,6 +138,10 @@ export function PathPicker({
 
         <div className="flex min-h-0 min-w-0 flex-col">
           <div className="flex h-11 shrink-0 items-center gap-2 border-b border-edge px-3 text-[13px] whitespace-nowrap">
+            {browse && vols.length > 1 && (
+              // the list of storages on the left doesn't fit on a phone
+              <Select label={t`Volumes`} size="sm" className="w-32 shrink-0 sm:hidden" value={vol?.path ?? ''} onChange={setPath} options={vols.map((v) => ({ id: v.path, name: v.name }))} />
+            )}
             <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
               <button type="button" onClick={() => vol && setPath(vol.path)} className="rounded px-1.5 py-1 text-sub transition-colors hover:bg-tint/[0.06] hover:text-ink">
                 {vol?.name ?? path}
@@ -162,7 +169,7 @@ export function PathPicker({
             >
               <Icon d={ICON.eye} size={14} stroke={1.8} />
             </button>
-            {!ext && (
+            {!ext && !browse && (
               <Button size="sm" variant="ghost" icon={ICON.plus} className="shrink-0" onClick={() => setMk('')}>
                 {t`New folder`}
               </Button>
@@ -232,7 +239,7 @@ export function PathPicker({
               <li className="flex h-full flex-col items-center justify-center gap-1 py-10 text-center">
                 <Icon d={ICON.folder} size={22} stroke={1.5} className="text-mute" />
                 <span className="mt-1 text-[13px] text-sub">{ext ? t`No usable files here` : t`This folder is empty`}</span>
-                {!ext && <span className="text-xs text-mute">{t`Choose this folder, or create a new one`}</span>}
+                {!ext && !browse && <span className="text-xs text-mute">{t`Choose this folder, or create a new one`}</span>}
               </li>
             )}
           </ul>

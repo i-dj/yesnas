@@ -28,7 +28,6 @@ const myKey = "my"
 type My struct {
 	store *settings.Store
 	site  string // https://go.yesnas.com
-	on    bool   // whether it is on when never set
 	inner func() string
 	outer func() string
 	wake  chan struct{}
@@ -58,8 +57,8 @@ type Tag struct {
 	OK   bool   `json:"ok,omitempty"` // a report has succeeded; the boot console uses it to show go.yesnas.com
 }
 
-func newMy(ctx context.Context, p *settings.Store, on bool) (*My, error) {
-	m := &My{store: p, site: cmp.Or(os.Getenv("YESNAS_MY"), "https://go.yesnas.com"), on: on, wake: make(chan struct{}, 1)}
+func newMy(ctx context.Context, p *settings.Store) (*My, error) {
+	m := &My{store: p, site: cmp.Or(os.Getenv("YESNAS_MY"), "https://go.yesnas.com"), wake: make(chan struct{}, 1)}
 	if err := p.Load(ctx, myKey, &m.cfg); err != nil {
 		return nil, err
 	}
@@ -87,10 +86,11 @@ func myTag(id string) string {
 }
 
 func (m *My) enabled() bool {
+	// on unless turned off in the settings, so a new NAS can be found at go.yesnas.com right away
 	if m.cfg.On != nil {
 		return *m.cfg.On
 	}
-	return m.on
+	return true
 }
 
 func (m *My) view() MyView {

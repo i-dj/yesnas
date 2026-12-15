@@ -24,12 +24,15 @@ type counters struct {
 	busy, total      uint64 // CPU time slices
 	rx, tx           uint64 // bytes
 	sectRead, sectWr uint64
+	slept            uint64 // ms the graphics processor spent asleep
+	gpu              bool   // slept was read
 }
 
 // Reader reads /proc and /sys directly. Files stay open and buffers are reused, so once running steadily each sample allocates almost no memory.
 type Reader struct {
 	root                       string
 	stat, mem, net, disk, temp *procFile
+	rc6                        *procFile // milliseconds the graphics processor has slept
 
 	nics, disks map[string]struct{} // count only physical devices, to avoid double counting with bridges and LVM
 	prev        counters
@@ -47,6 +50,7 @@ func NewReader(root string) *Reader {
 		root: root,
 		stat: proc("stat"), mem: proc("meminfo"), net: proc("net/dev"), disk: proc("diskstats"),
 		temp: &procFile{path: cpuTempPath(root)},
+		rc6:  &procFile{path: gpuSleepPath(root)},
 	}
 }
 
@@ -63,6 +67,9 @@ func (r *Reader) Read(now time.Time) (s Sample, ok bool) {
 	cur.rx, cur.tx = parseNet(r.net.read(), r.nics)
 	diskNow := map[string]uint64{}
 	cur.sectRead, cur.sectWr = parseDisk(r.disk.read(), r.disks, diskNow)
+	if b := bytes.TrimSpace(r.rc6.read()); len(b) > 0 {
+		cur.slept, cur.gpu = parseUint(b), true
+	}
 	diskPrev := r.perDisk
 	r.perDisk = diskNow
 
@@ -82,6 +89,11 @@ func (r *Reader) Read(now time.Time) (s Sample, ok bool) {
 		Read:  round(rate(cur.sectRead, prev.sectRead)*sectorSize/bytesPerMB, 2),
 		Write: round(rate(cur.sectWr, prev.sectWr)*sectorSize/bytesPerMB, 2),
 		Temp:  round(float64(parseUint(bytes.TrimSpace(r.temp.read())))/milliCelsius, 0),
+	}
+	// the time it was not asleep is the time it was busy; a counter that went backwards has started over
+	if cur.gpu && prev.gpu && cur.slept >= prev.slept {
+		busy := round(max(0, min(100, 100*(1-float64(cur.slept-prev.slept)/(secs*1000)))), 1)
+		s.GPU = &busy
 	}
 	// Some network interfaces update their counters only every 1.024 seconds, so every 40-odd seconds one sample sees no change though traffic never stopped.
 	// When there is no change the first time, reuse the last speed; only two unchanged samples in a row mean there is really no traffic.
@@ -146,6 +158,18 @@ func cpuTempPath(root string) string {
 		name, _ := os.ReadFile(filepath.Join(d, "name"))
 		if slices.Contains([]string{"coretemp", "k10temp", "zenpower", "cpu_thermal"}, strings.TrimSpace(string(name))) {
 			return filepath.Join(d, "temp1_input")
+		}
+	}
+	return ""
+}
+
+// gpuSleepPath finds the sleep counter of an Intel graphics processor, which anyone may read, unlike its usage counters.
+// Empty when there is none, or when sleeping is turned off and the counter would never move.
+func gpuSleepPath(root string) string {
+	paths, _ := filepath.Glob(filepath.Join(root, "sys/class/drm/card*/gt/gt0/rc6_residency_ms"))
+	for _, p := range paths {
+		if on, _ := os.ReadFile(filepath.Join(filepath.Dir(p), "rc6_enable")); strings.TrimSpace(string(on)) != "0" {
+			return p
 		}
 	}
 	return ""

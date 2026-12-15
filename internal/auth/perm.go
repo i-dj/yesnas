@@ -166,7 +166,7 @@ var areas = map[string]string{
 }
 
 // visible to everyone after login: status and icons on the overview
-var public = map[string]bool{"host": true, "metrics": true, "stream": true, "icon": true, "volumes": true}
+var public = map[string]bool{"host": true, "metrics": true, "stream": true, "icon": true, "volumes": true, "webapps": true}
 
 // when the last path segment is one of these, it counts as delete
 var deleting = map[string]bool{"delete": true, "remove": true, "prune": true, "purge": true, "trash": true, "format": true, "wipe": true, "unsnap": true, "disk-remove": true, "nic-remove": true, "folder-remove": true, "reboot": true, "shutdown": true, "retention": true}
@@ -178,6 +178,10 @@ func need(r *http.Request) (area string, level int, ok bool) {
 	read := r.Method == http.MethodGet || r.Method == http.MethodHead
 	if public[first] && read || first == "sharing" && read {
 		return "", None, true
+	}
+	// copying a folder into an embedded app only reads it; which folders is checked there
+	if first == "webapps" && len(parts) == 3 && last == "import" && r.Method == http.MethodPost {
+		return "files", View, true
 	}
 	area = areas[first]
 	switch {

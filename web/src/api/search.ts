@@ -35,6 +35,8 @@ export type Ai = {
   memory: number
   done: number
   left: number
+  /** Items recognized a minute lately, 0 when not known */
+  pace: number
   files: number
 }
 

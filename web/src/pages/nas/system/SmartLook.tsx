@@ -12,6 +12,7 @@ import { copyText } from '../../../lib/copy'
 import { useMinute, usePoll } from '../../../lib/hooks'
 import { useStore } from '../../../lib/store'
 import { locale, t } from '../../../lib/i18n'
+import { leftText } from '../../../api/tasks'
 
 // need is the memory seen (MB): a machine with 8 GB has about 7 GB after subtracting the GPU's share
 const MODELS = [
@@ -66,7 +67,10 @@ export function SmartLook() {
           : t`Preparing to download model`
     if (a.off) return t`Paused`
     if (a.left && a.hold) return t`${a.hold}, ${n(a.left)} left`
-    return a.left ? t`Recognizing, ${n(a.left)} left` : t`${n(a.done)} photos and videos recognized`
+    if (!a.left) return t`${n(a.done)} photos and videos recognized`
+    const count = t`Recognizing, ${n(a.left)} left`
+    if (a.pace < 1) return count
+    return t`${count} · ${Math.round(a.pace)} a minute, ${leftText({ left: (a.left / a.pace) * 60 })} to go`
   }
   const address = a?.port ? `http://${location.hostname}:${a.port}` : ''
   const card = d?.card === 'nvidia' ? 'NVIDIA' : 'Intel'

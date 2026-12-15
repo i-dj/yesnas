@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { events } from '../api/live'
 import { request } from '../lib/http'
 import type { SysEvent } from '../api/types'
-import { SearchInput, Segmented, Select } from '../components/form'
+import { MultiSegmented, SearchInput, Segmented, Select } from '../components/form'
 import { Icon } from '../components/Icon'
 import { ICON } from '../components/icons'
 import { Highlight } from '../components/LogView'
@@ -42,7 +42,8 @@ export function Logs() {
   const newest = useStore(events)?.[0]?.id ?? 0
   const [q, setQ] = useState('')
   const [text, setText] = useState('')
-  const [level, setLevel] = useState<'all' | Level>('all')
+  // Empty means every level; opened from Overview with ?level=warn,error
+  const [level, setLevel] = useState<Level[]>(() => (new URLSearchParams(location.hash.split('?')[1] ?? '').get('level') ?? '').split(',').filter((x): x is Level => x in LEVEL))
   const [source, setSource] = useState('all')
   const [actor, setActor] = useState(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('actor') ?? 'all')
   const [live, setLive] = useState(true)
@@ -62,7 +63,7 @@ export function Logs() {
 
   const query = new URLSearchParams({
     ...(text && { q: text }),
-    ...(level !== 'all' && { level }),
+    ...(level.length > 0 && { level: level.join(',') }),
     ...(source !== 'all' && { source }),
     ...(actor !== 'all' && { actor }),
     ...(span && { from: String(span.from), to: String(span.to) }),
@@ -158,7 +159,7 @@ export function Logs() {
     }
   }
 
-  const filtered = q || level !== 'all' || source !== 'all' || actor !== 'all' || !!span
+  const filtered = q || level.length > 0 || source !== 'all' || actor !== 'all' || !!span
   const all = stats.days.reduce((a, d) => a + d.info + d.ok + d.warn + d.error, 0)
   const rows = page?.list ?? []
   const total = page?.total ?? 0
@@ -180,7 +181,7 @@ export function Logs() {
       </PageHead>
       <SystemTabs at="logs" />
 
-      <Activity stats={stats} span={span} onPick={(s, l) => (setSpan(s), setLevel(l))} />
+      <Activity stats={stats} span={span} onPick={(s, l) => (setSpan(s), setLevel(l === 'all' ? [] : [l]))} />
 
       <section className="card mt-8">
         <CardTitle title={t`Events`} meta={filtered ? t`${total.toLocaleString(locale) + plus} matching` : undefined}>
@@ -191,13 +192,13 @@ export function Logs() {
         </CardTitle>
         <div className="flex flex-wrap items-center gap-2.5 border-b border-edge px-5 py-3">
           <SearchInput value={q} onChange={setQ} placeholder={t`Search`} className="min-w-[200px] flex-1 sm:max-w-xs" />
-          <Segmented
+          <MultiSegmented
             size="sm"
             label={t`Level`}
             value={level}
             onChange={setLevel}
+            all={t`All`}
             options={[
-              { id: 'all', name: t`All` },
               { id: 'info', name: t`Info` },
               { id: 'ok', name: t`Success` },
               { id: 'warn', name: t`Warning` },
@@ -229,7 +230,7 @@ export function Logs() {
             </span>
           )}
           {filtered && (
-            <Button size="sm" variant="ghost" onClick={() => (setQ(''), setLevel('all'), setSource('all'), setActor('all'), setSpan(null))}>
+            <Button size="sm" variant="ghost" onClick={() => (setQ(''), setLevel([]), setSource('all'), setActor('all'), setSpan(null))}>
               {t`Clear filters`}
             </Button>
           )}

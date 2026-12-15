@@ -16,7 +16,7 @@ func TestClone(t *testing.T) {
 	os.WriteFile(from+"/sub/x.sh", []byte("hello"), 0o755)
 	os.Symlink("sub/x.sh", from+"/link")
 	n := 0
-	if err := clone(from, dir+"/b", nil, func(k int) { n += k }); err != nil {
+	if err := clone(from, dir+"/b", nil, nil, func(k int) { n += k }); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(dir + "/b/link")

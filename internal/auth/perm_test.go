@@ -24,6 +24,9 @@ func TestAllow(t *testing.T) {
 		{"GET", "/api/v1/events?actor=Zoë", "192.168.1.5:1", viewer, true},
 		{"GET", "/api/v1/events", "192.168.1.5:1", viewer, false},
 		{"GET", "/api/v1/files", "8.8.8.8:1", viewer, false},
+		{"POST", "/api/v1/webapps/photos/import", "192.168.1.5:1", viewer, true},
+		{"POST", "/api/v1/webapps/photos/import", "192.168.1.5:1", session{perm: Perm{Apps: map[string]int{"home": View}}}, false},
+		{"PUT", "/api/v1/webapps", "192.168.1.5:1", viewer, false},
 		{"POST", "/api/v1/users", "8.8.8.8:1", session{role: Admin, perm: Perm{Remote: true}}, true},
 		{"POST", "/api/v1/users", "8.8.8.8:1", session{role: Admin}, false},
 	} {

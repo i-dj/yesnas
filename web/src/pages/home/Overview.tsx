@@ -11,8 +11,6 @@ import { disk, dur } from '../../lib/format'
 import { useSelect, useStore } from '../../lib/store'
 import { locale, t } from '../../lib/i18n'
 
-const NUM = 'mt-1.5 font-mono text-[20px] leading-tight font-light tracking-tight @min-[560px]:mt-2 @min-[560px]:text-[26px] @min-[860px]:text-[30px]'
-
 function greeting() {
   const h = new Date().getHours()
   if (h < 5) return t`It's late`
@@ -120,27 +118,6 @@ export function Overview() {
           ))}
       </section>
 
-      {/* System details: always one row however narrow */}
-      <section aria-label={t`System details`} className="md:card @container mt-5 overflow-hidden max-md:hidden">
-        <div className="flex justify-between whitespace-nowrap @min-[560px]:grid @min-[560px]:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.3fr)] @min-[560px]:px-0 @min-[860px]:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.6fr)]">
-          {stats.map((s) => (
-            <a
-              key={s.label}
-              href={s.href}
-              className={cn('block transition-colors max-md:active:opacity-50 md:flex-auto md:px-1.5 md:py-3', 'hover:bg-hover @min-[560px]:px-[18px] @min-[560px]:py-5 @min-[860px]:px-[22px]')}
-            >
-              <div className="text-[11px] text-sub @min-[560px]:text-xs">{s.label}</div>
-              <div className={NUM}>
-                {s.value}
-                <span className="block font-sans text-[11px] leading-5 font-normal tracking-normal text-sub @min-[560px]:text-xs @min-[860px]:ml-1.5 @min-[860px]:inline @min-[860px]:text-[13px]">
-                  {s.unit}
-                  {s.unit && s.more && <span className="hidden @min-[560px]:inline">{s.more}</span>}
-                </span>
-              </div>
-            </a>
-          ))}
-        </div>
-      </section>
     </>
   )
 }

@@ -50,8 +50,10 @@ export async function paste(dir: string) {
   if (!c) return
   clipboard.set(null)
   const move = c.move
-  const r = await act<{ later: boolean }>(c.move ? 'move' : 'copy', { paths: c.paths, path: dir })
-  if (!r) clipboard.set((now) => now ?? c)
+  const r = await act<{ later: boolean; left?: string[] }>(c.move ? 'move' : 'copy', { paths: c.paths, path: dir })
+  if (!r) return clipboard.set((now) => now ?? c)
+  const skipped = r.left?.length
+  if (skipped) toast.warn(t`Copied, except ${skipped} files that couldn't be read`, { desc: r.left!.slice(0, 5).join(', '), duration: 10000 })
   else if (r.later) toast(move ? t`Moving…` : t`Copying…`, { desc: t`Running in the background. See progress in Tasks` })
   else toast.ok(move ? t`Moved ${c.paths.length} items` : t`Copied ${c.paths.length} items`)
 }

@@ -370,6 +370,7 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 		Memory int                `json:"memory"` // memory of this machine, MB
 		Done   int                `json:"done"`
 		Left   int                `json:"left"`
+		Pace   float64            `json:"pace"` // items a minute lately, 0 when not known
 		Files  int                `json:"files"`
 	}{State: "none", Model: p.Model, Off: p.Off, When: p.When, Hold: s.hold(), Models: catalog, Memory: total()}
 	s.mu.Lock()
@@ -415,6 +416,7 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mu.Lock()
+	out.Pace = s.pace
 	short := s.short
 	s.mu.Unlock()
 	if out.Hold == "" && short > 0 && out.State == "on" {

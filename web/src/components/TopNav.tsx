@@ -1,33 +1,36 @@
 import { useCan, type Need } from '../api/access'
 import { Tidy } from '../api/place'
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { account, signOut } from '../api/auth'
 import { home } from '../api/files'
 import { host, tasks } from '../api/live'
 import { uploading } from '../api/upload'
-import { isRunning, useRunning } from '../api/tasks'
+import { isRunning, leftText, useRunning } from '../api/tasks'
 import { appById, type AppId } from '../lib/apps'
 import { cn } from '../lib/cn'
 import { confirm } from '../lib/confirm'
 import { openPalette } from '../lib/palette'
 import { navigate, useQueryParam, type Route } from '../lib/router'
 import { useStore } from '../lib/store'
+import { appHref, webApps } from '../api/webapps'
 import { toast } from '../lib/toast'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
 import { ICON } from './icons'
 import { Popover, SideMenu } from './overlay'
+import { FROSTED, PanelHead, Rule } from './PanelHead'
 import { PrefRows } from './Prefs'
 import { pctText, TaskBar } from './TaskBar'
 import { pausedText, TaskPause } from './TaskControls'
-import { Kbd } from './ui'
+import { UsageChip } from './UsageChip'
 import { t } from '../lib/i18n'
 
 /** The three pages under Storage; other nas pages are each a top-level nav item */
 const STORAGE = ['pools', 'disks', 'shares', 'backup', 'snaps']
 
 /** Top bar primary nav; tab tells apart the items within one page */
-const LINKS: { name: string; href: string; route: Route; tab?: string; icon: string; need?: Need }[] = [
+type Link = { name: string; href: string; route: Route; tab?: string; icon: string; need?: Need; app?: string }
+const LINKS: Link[] = [
   { name: t`Overview`, href: '#/', route: 'home', icon: 'M4 11l8-7 8 7v9h-5.5v-6h-5v6H4z', need: 'home' },
   { name: t`Storage`, href: '#/nas', route: 'nas', tab: 'storage', icon: appById('nas').icon, need: 'storage' },
   { name: t`Files`, href: '#/files', route: 'files', icon: appById('files').icon, need: 'files' },
@@ -37,6 +40,18 @@ const LINKS: { name: string; href: string; route: Route; tab?: string; icon: str
   { name: t`System`, href: '#/tasks', route: 'nas', tab: 'system', icon: appById('settings').icon, need: 'system' },
 ]
 
+/** Picture frame, for apps embedded in YesNAS (Photos) */
+const APP_ICON = 'M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 16l4.5-4.5 4 4 2.5-2.5L20 18M15.5 9.5h.01'
+
+/** The nav items, with the embedded apps (internal/webapps) right after Files */
+function useLinks(): Link[] {
+  const apps = useStore(webApps)
+  if (!apps.length) return LINKS
+  const at = LINKS.findIndex((l) => l.route === 'files') + 1
+  const extra = apps.map((a): Link => ({ name: a.name, href: appHref(a.id), route: 'app', icon: APP_ICON, app: a.id }))
+  return [...LINKS.slice(0, at), ...extra, ...LINKS.slice(at)]
+}
+
 /** Which item is current */
 function useCurrent(route: Route) {
   const tab = useQueryParam('tab')
@@ -44,7 +59,11 @@ function useCurrent(route: Route) {
   const inSystem = route === 'tasks' || route === 'logs'
   const at = inSystem ? 'nas' : route
   const group = inSystem ? 'system' : route !== 'nas' ? undefined : !tab || STORAGE.includes(tab) ? 'storage' : ['users', 'engine'].includes(tab) ? 'system' : tab
-  return (l: (typeof LINKS)[number]) => l.route === at && l.tab === group
+  if (route === 'app') {
+    const id = window.location.hash.replace(/^#\/?app\//, '').split(/[/?]/)[0]
+    return (l: Link) => l.app === id
+  }
+  return (l: Link) => l.route === at && l.tab === group
 }
 
 const TOOLS: { name: string; id: AppId }[] = [
@@ -62,6 +81,7 @@ const leave = async () => {
 /** Mobile menu: destinations on top, tools and account at the bottom within thumb reach */
 function MobileMenu({ route, me, avatar, open, onClose }: { route: Route; me: string; avatar?: string; open: boolean; onClose: () => void }) {
   const current = useCurrent(route)
+  const links = useLinks()
   const can = useCan()
   const h = useStore(host)
   const dot = can('system') && h?.update ? (h.required ? 'bg-orange-300' : 'bg-accent') : ''
@@ -76,7 +96,7 @@ function MobileMenu({ route, me, avatar, open, onClose }: { route: Route; me: st
         </span>
       </a>
       <nav aria-label={t`Main navigation`} className="px-3 py-3">
-        {LINKS.filter((l) => can(l.need)).map((l) => {
+        {links.filter((l) => can(l.need)).map((l) => {
           const on = current(l)
           return (
             <a
@@ -143,6 +163,7 @@ export function TopNav({ route }: { route: Route }) {
   const h = useStore(host)
   const version = h?.version
   const current = useCurrent(route)
+  const links = useLinks()
   const can = useCan()
   const update = can('system') ? h?.update : '' // only tell those who can manage the system
   const [menu, setMenu] = useState(false)
@@ -179,7 +200,7 @@ export function TopNav({ route }: { route: Route }) {
         </div>
 
         <nav aria-label={t`Main navigation`} className="invisible flex min-w-0 items-center overflow-x-auto lg:gap-1 [scrollbar-width:none] md:visible">
-          {LINKS.filter((l) => can(l.need)).map((l) => {
+          {links.filter((l) => can(l.need)).map((l) => {
             const on = current(l)
             return (
               <a
@@ -202,13 +223,12 @@ export function TopNav({ route }: { route: Route }) {
             type="button"
             onClick={openPalette}
             aria-label={t`Search (⌘K)`}
-            className="group flex h-8 items-center gap-2 rounded-md px-2 text-nav-sub transition-colors hover:bg-nav-chip hover:text-nav-fg max-md:size-9 max-md:justify-center max-md:rounded-[10px] max-md:bg-card max-md:px-0 max-md:text-nav-fg max-md:active:opacity-60"
+            title={t`Search (⌘K)`}
+            className="group flex size-8 shrink-0 items-center justify-center rounded-md text-nav-sub transition-colors hover:bg-nav-chip hover:text-nav-fg max-md:size-9 max-md:rounded-[10px] max-md:bg-card max-md:text-nav-fg max-md:active:opacity-60"
           >
             <Icon d={ICON.search} size={16} stroke={1.8} className="max-md:size-[19px] max-md:[stroke-width:1.7]" />
-            <span className="hidden xl:flex">
-              <Kbd>⌘K</Kbd>
-            </span>
           </button>
+          <UsageChip />
           <TaskChip />
           <button type="button" aria-label={t`Open menu`} onClick={() => setMenu(true)} className="ml-2 rounded-full active:opacity-60 md:hidden">
             <Avatar value={acc?.avatar} name={me} className="size-9 text-sm" />
@@ -242,9 +262,9 @@ function AccountMenu({ me, avatar }: { me: string; avatar?: string }) {
       </button>
       <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} align="end" width={232}>
         <div role="menu" aria-label={t`Account and system menu`}>
-          <button type="button" role="menuitem" className={item} onClick={() => (setOpen(false), navigate('#/me'))}>
-            <Icon d={ICON.user} size={15} stroke={1.7} className="text-sub" />
-            <span className="flex-1 truncate">{me}</span>
+          <button type="button" role="menuitem" className={cn(item, 'h-11')} onClick={() => (setOpen(false), navigate('#/me'))}>
+            <Avatar value={avatar} name={me} className="size-7 text-xs" />
+            <span className="flex-1 truncate text-sm font-medium">{me}</span>
           </button>
           <div className="my-1 h-px bg-edge" />
           <PrefRows />
@@ -259,7 +279,12 @@ function AccountMenu({ me, avatar }: { me: string; avatar?: string }) {
   )
 }
 
-/** Background tasks: count badge + popover list */
+// a ticked box above an empty one, each with its line
+const CHECK = 'M3.5 7l1.8 1.8L9 5.2M4 14.5h4.5V19H4zM12.5 7h8M12.5 16.8h8'
+/** What a task is about, by where it comes from */
+const TASK_ICON: Record<string, string> = { Files: ICON.folder, Upload: ICON.upload, 'Smart recognition': ICON.image, Containers: ICON.box, Storage: ICON.disk, Backup: ICON.clock }
+
+/** Background tasks: an icon with the number running + popover list */
 function TaskChip() {
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
@@ -274,28 +299,17 @@ function TaskChip() {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-label={t`${going} background tasks running`}
-        className={cn(
-          'flex h-7 items-center gap-1.5 rounded-md bg-nav-chip px-2.5 font-mono text-xs transition-colors hover:bg-nav-btn max-md:h-11 max-md:bg-transparent! max-md:text-[13px]',
-          open && 'bg-nav-btn',
-          !going && 'max-md:hidden',
-        )}
+        className={cn('relative flex size-8 shrink-0 items-center justify-center rounded-md text-nav-sub transition-colors hover:bg-nav-chip hover:text-nav-fg max-md:size-9 max-md:rounded-[10px] max-md:bg-card max-md:text-nav-fg', open && 'bg-nav-chip text-nav-fg', !going && 'max-md:hidden')}
       >
-        <span className={cn('size-1.5 rounded-full', going ? 'animate-pulse bg-accent' : 'bg-nav-sub')} />
-        {going}
+        <Icon d={CHECK} size={18} stroke={1.6} className="max-md:size-[19px]" />
+        {going > 0 && <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 font-mono text-[10px] leading-none text-white">{going}</span>}
       </button>
-      <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} width={360} className="p-0">
-        <div className="flex items-center justify-between border-b border-edge px-4 py-3">
-          <span className="text-sm font-semibold">{t`Background tasks`}</span>
-          <span className="font-mono text-xs text-sub">{t`${going} running`}</span>
-        </div>
-        <div className="max-h-[360px] overflow-y-auto py-1">
+      <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} width={340} grow className={FROSTED}>
+        <PanelHead title={t`Background tasks`} href={can('system') ? '#/tasks' : undefined} label={t`View all`} onClose={() => setOpen(false)} />
+        <Rule />
+        <div className="max-h-[360px] overflow-y-auto [scrollbar-width:thin]">
           <TaskRows />
         </div>
-        {can('system') && (
-          <a href="#/tasks" onClick={() => setOpen(false)} className="block border-t border-edge px-4 py-2.5 text-center text-[13px] text-sub hover:text-ink">
-            {t`View all`}
-          </a>
-        )}
       </Popover>
     </>
   )
@@ -307,17 +321,28 @@ function TaskRows() {
   const can = useCan()
   const rows = useStore(tasks)?.filter(isRunning) ?? []
   if (!rows.length) return <p className="px-4 py-8 text-center text-sm text-sub">{t`No tasks in progress`}</p>
-  return rows.map((t) => (
-    <div key={t.id} className="px-4 py-2.5">
-      <div className="flex items-center gap-1">
-        <span className="min-w-0 flex-1 truncate text-[13px]">{t.name}</span>
-        <span className="shrink-0 font-mono text-[11px] text-sub">{pctText(t)}</span>
-        <span className="-my-1.5 -mr-2 empty:hidden">{(can('system') || up[t.ref ?? '']) && <TaskPause task={t} />}</span>
+  return rows.map((task, i) => {
+    const left = task.paused ? '' : leftText(task)
+    return (
+      <Fragment key={task.id}>
+      {i > 0 && <Rule />}
+      <div className="flex gap-3 px-4 py-3">
+        <Icon d={TASK_ICON[task.source] ?? ICON.gear} size={19} stroke={1.5} className="mt-1.5 shrink-0 text-sub" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[13px]">{task.name}</div>
+              <div className="truncate text-[11px] text-mute">
+                <Tidy text={[pausedText(task, up), task.detail, left && t`${left} to go`].filter(Boolean).join(' · ')} />
+              </div>
+            </div>
+            <span className="shrink-0 font-mono text-xs text-sub tabular-nums">{pctText(task)}</span>
+            <span className="-mr-2 empty:hidden">{(can('system') || up[task.ref ?? '']) && <TaskPause task={task} />}</span>
+          </div>
+          <TaskBar task={task} className="mt-2" />
+        </div>
       </div>
-      <TaskBar task={t} className="mt-1.5" />
-      <div className="mt-1 truncate text-[11px] text-mute">
-        <Tidy text={[pausedText(t, up), t.detail].filter(Boolean).join(' · ')} />
-      </div>
-    </div>
-  ))
+      </Fragment>
+    )
+  })
 }

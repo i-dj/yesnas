@@ -338,6 +338,7 @@ export function Popover({
   align = 'end',
   width,
   minWidth,
+  grow,
   children,
   className,
 }: {
@@ -348,10 +349,12 @@ export function Popover({
   width?: number
   /** without width, fit the content, but no narrower than this */
   minWidth?: number
+  /** grow out of the button and shrink back into it, for the larger panels */
+  grow?: boolean
   children: ReactNode
   className?: string
 }) {
-  const { mounted, leaving } = usePresence(open, 140)
+  const { mounted, leaving } = usePresence(open, grow ? 180 : 140)
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ top: number; left?: number; right?: number; max: number } | null>(null)
 
@@ -409,7 +412,19 @@ export function Popover({
     window.addEventListener('resize', onScroll)
     window.addEventListener('scroll', onScroll, true)
     window.addEventListener('hashchange', onClose)
+    // A click inside an app's frame (Photos) never reaches this page; all there is to see is the focus going into the frame.
+    // Take it out of the frame first, so that the next click there moves it again.
+    if (document.activeElement instanceof HTMLIFrameElement) {
+      document.activeElement.blur()
+      window.focus()
+    }
+    const onBlur = () => {
+      const f = document.activeElement
+      if (f instanceof HTMLIFrameElement && !ref.current?.contains(f)) onClose()
+    }
+    window.addEventListener('blur', onBlur)
     return () => {
+      window.removeEventListener('blur', onBlur)
       window.removeEventListener('hashchange', onClose)
       window.removeEventListener('mousedown', onDown)
       window.removeEventListener('keydown', onKey, true)
@@ -433,8 +448,10 @@ export function Popover({
         maxWidth: pos?.max,
         maxHeight: 'calc(100dvh - 16px)',
         visibility: pos ? 'visible' : 'hidden',
+        // the corner nearest the button
+        transformOrigin: pos?.left === undefined ? 'top right' : 'top left',
       }}
-      className={cn('panel z-[70] overflow-y-auto overscroll-contain p-1.5', leaving ? 'pointer-events-none animate-fade-out' : 'animate-pop-in', className)}
+      className={cn('panel z-[70] overflow-y-auto overscroll-contain p-1.5', leaving ? cn('pointer-events-none', grow ? 'animate-grow-out' : 'animate-fade-out') : grow ? 'animate-grow-in' : 'animate-pop-in', className)}
     >
       {children}
     </div>,

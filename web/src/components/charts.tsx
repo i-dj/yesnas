@@ -9,7 +9,7 @@ function Tip({ at, children }: { at: { x: number; y: number } | null; children: 
   if (!at) return null
   return (
     <div
-      className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded-md border border-edge bg-field px-2.5 py-1.5 text-xs whitespace-nowrap shadow-lg"
+      className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded-md border border-edge bg-overlay/85 px-2.5 py-1.5 text-xs whitespace-nowrap shadow-lg backdrop-blur-xl backdrop-saturate-150"
       style={{ left: at.x, top: at.y - 8 }}
     >
       {children}

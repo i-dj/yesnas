@@ -109,6 +109,39 @@ export function Segmented<T extends string>({
   )
 }
 
+/** Like Segmented but several can be on; none on means All, and picking All clears the rest */
+export function MultiSegmented<T extends string>({ value, onChange, options, all, label, size = 'md' }: { value: T[]; onChange: (v: T[]) => void; options: { id: T; name: ReactNode }[]; all: ReactNode; label: string; size?: 'sm' | 'md' }) {
+  const item = (on: boolean, name: ReactNode, click: () => void, key: string) => (
+    <button
+      key={key}
+      type="button"
+      role="checkbox"
+      aria-checked={on}
+      onClick={click}
+      className={cn('flex items-center gap-1.5 rounded-[4px] px-3 text-[13px] whitespace-nowrap transition-colors', on ? 'bg-seg font-medium text-ink shadow-sm' : 'text-sub hover:text-ink')}
+    >
+      {name}
+    </button>
+  )
+  return (
+    <div role="group" aria-label={label} className={cn('inline-flex rounded-md border border-edge bg-seg-bg p-0.5', size === 'sm' ? 'h-8' : 'h-9')}>
+      {item(value.length === 0, all, () => onChange([]), '')}
+      {options.map((o) =>
+        item(
+          value.includes(o.id),
+          o.name,
+          () => {
+            const next = value.includes(o.id) ? value.filter((x) => x !== o.id) : [...value, o.id]
+            // Everything picked is the same as none picked
+            onChange(next.length === options.length ? [] : next)
+          },
+          o.id,
+        ),
+      )}
+    </div>
+  )
+}
+
 /** Checkbox */
 export function Checkbox({
   checked,

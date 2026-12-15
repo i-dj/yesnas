@@ -10,6 +10,7 @@ import { place, shortName } from '../api/place'
 import { entryOf, findFiles, findLook, type Hit } from '../api/search'
 import { sharing } from '../api/sharing'
 import { loadVms, vms } from '../api/vms'
+import { appHref, searchApps, webApps, type AppGroup, type WebApp } from '../api/webapps'
 import { APPS, type AppId } from '../lib/apps'
 import { CATALOG } from '../lib/catalog'
 import { cn } from '../lib/cn'
@@ -26,8 +27,8 @@ import { Spinner } from './ui'
 import { t } from '../lib/i18n'
 import { DRIVE_WORDS } from '../i18n/zh/keywords'
 
-/** find is other words that find it; hit is a file; more expands the group */
-type Item = { id: string; group: string; title: string; sub?: string; find?: string; icon: string; href?: string; hit?: Hit; tile?: boolean; more?: boolean }
+/** find is other words that find it; hit is a file; more expands the group; img is a picture from an app, plus a tile that opens the rest there */
+type Item = { id: string; group: string; title: string; sub?: string; find?: string; icon: string; href?: string; hit?: Hit; tile?: boolean; more?: boolean; img?: string; plus?: number }
 
 const FEW = 5
 /** Group names that are compared against */
@@ -46,8 +47,8 @@ const searched = (): Item[] => {
   }
 }
 const remember = (i: Item) => {
-  const { id, title, sub, icon, href, hit } = i
-  const l = [{ id, group: RECENTLY, title, sub, icon, href, hit: hit && { ...hit, text: undefined } }, ...searched().filter((x) => x.id !== id)]
+  const { id, title, sub, icon, href, hit, img } = i
+  const l = [{ id, group: RECENTLY, title, sub, icon, href, img, hit: hit && { ...hit, text: undefined } }, ...searched().filter((x) => x.id !== id)]
   localStorage.setItem(SEARCHED, JSON.stringify(l.slice(0, RECENT)))
 }
 /** Apps shown before typing */
@@ -75,6 +76,26 @@ const pickTries = () => [...some(LOOK, 2), ...some(TRY, 3)]
 const FIRST_PHONE: AppId[] = ['files', 'market', 'vm', 'backup']
 const folder = (path: string) => `#/files?path=${encodeURIComponent(path).replaceAll('%2F', '/')}`
 const parent = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/'
+/** What an app's group of results is called */
+const KIND: Record<string, string> = { photos: t`Photos`, albums: t`Albums`, people: t`People` }
+/** An app's results as items: tiles fill two rows, the last one opens the rest in the app */
+const appItems = ({ app, group: g }: { app: WebApp; group: AppGroup }): Item[] => {
+  const group = KIND[g.kind] ?? app.name
+  const img = (p?: string) => p && `/apps/${app.id}${p}`
+  const list: Item[] = g.items.slice(0, g.tile ? 11 : FEW).map((x) => ({
+    id: `${app.id}-${g.kind}-${x.id}`,
+    group,
+    title: x.title || group,
+    sub: x.count ? t`${x.count} photos` : app.name,
+    icon: g.tile ? ICON.image : ICON.folder,
+    href: appHref(app.id, x.path),
+    img: img(x.thumb),
+    tile: g.tile,
+  }))
+  const rest = (g.total ?? 0) - list.length
+  if (g.more && rest > 0) list.push({ id: `${app.id}-${g.kind}-more`, group, title: t`${rest} more`, icon: ICON.more, href: appHref(app.id, g.more), tile: g.tile, plus: rest })
+  return list
+}
 
 /** Highlight the matched text */
 function Marked({ text, words }: { text: string; words: string[] }) {
@@ -116,6 +137,8 @@ export function CommandPalette() {
   const [found, setFound] = useState<{ q: string; names: Hit[]; texts: Hit[] }>({ q: '', names: [], texts: [] })
   const [looks, setLooks] = useState<{ q: string; items: Hit[]; waiting: boolean }>({ q: '', items: [], waiting: false })
   const [failed, setFailed] = useState(false)
+  const apps = useStore(webApps)
+  const [fromApps, setFromApps] = useState<{ q: string; items: Item[] }>({ q: '', items: [] })
   const [tries, setTries] = useState(pickTries)
   const [full, setFull] = useState<string[]>([]) // expanded groups
   const input = useRef<HTMLInputElement>(null)
@@ -181,6 +204,16 @@ export function CommandPalette() {
       timers.forEach(clearTimeout)
     }
   }, [s, open])
+
+  // apps inside YesNAS search their own things, such as photos by what's in them
+  useEffect(() => {
+    if (!open || !s || !apps.some((a) => a.search)) return
+    const stop = new AbortController()
+    const timer = setTimeout(() => {
+      void searchApps(apps, s, stop.signal).then((l) => !stop.signal.aborted && setFromApps({ q: s, items: l.flatMap(appItems) }))
+    }, 300)
+    return () => (clearTimeout(timer), stop.abort())
+  }, [s, open, apps])
 
   const all = useMemo<Item[]>(
     () =>
@@ -261,13 +294,15 @@ export function CommandPalette() {
     hits.filter((x) => x.i.group !== STORE).forEach((x) => put(x.i))
     found.names.forEach(file(t`Files`))
     found.texts.forEach(file(t`Text in files`))
+    if (fromApps.q === s) fromApps.items.forEach(put)
     if (looks.q === s) looks.items.forEach(file(t`Images@photos`, true))
     hits.filter((x) => x.i.group === STORE).forEach((x) => put(x.i))
     return [...groups].flatMap(([g, l]) => {
       const few = l[0].tile ? 10 : FEW
-      return full.includes(g) || l.length <= few + 1 ? l : [...l.slice(0, few), { id: `more-${g}`, group: g, title: t`${l.length - few} more`, icon: ICON.more, more: true }]
+      // an app's results already end with a tile that opens the rest there
+      return l[0].img !== undefined || l.at(-1)?.plus || full.includes(g) || l.length <= few + 1 ? l : [...l.slice(0, few), { id: `more-${g}`, group: g, title: t`${l.length - few} more`, icon: ICON.more, more: true }]
     })
-  }, [s, all, found, looks, full, phone, recent])
+  }, [s, all, found, looks, fromApps, full, phone, recent])
 
   useEffect(() => {
     list.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' })
@@ -321,7 +356,7 @@ export function CommandPalette() {
         ) : (
           <>
             <span className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md text-sub">
-              {pictured(r.hit) ? <Thumb hit={r.hit!} className="size-full" /> : <Icon d={r.icon} size={18} stroke={1.6} />}
+              {r.img ? <img src={r.img} alt="" loading="lazy" draggable={false} className="size-full object-cover" /> : pictured(r.hit) ? <Thumb hit={r.hit!} className="size-full" /> : <Icon d={r.icon} size={18} stroke={1.6} />}
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[15px] md:text-sm">{r.hit?.text ? r.title : <Marked text={r.title} words={words} />}</span>
@@ -428,13 +463,13 @@ export function CommandPalette() {
       role="option"
       aria-selected={i === active}
       aria-label={r.title}
-      title={`${r.title}\n${r.sub}`}
+      title={r.sub ? `${r.title}\n${r.sub}` : r.title}
       data-index={i}
       onMouseMove={() => setActive(i)}
       onClick={() => go(r)}
       className={cn('relative flex aspect-square cursor-pointer items-center justify-center overflow-hidden bg-field text-xs text-sub ring-ink/70 md:rounded-md', on(i) && 'ring-2')}
     >
-      {r.more ? `+${r.title.match(/\d+/)?.[0] ?? ''}` : pictured(r.hit) ? <Thumb hit={r.hit!} className="size-full" /> : <Icon d={r.icon} size={16} stroke={1.7} />}
+      {r.more ? `+${r.title.match(/\d+/)?.[0] ?? ''}` : r.plus ? `+${r.plus}` : r.img ? <img src={r.img} alt="" loading="lazy" draggable={false} className="size-full object-cover" /> : pictured(r.hit) ? <Thumb hit={r.hit!} className="size-full" /> : <Icon d={r.icon} size={16} stroke={1.7} />}
       {i === active && r.hit && (
         <button
           type="button"

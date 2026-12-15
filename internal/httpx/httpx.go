@@ -43,6 +43,9 @@ func slowLog(h http.Handler) http.Handler {
 
 func JSON(w http.ResponseWriter, v any) { write(w, http.StatusOK, v) }
 
+// Accepted replies that the work goes on in the background.
+func Accepted(w http.ResponseWriter, v any) { write(w, http.StatusAccepted, v) }
+
 // Big is like JSON, for lists that may be very long: compressed when the browser supports it, so it is fast over the internet too.
 func Big(w http.ResponseWriter, r *http.Request, v any) {
 	if !acceptsGzip(r) {

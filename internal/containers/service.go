@@ -56,6 +56,7 @@ type Service struct {
 	prefs     atomic.Pointer[Prefs]
 	saving    sync.Mutex // when modifying prefs
 	updating  sync.Mutex // during auto-update
+	sweeping  sync.Mutex // while removing untagged old images
 	measuring sync.Mutex
 	measured  map[string]sized // space used by mounts, protected by measuring
 	editing   sync.Mutex       // rebuild only one container at a time

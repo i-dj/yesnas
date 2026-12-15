@@ -11,7 +11,7 @@ import { ago } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { t } from '../../lib/i18n'
 
-const LIMIT = 5
+const LIMIT = 7
 // t in Row is the task; the text is prepared here first
 const FAILED = t`Failed`
 const DONE = t`Completed`
@@ -23,14 +23,14 @@ export function TaskList() {
   const list = useStore(tasks)
   const rows = [...(list ?? [])].sort((a, b) => +isRunning(b) - +isRunning(a) || b.end - a.end || b.start - a.start).slice(0, LIMIT)
   return (
-    <>
-      <div className="mt-8 mb-3 flex items-center justify-between gap-3">
+    <div className="flex min-w-0 flex-col @min-[820px]:col-span-3">
+      <div className="mb-3 flex min-h-[34px] items-center justify-between gap-3">
         <h2 className="text-[15px] font-medium">{t`Recent tasks`}</h2>
         <a href="#/tasks" className="text-[13px] text-sub hover:text-ink">
           {t`View all`} ›
         </a>
       </div>
-      <section aria-label={t`Recent tasks`} className="card overflow-hidden">
+      <section aria-label={t`Recent tasks`} className="card flex-1 overflow-hidden">
         {rows.length ? (
           <ul className="divide-y divide-edge">
             {rows.map((t) => (
@@ -41,16 +41,16 @@ export function TaskList() {
           <p className="px-5 py-6 text-[13px] text-sub">{list && t`No tasks yet`}&nbsp;</p>
         )}
       </section>
-    </>
+    </div>
   )
 }
 
 const Row = ({ task: t }: { task: Task }) => (
-  <li className="grid min-h-11 grid-cols-[16px_minmax(0,1fr)_84px] items-center gap-x-3.5 px-5 py-1 sm:grid-cols-[16px_minmax(0,1fr)_minmax(140px,220px)_92px]">
+  <li title={t.state === 'done' ? tookText(took(t)) : undefined} className="grid min-h-11 grid-cols-[16px_minmax(0,1fr)_84px] items-center gap-x-3.5 px-5 py-1 sm:grid-cols-[16px_minmax(0,1fr)_92px_92px]">
     <Icon d={appOf(t).icon} size={16} stroke={1.6} className="text-sub" />
     <div className="flex min-w-0 items-baseline gap-3">
-      <span className="truncate text-[13px]">{t.name}</span>
-      <span className="hidden min-w-0 shrink-[3] truncate text-xs text-mute md:inline">
+      <span className="max-w-[70%] shrink-0 truncate text-sm">{t.name}</span>
+      <span className="hidden min-w-0 flex-1 truncate text-xs text-mute md:inline">
         {t.error ? (
           <span className="text-red-300">
             <Tidy text={t.error} />
@@ -66,10 +66,9 @@ const Row = ({ task: t }: { task: Task }) => (
         <span className="w-8 text-right">{pctText(t)}</span>
       </span>
     ) : (
-      <span className="flex items-center gap-2 text-xs whitespace-nowrap text-sub tabular-nums">
+      <span className="flex items-center justify-end gap-2 text-xs whitespace-nowrap text-sub tabular-nums">
         <Dot tone={t.state === 'fail' ? 'bad' : 'ok'} />
         {t.state === 'fail' ? FAILED : DONE}
-        {t.state === 'done' && <span className="ml-auto hidden text-mute sm:inline">{tookText(took(t))}</span>}
       </span>
     )}
     <span className="hidden text-right text-xs whitespace-nowrap text-sub tabular-nums sm:block">

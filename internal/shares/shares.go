@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"yesnas/internal/own"
@@ -744,18 +745,58 @@ func rename(ctx context.Context, cur []string, name string) error {
 	return nil
 }
 
-// logout ends the account's login and all its programs, waiting a few seconds at most.
+// logout ends the account's login and its programs, waiting a few seconds at most.
 func logout(ctx context.Context, name string) {
 	_ = exec.CommandContext(ctx, "loginctl", "terminate-user", name).Run()
+	u, err := user.Lookup(name)
+	if err != nil {
+		return
+	}
 	for i := range 20 {
-		if exec.CommandContext(ctx, "pgrep", "-u", name).Run() != nil {
-			return // no programs left
+		pids := processes("/proc", "/", u.Uid)
+		if len(pids) == 0 {
+			return
 		}
 		if i == 10 {
-			_ = exec.CommandContext(ctx, "pkill", "-KILL", "-u", name).Run()
+			for _, pid := range pids {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
+}
+
+// processes lists the account's processes. A container may run its programs under the same number without them being
+// this account's (999 is common both for the first account here and for databases in containers), so those with another
+// root directory are left alone, the same ones usermod and userdel leave out when they check whether an account is in use.
+func processes(proc, root, uid string) []int {
+	here, err := os.Stat(root)
+	if err != nil {
+		return nil
+	}
+	entries, _ := os.ReadDir(proc)
+	var out []int
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		dir := filepath.Join(proc, e.Name())
+		if there, err := os.Stat(filepath.Join(dir, "root")); err != nil || !os.SameFile(here, there) {
+			continue
+		}
+		status, err := os.ReadFile(filepath.Join(dir, "status"))
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(status), "\n") {
+			// real, effective, saved and file system user
+			if ids, ok := strings.CutPrefix(line, "Uid:"); ok && slices.Contains(strings.Fields(ids), uid) {
+				out = append(out, pid)
+			}
+		}
+	}
+	return out
 }
 
 // prune deletes system accounts that no longer have a user; only those this program created.

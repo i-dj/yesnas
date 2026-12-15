@@ -170,6 +170,20 @@ export function Files() {
   )
   // after any change home is updated, and the current folder re-reads with it
   useEffect(() => void load(to), [to, h, load])
+  // while something is being copied in the background, show the files as they arrive
+  useEffect(() => {
+    if (!running) return
+    let timer = 0
+    let over = false
+    const again = () => {
+      timer = window.setTimeout(async () => {
+        if (!document.hidden) await load(want.current)
+        if (!over) again()
+      }, 3000)
+    }
+    again()
+    return () => ((over = true), clearTimeout(timer))
+  }, [running, load])
   const [fresh, setFresh] = useState(false)
   const refresh = async () => {
     if (fresh) return

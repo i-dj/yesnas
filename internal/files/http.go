@@ -275,7 +275,12 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) {
 			s.rec.Record(events.Info, source, "Created file "+filepath.Join(b.Path, b.Name))
 		}
 	case "copy", "move":
-		if out["later"], err = s.paste(ctx, b.Paths, b.Path, action == "move"); err == nil {
+		out["later"], err = s.paste(ctx, b.Paths, b.Path, action == "move")
+		var left *leftOut
+		if errors.As(err, &left) { // the rest arrived: not a failure, but the page says what didn't
+			out["left"], err = left.names, nil
+		}
+		if err == nil {
 			verb := "Copied %d items to %s"
 			if action == "move" {
 				verb = "Moved %d items to %s"

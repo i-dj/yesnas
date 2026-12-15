@@ -63,6 +63,8 @@
   --animate-fade-out: fade-out 0.16s ease-in both;
   --animate-pop-in: pop-in 0.22s var(--ease-soft) both;
   --animate-pop-out: pop-out 0.16s ease-in both;
+  --animate-grow-in: grow-in 0.24s var(--ease-soft) both;
+  --animate-grow-out: grow-out 0.18s ease-in both;
   --animate-sheet-in: sheet-in 0.3s var(--ease-soft) both;
   --animate-sheet-out: sheet-out 0.2s ease-in both;
   --animate-drawer-in: drawer-in 0.28s var(--ease-soft) both;
@@ -76,6 +78,8 @@
   @keyframes fade-out { to { opacity: 0; } }
   @keyframes pop-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
   @keyframes pop-out { to { opacity: 0; transform: translateY(4px) scale(0.98); } }
+  @keyframes grow-in { from { opacity: 0; transform: translateY(-8px) scale(0.85); } }
+  @keyframes grow-out { to { opacity: 0; transform: translateY(-8px) scale(0.85); } }
   @keyframes sheet-in { from { opacity: 0; transform: translateX(32px); } }
   @keyframes sheet-out { to { opacity: 0; transform: translateX(32px); } }
   @keyframes drawer-in { from { transform: translateX(-100%); } }
@@ -270,9 +274,9 @@
   @apply mx-auto w-full max-w-[1600px] px-5 md:px-6 lg:px-8;
 }
 
-/* Popover panel: shared by menus, dialogs and tips */
+/* Floating panel: shared by menus, dropdowns, dialogs, toasts and the top bar panels. It lets the page show through, blurred */
 @utility panel {
-  @apply rounded-lg border border-edge bg-overlay shadow-lg shadow-black/25;
+  @apply rounded-lg border border-edge bg-overlay/85 shadow-lg shadow-black/25 backdrop-blur-xl backdrop-saturate-150;
 }
 
 /* Input control appearance */
@@ -319,4 +323,17 @@
 @media (prefers-reduced-motion: reduce) {
   .done-ring, .done-tick, .done-mark, .done-glow { animation: none; }
   .done-wave { display: none; }
+}
+
+/* The heartbeat on the system monitor button: drawn in from the left, then wiped out from the left */
+.pulse-run { animation: pulse-run linear infinite; }
+@keyframes pulse-run { from { stroke-dashoffset: 1; } to { stroke-dashoffset: -1; } }
+@media (prefers-reduced-motion: reduce) {
+  .pulse-run { animation: none; }
+}
+
+/* No pinch zoom or double-tap zoom on any page (easy to trigger by accident on a car or tablet screen).
+   Places that handle gestures themselves set their own touch-action, and the intersection keeps them in charge */
+html {
+  touch-action: pan-x pan-y;
 }

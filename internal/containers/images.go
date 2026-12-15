@@ -173,6 +173,18 @@ func (d *Docker) space(ctx context.Context) (Space, error) {
 	return s, nil
 }
 
+// pruneUntagged deletes images that have no tag (what an old version becomes when its tag moves to a new one)
+// and that no container uses, and returns the number of bytes freed. Tagged images are never touched.
+func (d *Docker) pruneUntagged(ctx context.Context) (uint64, error) {
+	body, err := d.do(ctx, http.MethodPost, "/images/prune", url.Values{"filters": {`{"dangling":["true"]}`}})
+	if err != nil {
+		return 0, err
+	}
+	defer body.Close()
+	var out struct{ SpaceReclaimed uint64 }
+	return out.SpaceReclaimed, json.NewDecoder(body).Decode(&out)
+}
+
 // prune deletes images no container uses and returns the number of bytes freed.
 func (d *Docker) prune(ctx context.Context) (uint64, error) {
 	body, err := d.do(ctx, http.MethodPost, "/images/prune", url.Values{"filters": {`{"dangling":["false"]}`}})

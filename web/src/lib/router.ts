@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 
-export type Route = 'home' | 'files' | 'apps' | 'vm' | 'nas' | 'terminal' | 'logs' | 'tasks' | 'me'
+export type Route = 'home' | 'files' | 'apps' | 'vm' | 'nas' | 'terminal' | 'logs' | 'tasks' | 'me' | 'app'
 
-const ROUTES: Route[] = ['home', 'files', 'apps', 'vm', 'nas', 'terminal', 'logs', 'tasks', 'me']
+const ROUTES: Route[] = ['home', 'files', 'apps', 'vm', 'nas', 'terminal', 'logs', 'tasks', 'me', 'app']
 
 export const currentRoute = (): Route => {
   const p = window.location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] as Route

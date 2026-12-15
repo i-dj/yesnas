@@ -3,6 +3,13 @@ package i18n
 // Chinese for messages assembled from pieces, added after the switch to English source.
 func init() {
 	m := map[string]string{
+		"The ID can only use lowercase letters, digits and -": "ID 只能用小写字母、数字和 -",
+		"Enter a name": "请填写名称",
+		"The address must be like http://127.0.0.1:2283": "地址要像 http://127.0.0.1:2283 这样",
+		"The search path must start with /": "搜索路径要以 / 开头",
+		"This app isn't running": "这个应用没有在运行",
+		"Two apps can't use the same ID": "两个应用不能用同一个 ID",
+		"Saving failed": "保存失败",
 		"Waiting for %s GB of free memory":                                                     "等待空出 %s GB 内存",
 		"An NVIDIA graphics card was found. Download its driver to recognize with it":          "检测到 NVIDIA 显卡，下载驱动后可用显卡识别",
 		"Download the Intel graphics driver to recognize with the graphics card":               "下载 Intel 显卡驱动后可用显卡识别",

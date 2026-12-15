@@ -60,6 +60,8 @@ type Tasks interface {
 }
 
 type Service struct {
+	pace float64 // items recognized a minute, under mu
+
 	// Rec is the event log; settings changes are written to it
 	Rec interface {
 		Record(level events.Level, source, msg string)

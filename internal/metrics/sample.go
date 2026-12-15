@@ -14,6 +14,9 @@ type Sample struct {
 	Write float32 `json:"write"` // MB/s
 	Temp  float32 `json:"temp"`  // °C, 0 means no sensor
 
+	// GPU is how busy the graphics processor is (%), nil when it can't be told
+	GPU *float32 `json:"gpu,omitempty"`
+
 	// IO is each drive's read/write (MB/s) in this second, and the indicator on the drives page blinks by it; only in live data, not in history
 	IO map[string]float32 `json:"io,omitempty"`
 }
@@ -34,6 +37,10 @@ type bucket struct {
 	start int64
 	sum   [7]float64
 	n     int
+
+	// not every sample can tell how busy the graphics processor is, so it is counted by itself
+	gpu  float64
+	gpuN int
 }
 
 // add adds a sample; when entering the next period, it returns the previous period's average.
@@ -46,6 +53,10 @@ func (b *bucket) add(s Sample) (done Sample, ok bool) {
 		b.sum[i] += float64(*v)
 	}
 	b.n++
+	if s.GPU != nil {
+		b.gpu += float64(*s.GPU)
+		b.gpuN++
+	}
 	return done, ok
 }
 
@@ -56,6 +67,10 @@ func (b *bucket) mean() (Sample, bool) {
 	s := Sample{T: b.start}
 	for i, v := range s.values() {
 		*v = round(b.sum[i]/float64(b.n), 2)
+	}
+	if b.gpuN > 0 {
+		busy := round(b.gpu/float64(b.gpuN), 2)
+		s.GPU = &busy
 	}
 	return s, true
 }

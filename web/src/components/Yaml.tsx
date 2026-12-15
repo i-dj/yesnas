@@ -126,8 +126,6 @@ export function YamlEditor({
   errorLine,
   invalid,
   onFormat,
-  minRows = 16,
-  maxRows = 24,
 }: {
   id?: string
   value: string
@@ -135,8 +133,6 @@ export function YamlEditor({
   errorLine?: number
   invalid?: boolean
   onFormat?: () => void
-  minRows?: number
-  maxRows?: number
 }) {
   const layer = useRef<HTMLDivElement>(null)
   const gutter = useRef<HTMLDivElement>(null)
@@ -172,7 +168,8 @@ export function YamlEditor({
   }
 
   return (
-    <div className={cn('flex overflow-hidden rounded-md border bg-canvas transition-colors focus-within:border-accent', invalid ? 'border-tint/30' : 'border-edge')}>
+    // Fixed height that fits the window (the dialog never grows past the screen); the file scrolls inside
+    <div style={{ height: 'clamp(12rem, calc(100dvh - 32rem), 26rem)' }} className={cn('flex overflow-hidden rounded-md border bg-canvas transition-colors focus-within:border-accent', invalid ? 'border-tint/30' : 'border-edge')}>
       <div aria-hidden="true" className="w-10 shrink-0 overflow-hidden border-r border-edge select-none">
         <div ref={gutter} className="py-2.5 text-right font-mono text-[12px] leading-[1.7] text-mute">
           {lines.map((_, i) => (
@@ -203,8 +200,9 @@ export function YamlEditor({
           autoCapitalize="off"
           autoComplete="off"
           wrap="off"
-          rows={Math.max(minRows, Math.min(lines.length, maxRows))}
-          className={cn(BOX, 'relative block w-full resize-none overflow-auto bg-transparent text-transparent caret-ink outline-none selection:bg-accent/30')}
+          rows={1}
+          // No horizontal scrollbar (long lines still scroll sideways with the trackpad or shift + wheel)
+          className={cn(BOX, 'relative block size-full resize-none overflow-auto bg-transparent text-transparent caret-ink outline-none selection:bg-accent/30 [&::-webkit-scrollbar:horizontal]:hidden')}
         />
       </div>
     </div>

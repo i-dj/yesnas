@@ -32,6 +32,7 @@ function Chart<T extends { t: number }>({
   label,
   step = 1,
   bare,
+  tipAbove,
 }: {
   data: T[]
   series: Series<T>[]
@@ -45,6 +46,8 @@ function Chart<T extends { t: number }>({
   step?: number
   /** Draw only the curve, with no ticks, grid or time axis; hovering still shows values */
   bare?: boolean
+  /** Put the values above the chart, for one near the bottom of a panel that would otherwise start to scroll */
+  tipAbove?: boolean
 }) {
   const gid = useId()
   const [hover, setHover] = useState<number | null>(null)
@@ -121,10 +124,12 @@ function Chart<T extends { t: number }>({
               ))}
               <div
                 className={cn(
-                  'pointer-events-none absolute top-0 z-10 min-w-[120px] whitespace-nowrap rounded-md border border-edge bg-overlay px-2.5 py-2 text-xs shadow-lg shadow-black/40',
-                  x(hover) > 55 ? '-translate-x-full' : '',
+                  'pointer-events-none absolute z-10 min-w-[120px] whitespace-nowrap rounded-md border border-edge bg-overlay/85 px-2.5 py-2 text-xs shadow-lg shadow-black/40 backdrop-blur-xl backdrop-saturate-150',
+                  !tipAbove && x(hover) > 55 ? '-translate-x-full' : '',
+                  tipAbove ? 'bottom-full mb-1' : 'top-0',
                 )}
-                style={{ left: `calc(${x(hover)}% ${x(hover) > 55 ? '- 8px' : '+ 8px'})` }}
+                // above the chart it slides from the left edge to the right one with the pointer, so it never sticks out of either
+                style={tipAbove ? { left: `${x(hover)}%`, translate: `-${x(hover)}% 0` } : { left: `calc(${x(hover)}% ${x(hover) > 55 ? '- 8px' : '+ 8px'})` }}
               >
                 <div className="mb-1 text-[11px] text-mute">{step < 60 ? ago((n - 1 - hover) * step) : t`${hm(at.t)} · ${step >= 600 ? t`10-minute` : t`1-minute`} average`}</div>
                 {series.map((s) => (

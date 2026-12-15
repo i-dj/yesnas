@@ -106,3 +106,30 @@ func BenchmarkRead(b *testing.B) {
 		r.Read(now.Add(time.Duration(i) * time.Second))
 	}
 }
+
+func TestReaderGPU(t *testing.T) {
+	root := t.TempDir()
+	put := func(body string) {
+		p := filepath.Join(root, "sys/class/drm/card0/gt/gt0/rc6_residency_ms")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("1000\n")
+	r, now := NewReader(root), time.Unix(1000, 0)
+	r.Read(now)
+	put("2500\n") // asleep for 1.5 of the 2 seconds
+	if s, ok := r.Read(now.Add(2 * time.Second)); !ok || s.GPU == nil || *s.GPU != 25 {
+		t.Errorf("gpu = %v", s.GPU)
+	}
+	put("10\n") // the counter started over
+	if s, _ := r.Read(now.Add(3 * time.Second)); s.GPU != nil {
+		t.Errorf("gpu after a restart = %v", *s.GPU)
+	}
+	if s, _ := NewReader(t.TempDir()).Read(now); s.GPU != nil {
+		t.Error("gpu without a graphics processor")
+	}
+}

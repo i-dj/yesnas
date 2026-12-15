@@ -197,9 +197,11 @@ const SECRET = /PASS|SECRET|TOKEN|KEY|CREDENTIAL|DSN|DATABASE_URL|_URI$/i
 /** Values are read only when details are opened; password-like ones are hidden */
 function Env({ c }: { c: Container }) {
   const [env, setEnv] = useState<string[] | null>(null)
+  const [open, setOpen] = useState(false) // collapsed by default; the list is long and rarely needed
   useEffect(() => {
     let on = true
     setEnv(null)
+    setOpen(false)
     loadForm(c).then(
       (f) => on && setEnv(f.env),
       () => {},
@@ -210,7 +212,17 @@ function Env({ c }: { c: Container }) {
   if (!env?.length) return null
   return (
     <div>
-      <div className="mb-2 text-xs text-sub">{t`Environment variables`}</div>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="mb-2 flex items-center gap-1 text-xs text-sub transition-colors hover:text-ink"
+      >
+        <Icon d={ICON.chevronRight} size={13} stroke={2} className={open ? 'rotate-90 transition-transform' : 'transition-transform'} />
+        {t`Environment variables`}
+        <span className="font-mono text-mute">{env.length}</span>
+      </button>
+      {open && (
       <List>
         {env.map((e) => {
           const at = e.indexOf('=')
@@ -229,6 +241,7 @@ function Env({ c }: { c: Container }) {
           )
         })}
       </List>
+      )}
     </div>
   )
 }

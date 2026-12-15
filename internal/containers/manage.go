@@ -550,6 +550,7 @@ func (s *Service) replace(ctx context.Context, c Container) (err error) {
 			s.rec.Record(events.Error, source, fmt.Sprintf("Couldn't update %s: %s", c.Name, err))
 		} else {
 			s.rec.Record(events.OK, source, c.Name+" updated to the new version")
+			s.sweepOldImages()
 		}
 		s.reload(ctx)
 	}()
@@ -563,6 +564,26 @@ func (s *Service) replace(ctx context.Context, c Container) (err error) {
 		return err
 	}
 	return s.docker.swap(ctx, d, c.Name, d.spec(), d.State.Status == "running", true)
+}
+
+// sweepOldImages deletes the untagged leftovers of an update in the background, so old versions don't pile up.
+func (s *Service) sweepOldImages() {
+	if !s.sweeping.TryLock() {
+		return
+	}
+	go func() {
+		defer s.sweeping.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		freed, err := s.docker.pruneUntagged(ctx)
+		switch {
+		case err != nil:
+			slog.Warn("remove old images", "err", err)
+		case freed > 0:
+			s.rec.Record(events.Info, source, fmt.Sprintf("Removed old image versions, freed %.1f GB", float64(freed)/1e9))
+			s.reload(ctx)
+		}
+	}()
 }
 
 func (s *Service) pruneImages(ctx context.Context) (uint64, error) {

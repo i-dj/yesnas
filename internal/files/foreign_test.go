@@ -61,7 +61,7 @@ func TestWalkSkipsOthers(t *testing.T) {
 		t.Error("member", got)
 	}
 	to := filepath.Join(t.TempDir(), "copy")
-	if err := clone(dir, to, others(base, "ann"), func(int) {}); err != nil {
+	if err := clone(dir, to, others(base, "ann"), nil, func(int) {}); err != nil {
 		t.Fatal(err)
 	}
 	for p, want := range map[string]bool{"pub/c": true, "Personal/bob": false, ".snapshots/1/Personal/bob": false, ".snapshots/1/Personal": false, ".snapshots/1": true} {
@@ -69,7 +69,7 @@ func TestWalkSkipsOthers(t *testing.T) {
 			t.Errorf("copy %s: %v", p, got)
 		}
 	}
-	if n, _ := weigh(dir, others(base, "ann")); n != 1 {
+	if n, _ := weigh(dir, others(base, "ann"), false); n != 1 {
 		t.Error("weigh", n)
 	}
 }

@@ -21,6 +21,32 @@ import (
 
 const tmpName = ".yesnas-copy-"
 
+// partName starts the name a file waits under while it arrives in a folder that can already be seen.
+const partName = tmpName + "part-"
+
+// unread is a failure to open or list what is being copied from; a failure writing the copy is a different matter.
+type unread struct{ msg, cause error }
+
+func (e *unread) Error() string { return e.msg.Error() }
+func (e *unread) Unwrap() error { return e.cause }
+
+// passable is a failure that concerns this one item only: a network share lists names it can't open, a file is locked
+// down or gone. Anything else (a drive or share that dropped out) stops the copy.
+func passable(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENAMETOOLONG)
+}
+
+// leftOut is what a copy couldn't read and went on without.
+type leftOut struct{ names []string }
+
+func (l *leftOut) Error() string {
+	shown := strings.Join(l.names[:min(len(l.names), 5)], ", ")
+	if len(l.names) > 5 {
+		shown += ", …"
+	}
+	return fmt.Sprintf("Couldn't read %d files; everything else was copied: %s", len(l.names), shown)
+}
+
 // within means path is dir itself or inside it.
 func within(path, dir string) bool {
 	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
@@ -99,7 +125,11 @@ func (s *Service) paste(ctx context.Context, paths []string, dir string, move bo
 			gate.Wait(context.Background())
 		})
 		end(err)
-		if err != nil {
+		var left *leftOut
+		switch {
+		case errors.As(err, &left):
+			s.rec.Record(events.Warn, source, left.Error())
+		case err != nil:
 			s.rec.Record(events.Error, source, fmt.Sprintf(failed, name, err.Error()))
 		}
 		done <- err
@@ -123,9 +153,14 @@ func distant(dir string) bool {
 }
 
 func (s *Service) transfer(paths []string, dir string, move bool, skip func(string) bool, step func(float64)) error {
+	// a copy goes on past what it can't read; a move stays all or nothing, as the original is deleted afterwards
+	var left *leftOut
+	if !move {
+		left = &leftOut{}
+	}
 	var total, got int64
 	for _, p := range paths {
-		n, err := weigh(p, skip)
+		n, err := weigh(p, skip, left != nil)
 		if err != nil {
 			return err
 		}
@@ -143,10 +178,17 @@ func (s *Service) transfer(paths []string, dir string, move bool, skip func(stri
 		}
 	}
 	for _, p := range paths {
+		// a folder being copied can be seen filling up; a single file, or anything being moved, appears only once complete
+		if st, err := os.Lstat(p); err == nil && st.IsDir() && !move {
+			if err := s.fill(p, dir, skip, left, add); err != nil {
+				return err
+			}
+			continue
+		}
 		tmp := filepath.Join(dir, tmpName+newID())
 		to := ""
 		s.copying(tmp, true)
-		err := clone(p, tmp, skip, add)
+		err := clone(p, tmp, skip, left, add)
 		if err == nil && move {
 			err = flush(dir)
 		}
@@ -170,13 +212,35 @@ func (s *Service) transfer(paths []string, dir string, move bool, skip func(stri
 		}
 		s.follow(context.Background(), p, to)
 	}
+	if left != nil && len(left.names) > 0 {
+		return left
+	}
 	return nil
 }
 
-// weigh is the number of bytes to copy; folders skip says yes to are left out.
-func weigh(path string, skip func(string) bool) (n int64, err error) {
+// fill copies a folder straight into its place. Each file arrives under a temporary name at the top of the new folder, so
+// none shows up half written. If the copy stops, what had arrived stays.
+func (s *Service) fill(from, dir string, skip func(string) bool, left *leftOut, add func(int)) error {
+	to := vacant(filepath.Join(dir, filepath.Base(from)))
+	part := filepath.Join(to, partName+newID())
+	s.copying(part, true)
+	err := cloneVia(part, from, to, skip, left, add)
+	_ = os.Remove(part)
+	s.copying(part, false)
+	// an empty folder can be removed, and is; one with something in it can't
+	if err != nil && os.Remove(to) != nil && exists(to) {
+		return fmt.Errorf("What had arrived is still in \"%s\": %s", filepath.Base(to), err.Error())
+	}
+	return err
+}
+
+// weigh is the number of bytes to copy; folders skip says yes to are left out. With lenient, what clone would pass over doesn't fail it.
+func weigh(path string, skip func(string) bool, lenient bool) (n int64, err error) {
 	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
+			if lenient && p != path && passable(err) {
+				return nil
+			}
 			return fmt.Errorf("Couldn't read \"%s\": %s", filepath.Base(p), plain(err).Error())
 		}
 		if d.IsDir() && p != path && skip != nil && skip(p) {
@@ -190,12 +254,18 @@ func weigh(path string, skip func(string) bool) (n int64, err error) {
 	return n, err
 }
 
-// clone copies a file or a whole folder, keeping permissions and modification times; links are copied as links. If any item cannot be read, the whole thing fails.
-// Folders inside that skip says yes to are left out.
-func clone(from, to string, skip func(string) bool, add func(int)) error {
+// clone copies a file or a whole folder, keeping permissions and modification times; links are copied as links.
+// Folders inside that skip says yes to are left out. An item inside that can't be read is noted in left and passed over;
+// with left nil, or when it is from itself that can't be read, the whole thing fails.
+func clone(from, to string, skip func(string) bool, left *leftOut, add func(int)) error {
+	return cloneVia("", from, to, skip, left, add)
+}
+
+// cloneVia is clone where, with part set, each file is written there first and takes its name once it is whole.
+func cloneVia(part, from, to string, skip func(string) bool, left *leftOut, add func(int)) error {
 	st, err := os.Lstat(from)
 	if err != nil {
-		return plain(err)
+		return &unread{plain(err), err}
 	}
 	bad := func(err error) error {
 		if err == nil {
@@ -206,44 +276,76 @@ func clone(from, to string, skip func(string) bool, add func(int)) error {
 	switch {
 	case st.Mode()&os.ModeSymlink != 0:
 		dst, err := os.Readlink(from)
-		if err == nil {
-			err = os.Symlink(dst, to)
+		if err != nil {
+			return &unread{bad(err), err}
 		}
-		return bad(err)
+		return bad(os.Symlink(dst, to))
 	case st.IsDir():
 		if err := os.Mkdir(to, 0o700); err != nil {
 			return bad(err)
 		}
+		if part != "" {
+			// the real permissions are set at the end; until then others who may read the source can already look
+			_ = os.Chmod(to, st.Mode().Perm()|0o700)
+		}
 		list, err := os.ReadDir(from)
 		if err != nil {
-			return bad(err)
+			_ = os.Remove(to)
+			return &unread{bad(err), err}
 		}
 		for _, d := range list {
 			p := filepath.Join(from, d.Name())
 			if d.IsDir() && skip != nil && skip(p) {
 				continue
 			}
-			if err := clone(p, filepath.Join(to, d.Name()), skip, add); err != nil {
+			err := cloneVia(part, p, filepath.Join(to, d.Name()), skip, left, add)
+			var u *unread
+			if left != nil && errors.As(err, &u) && passable(u.cause) {
+				left.names = append(left.names, d.Name())
+				continue
+			}
+			if err != nil {
 				return err
 			}
 		}
 	case st.Mode().IsRegular():
-		if err := copyFile(from, to, add); err != nil {
+		at := to
+		if part != "" {
+			at = part
+		}
+		if err := copyFile(from, at, add); err != nil {
+			if part != "" {
+				_ = os.Remove(part)
+			}
+			var u *unread
+			if errors.As(err, &u) {
+				return &unread{bad(u.cause), u.cause}
+			}
 			return bad(err)
+		}
+		if part != "" {
+			keep(part, st)
+			// something of this name may have been put there meanwhile; keep both
+			return bad(os.Rename(part, vacant(to)))
 		}
 	default:
 		return fmt.Errorf("\"%s\" isn't a regular file and can't be copied", filepath.Base(from))
 	}
+	keep(to, st)
+	return nil
+}
+
+// keep gives a copy the permissions and modification time of what it was copied from.
+func keep(to string, st fs.FileInfo) {
 	// exFAT and others do not support permissions; failing to change them is not a failure
 	_ = os.Chmod(to, st.Mode().Perm())
 	_ = os.Chtimes(to, time.Time{}, st.ModTime())
-	return nil
 }
 
 func copyFile(from, to string, add func(int)) error {
 	in, err := steady.Open(from)
 	if err != nil {
-		return err
+		return &unread{err, err}
 	}
 	defer in.Close()
 	out, err := steady.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -289,7 +391,14 @@ func (s *Service) copying(tmp string, on bool) {
 // sweep cleans up what was not finished copying last time; if its storage is not mounted yet, it is left for next time.
 func (s *Service) sweep(list []string) {
 	for _, p := range list {
-		if strings.HasPrefix(filepath.Base(p), tmpName) && exists(p) && removeAll(p) == nil {
+		base := filepath.Base(p)
+		if folder := filepath.Dir(p); strings.HasPrefix(base, partName) {
+			// a folder copy that was cut off: the folder stays, only the half file goes
+			if exists(folder) && (!exists(p) || os.Remove(p) == nil) {
+				s.rec.Record(events.Warn, source, fmt.Sprintf("A copy was interrupted, so \"%s\" is incomplete", folder))
+				s.copying(p, false)
+			}
+		} else if strings.HasPrefix(base, tmpName) && exists(p) && removeAll(p) == nil {
 			s.copying(p, false)
 		}
 	}

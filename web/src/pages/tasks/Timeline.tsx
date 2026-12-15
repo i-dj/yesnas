@@ -78,7 +78,7 @@ export function Timeline({ tasks, onPick }: { tasks: Task[]; onPick: (id: number
                   <span className={cn('h-2 w-full rounded-full ring-2 ring-card transition-[filter] group-hover:brightness-125 group-focus-visible:ring-accent', TONE[s])} />
                   <span
                     className={cn(
-                      'pointer-events-none invisible absolute bottom-full z-20 mb-0.5 space-y-1 rounded-md border border-edge bg-field px-3 py-2 text-left whitespace-nowrap shadow-xl shadow-black/50 group-hover:visible group-focus-visible:visible',
+                      'pointer-events-none invisible absolute bottom-full z-20 mb-0.5 space-y-1 rounded-md border border-edge bg-overlay/85 px-3 py-2 text-left whitespace-nowrap shadow-xl shadow-black/50 backdrop-blur-xl backdrop-saturate-150 group-hover:visible group-focus-visible:visible',
                       mid < 30 ? 'left-0' : 'left-1/2 -translate-x-1/2',
                     )}
                   >

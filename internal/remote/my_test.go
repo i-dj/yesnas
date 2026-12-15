@@ -58,11 +58,22 @@ func TestMyRun(t *testing.T) {
 	}
 }
 
-func TestMySilent(t *testing.T) { // when not turned on, nothing is sent
+func TestMySilent(t *testing.T) { // turned off and never reported before: nothing is sent
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("should not report") }))
 	defer srv.Close()
-	m := &My{site: srv.URL, wake: make(chan struct{}, 1)}
+	off := false
+	m := &My{site: srv.URL, cfg: myConfig{On: &off}, wake: make(chan struct{}, 1)}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	m.run(ctx)
+}
+
+func TestMyOnByDefault(t *testing.T) { // never set: it is on
+	if !(&My{}).enabled() {
+		t.Error("should be on when never set")
+	}
+	off := false
+	if (&My{cfg: myConfig{On: &off}}).enabled() {
+		t.Error("should stay off when turned off")
+	}
 }

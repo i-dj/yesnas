@@ -430,6 +430,7 @@ func (s *Service) endDeploy(name string, err error) {
 		s.line(name, err.Error(), "err", 0)
 	} else {
 		s.line(name, "✓ Done", "ok", 100)
+		s.sweepOldImages()
 	}
 	s.deploying.Lock()
 	defer s.deploying.Unlock()

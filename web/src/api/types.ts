@@ -97,7 +97,7 @@ export type SysEvent = { id: number; t: number; level: 'info' | 'ok' | 'warn' | 
 /** When to run, empty means anytime; at: followed by milliseconds means start at that time */
 export type When = '' | 'night' | 'idle' | `at:${number}`
 export type Task = { id: number; source: string; name: string; detail: string; state: 'run' | 'done' | 'fail'; error: string; start: number; end: number; pct: number; left: number; speed: number; paused?: boolean; /** Status while paused, e.g. waiting for night */ wait?: string; /** Upload ID; for image recognition it is look */ ref?: string; /** Unfinished ones are in the folder */ folder?: boolean; /** Can be paused */ can?: boolean; /** The user clicked pause; waiting for the time doesn't count */ off?: boolean; when?: When }
-export type Sample = { t: number; cpu: number; mem: number; down: number; up: number; read: number; write: number; temp: number }
+export type Sample = { t: number; cpu: number; mem: number; down: number; up: number; read: number; write: number; temp: number; /** % busy; absent without a usable graphics processor */ gpu?: number }
 export type Range = 'live' | 'hour' | 'day'
 
 /** Fraction used, 0–1, consistent with df's calculation */

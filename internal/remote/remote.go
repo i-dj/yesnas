@@ -102,7 +102,7 @@ type Service struct {
 	looked time.Time
 }
 
-func New(ctx context.Context, p *settings.Store, r Recorder, dir string, port func() int, my bool) (*Service, error) {
+func New(ctx context.Context, p *settings.Store, r Recorder, dir string, port func() int) (*Service, error) {
 	s := &Service{store: p, rec: r, port: port, wake: make(chan struct{}, 1), ctx: ctx}
 	s.cfg.DDNS.Provider = "cloudflare"
 	s.tunnel = &tunnel{dir: dir, now: Tunnel{State: "off"}, changed: s.noteTunnel}
@@ -111,7 +111,7 @@ func New(ctx context.Context, p *settings.Store, r Recorder, dir string, port fu
 	}
 	s.useCert(s.saved)
 	var err error
-	if s.My, err = newMy(ctx, p, my); err != nil {
+	if s.My, err = newMy(ctx, p); err != nil {
 		return nil, err
 	}
 	s.My.inner = func() string {
