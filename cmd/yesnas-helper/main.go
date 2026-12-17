@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -180,6 +181,30 @@ func serve() error {
 	})
 	sys := admin.New()
 	sys.Recover()
+	// Docker's data: moving it can take an hour, so it runs in the background and the web side asks for progress
+	engine := admin.NewEngineMover("/var/lib/yesnas/docker-move.json")
+	engine.Recover(context.Background())
+	mux.HandleFunc("POST /docker/{action}", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("action") {
+		case "move":
+			var req struct{ Root string }
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+				httpx.Fail(w, http.StatusBadRequest, "Invalid request")
+				return
+			}
+			err := engine.Start(context.WithoutCancel(r.Context()), req.Root)
+			slog.Info("docker move", "root", req.Root, "err", err)
+			if err != nil {
+				httpx.Fail(w, http.StatusConflict, err.Error())
+				return
+			}
+		case "progress":
+		default:
+			httpx.Fail(w, http.StatusNotFound, "Unknown action")
+			return
+		}
+		httpx.JSON(w, engine.Progress())
+	})
 	mux.HandleFunc("POST /system/{action}", func(w http.ResponseWriter, r *http.Request) {
 		var req admin.Request
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
@@ -189,6 +214,10 @@ func serve() error {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Minute)
 		defer cancel()
 		action := r.PathValue("action")
+		if strings.HasPrefix(action, "docker") && engine.Busy() {
+			httpx.Fail(w, http.StatusConflict, "Docker's data is being moved. Wait for it to finish.")
+			return
+		}
 		out, err := sys.Do(ctx, action, req)
 		if action != "keep" && action != "procs" {
 			slog.Info("system", "action", action, "request", req, "err", err)

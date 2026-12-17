@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { ai, installDriver, loadAi, saveAi, type Ai } from '../../../api/search'
+import { usePhotos } from '../../../api/photos'
+import { ai, changeModel, installDriver, loadAi, saveAi, type Ai } from '../../../api/search'
 import { power } from '../../../api/system'
 import { WHEN, whenAt, whenText } from '../../../components/TaskControls'
 import { SettingRow, SettingsPanel } from '../../../components/Settings'
@@ -8,7 +9,6 @@ import { Dialog } from '../../../components/overlay'
 import { Button, Toggle } from '../../../components/ui'
 import { cn } from '../../../lib/cn'
 import { confirm } from '../../../lib/confirm'
-import { copyText } from '../../../lib/copy'
 import { useMinute, usePoll } from '../../../lib/hooks'
 import { useStore } from '../../../lib/store'
 import { locale, t } from '../../../lib/i18n'
@@ -16,24 +16,38 @@ import { leftText } from '../../../api/tasks'
 
 // need is the memory seen (MB): a machine with 8 GB has about 7 GB after subtracting the GPU's share
 const MODELS = [
-  { id: 'chinese-clip-vit-b-16', name: t`Light@scan`, need: 0, mem: t`Under 8 GB memory` },
-  { id: 'chinese-clip-vit-l-14', name: t`Balanced`, need: 6_000, mem: t`8 GB+ memory` },
-  { id: 'chinese-clip-vit-h-14', name: t`High accuracy`, need: 14_000, mem: t`16 GB+ memory` },
+  { id: 'chinese-clip-vit-b-16', name: t`Light@scan`, full: 'Chinese-CLIP ViT-B/16', need: 0, mem: t`Under 8 GB memory` },
+  { id: 'chinese-clip-vit-l-14', name: t`Balanced`, full: 'Chinese-CLIP ViT-L/14', need: 6_000, mem: t`8 GB+ memory` },
+  { id: 'chinese-clip-vit-h-14', name: t`High accuracy`, full: 'Chinese-CLIP ViT-H/14', need: 14_000, mem: t`16 GB+ memory` },
 ]
+const NAMES: Record<string, string> = {
+  ...Object.fromEntries(MODELS.map((m) => [m.id, t`Photo search` + ' · ' + m.name])),
+  antelopev2: t`Faces` + ' · ' + t`High accuracy`,
+  buffalo_l: t`Faces` + ' · ' + t`Light@scan`,
+}
+const FULL: Record<string, string> = { ...Object.fromEntries(MODELS.map((m) => [m.id, m.full])), antelopev2: 'InsightFace AntelopeV2', buffalo_l: 'InsightFace Buffalo_L' }
 const gb = (mb: number) => (mb < 1000 ? `${mb} MB` : `${+(mb / 1000).toFixed(1)} GB`)
+/** The model's own name, then what it does */
+const named = (id: string, text: string) => [FULL[id], text].filter(Boolean).join(' · ')
 const best = (a: Ai) => MODELS.findLast((m) => a.memory >= m.need)!.id
 
-/** Recognize text and content in images for search; can also be used by other apps */
+/** Recognize text and content in images for search; the Photos app uses it too, see internal/webapps/engine.go */
 export function SmartLook() {
   useMinute()
   const a = useStore(ai)
+  const photos = usePhotos()?.name // uses the same model
   const busy = !!a?.setup.busy
   const [picking, setPicking] = useState(false)
   const [pick, setPick] = useState('')
   const [saving, setSaving] = useState(false)
   const [starting, setStarting] = useState(false)
   const d = a?.driver
-  usePoll(loadAi, busy || d?.busy ? 2000 : 5000, busy || !!d?.busy)
+  const [asked, setAsked] = useState('') // the model a click is working on
+  const face = a?.models.find((m) => m.id === a.face)
+  const fetching = face?.progress?.state === 'downloading' ? face.progress : null
+  const spare = a?.models.filter((m) => m.downloaded && m.id !== a.model && m.id !== a.face) ?? []
+  const quick = busy || !!d?.busy || !!fetching
+  usePoll(loadAi, quick ? 2000 : 5000, quick)
   const size = (id: string) => gb(a?.models.find((m) => m.id === id)?.size_mb ?? 0)
   const now = a?.models.find((m) => m.id === a.model)
   const p = now?.downloaded ? null : now?.progress
@@ -50,8 +64,30 @@ export function SmartLook() {
     setSaving(false)
   }
   const change = async (model: string) => {
-    if (model !== a?.model && (await confirm({ title: t`Change model?`, desc: t`This downloads ${size(model)}. Afterward, all images are recognized again.`, confirmText: t`Change@replace` })))
+    if (
+      model !== a?.model &&
+      (await confirm({
+        title: t`Change model?`,
+        desc: photos
+          ? t`This downloads ${size(model)}. Afterward, all images are recognized again, those in ${photos} too.`
+          : t`This downloads ${size(model)}. Afterward, all images are recognized again.`,
+        confirmText: t`Change@replace`,
+      }))
+    )
       void saveAi({ model }, t`Model changed`)
+  }
+  const models = async (id: string, method: 'POST' | 'DELETE') => {
+    setAsked(id)
+    await changeModel(id, method)
+    setAsked('')
+  }
+  const remove = async (id: string) => {
+    if (await confirm({ title: t`Delete ${NAMES[id]}?`, desc: t`Frees ${size(id)}. It can be downloaded again.`, confirmText: t`Delete`, danger: true })) void models(id, 'DELETE')
+  }
+  const faceState = () => {
+    if (fetching) return t`Downloading model ${fetching.total ? Math.floor((fetching.done / fetching.total) * 100) : 0}%`
+    if (!face?.downloaded && face?.progress?.error) return t`Model download failed`
+    return photos ? t`Recognizes people in ${photos}` : t`For apps that recognize people`
   }
   const state = () => {
     if (!a) return ' '
@@ -72,7 +108,6 @@ export function SmartLook() {
     if (a.pace < 1) return count
     return t`${count} · ${Math.round(a.pace)} a minute, ${leftText({ left: (a.left / a.pace) * 60 })} to go`
   }
-  const address = a?.port ? `http://${location.hostname}:${a.port}` : ''
   const card = d?.card === 'nvidia' ? 'NVIDIA' : 'Intel'
   const getDriver = async () => {
     if (d && (await confirm({ title: t`Download the ${card} graphics driver?`, desc: t`About ${gb(d.size)}. Once installed, recognition switches to the graphics card.`, confirmText: t`Download` })))
@@ -145,24 +180,34 @@ export function SmartLook() {
               </Button>
             )}
           </SettingRow>
-          <SettingRow title={t`Model@ai`} desc={t`Larger models are more accurate but use more memory`}>
+          <SettingRow title={t`Model@ai`} desc={named(a.model, t`Larger models are more accurate but use more memory`)}>
             <Select
               size="sm"
               label={t`Model@ai`}
               value={a.model}
               onChange={(m) => void change(m)}
-              options={MODELS.map((m) => ({ id: m.id, name: m.name, sub: m.mem, hint: size(m.id) }))}
+              options={MODELS.map((m) => ({ id: m.id, name: m.name, sub: `${m.full.replace('Chinese-CLIP ', '')} · ${m.mem}`, hint: size(m.id) }))}
               className="w-52"
             />
           </SettingRow>
-          <SettingRow title={t`Serve to other apps`} desc={<span className="font-mono">{address}</span>}>
-            <Button size="sm" onClick={() => copyText(address, t`Address copied`)}>
-              {t`Copy address`}
-            </Button>
-            <Button size="sm" onClick={() => copyText(a.token, t`Token copied`, '')}>
-              {t`Copy token`}
-            </Button>
-          </SettingRow>
+          {face && (
+            <SettingRow title={t`Face model`} desc={named(face.id, faceState())}>
+              {face.downloaded ? (
+                <span className="text-xs text-sub">{t`Downloaded@ai`}</span>
+              ) : (
+                <Button size="sm" loading={!!fetching || asked === face.id} onClick={() => void models(face.id, 'POST')}>
+                  {t`Download ${size(face.id)}`}
+                </Button>
+              )}
+            </SettingRow>
+          )}
+          {spare.map((m) => (
+            <SettingRow key={m.id} title={NAMES[m.id] ?? m.id} desc={named(m.id, t`Model not in use, ${size(m.id)}`)}>
+              <Button size="sm" loading={asked === m.id} onClick={() => void remove(m.id)}>
+                {t`Delete`}
+              </Button>
+            </SettingRow>
+          ))}
         </>
       )}
       <Dialog
@@ -195,7 +240,9 @@ export function SmartLook() {
                 )}
               >
                 {m.name}
-                <span className="text-xs text-mute">{m.mem}</span>
+                <span className="text-xs text-mute">
+                  {m.full.replace('Chinese-CLIP ', '')} · {m.mem}
+                </span>
                 {m.id === best(a) && <span className="text-xs text-accent">{t`Recommended`}</span>}
                 <span className="ml-auto text-xs text-sub tabular-nums">{size(m.id)}</span>
               </button>

@@ -601,8 +601,12 @@ func (s *Service) setRansom(ctx context.Context, on bool) error {
 
 // defaultOpen is the ports the internet can reach by default: the ports of websites in use.
 func defaultOpen() []int {
-	open := listeningPorts()
-	var out []int
+	return webPorts(listeningPorts())
+}
+
+// webPorts is never nil: the page reads it as a list.
+func webPorts(open map[string]bool) []int {
+	out := []int{}
 	for _, p := range []int{80, 443} {
 		if open[strconv.Itoa(p)] {
 			out = append(out, p)

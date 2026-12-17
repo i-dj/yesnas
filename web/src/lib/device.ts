@@ -3,6 +3,11 @@ import { useSyncExternalStore } from 'react'
 /** Devices operated by finger (phones, tablets) */
 export const isTouch = () => matchMedia('(pointer: coarse)').matches
 
+const coarse = matchMedia('(pointer: coarse)')
+const watchTouch = (on: () => void) => (coarse.addEventListener('change', on), () => coarse.removeEventListener('change', on))
+/** Like isTouch, and renders again when it changes */
+export const useTouch = () => useSyncExternalStore(watchTouch, () => coarse.matches)
+
 const small = matchMedia('(width < 48rem)')
 const watch = (on: () => void) => (small.addEventListener('change', on), () => small.removeEventListener('change', on))
 /** Phone-width screen: the page switches to the phone layout */

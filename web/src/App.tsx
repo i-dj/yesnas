@@ -2,6 +2,7 @@ import { zone } from './lib/clock'
 import { useRemovableToasts } from './components/RemovableToasts'
 import { lazy, Suspense, useEffect } from 'react'
 import { allowed, hrefNeed, levelOf, pageNeed, PageLevel } from './api/access'
+import { appTasks } from './api/appUploads'
 import { account, oidcNext } from './api/auth'
 import { rememberMe } from './api/my'
 import { useLive } from './api/live'
@@ -19,7 +20,7 @@ import { isTouch } from './lib/device'
 import { lazyPage } from './lib/lazyPage'
 import { previews } from './lib/previews'
 import { currentRoute, replaceHash, useQueryParam, useRoute } from './lib/router'
-import { useStore } from './lib/store'
+import { useSelect, useStore } from './lib/store'
 import { Login } from './pages/Login'
 import { LiveStorage } from './components/LiveStorage'
 import { wizard } from './api/setup'
@@ -36,7 +37,8 @@ const PAGES = {
   logs: lazyPage(() => import('./pages/Logs').then((m) => m.Logs)),
   tasks: lazyPage(() => import('./pages/Tasks').then((m) => m.Tasks)),
   me: lazyPage(() => import('./pages/Me').then((m) => m.Me)),
-  app: lazyPage(() => import('./pages/WebApp').then((m) => m.WebApp)),
+  app: lazyPage(() => import('./pages/WebApp').then((m) => m.WebApps)),
+  missing: lazyPage(() => import('./pages/NotFound').then((m) => m.NotFound)),
 }
 
 const Previews = lazy(() => import('./pages/files/Viewer').then((m) => ({ default: m.Previews })))
@@ -96,12 +98,19 @@ function Main() {
     if (!ok && first && location.hash !== first) replaceHash(first)
   }, [ok, first])
   const Page = PAGES[route]
+  // An embedded app stays open behind other pages while it uploads (pages/WebApp.tsx)
+  const uploading = useSelect(appTasks, (l) => l.length > 0)
   return (
     <>
       <TopNav route={route} />
       <LiveStorage />
       {/* Page switches are instant, with no full-page fade-in: rapid consecutive clicks would replay the fade repeatedly and feel sluggish */}
-      {ok && (
+      {((ok && route === 'app') || uploading) && (
+        <PageLevel.Provider value={levelOf(acc, pageNeed('app', null))}>
+          <PAGES.app />
+        </PageLevel.Provider>
+      )}
+      {ok && route !== 'app' && (
         <PageLevel.Provider value={levelOf(acc, pageNeed(route, tab))}>
           <Page key={route} />
         </PageLevel.Provider>

@@ -11,6 +11,7 @@ import (
 // The Legacy functions turn stored values into the English they are now.
 const (
 	DiskPersonal   = "个人"         // personal folders under the system data folder
+	DiskPhotos     = "照片"         // photos folder in a personal folder, for those who use Chinese
 	DiskVMs        = "虚拟机"        // folder in a storage pool that holds VMs
 	DiskQuarantine = ".yesnas-隔离" // quarantine folder of the virus scan
 	DiskSysBackup  = "系统配置"       // folder of the system configuration inside backup versions

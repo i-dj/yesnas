@@ -83,6 +83,9 @@ export function useCan() {
 
 const STORAGE_TABS = ['pools', 'disks', 'shares', 'backup', 'snaps']
 
+/** Groups of the system settings only admins see */
+const ADMIN_SETTINGS = ['ai', 'photos']
+
 /** Which feature a page belongs to */
 export function pageNeed(route: string, tab: string | null): Need | undefined {
   if (route === 'nas') return !tab || STORAGE_TABS.includes(tab) ? 'storage' : tab === 'users' ? 'admin' : 'system'
@@ -92,7 +95,9 @@ export function pageNeed(route: string, tab: string | null): Need | undefined {
 /** Which feature a link belongs to, e.g. #/nas?tab=disks */
 export function hrefNeed(href: string) {
   const [path, query] = href.replace(/^#\/?/, '').split('?')
-  return pageNeed(path.split('/')[0] || 'home', new URLSearchParams(query).get('tab'))
+  const q = new URLSearchParams(query)
+  if (ADMIN_SETTINGS.includes(q.get('go') ?? '')) return 'admin'
+  return pageNeed(path.split('/')[0] || 'home', q.get('tab'))
 }
 
 const SHORT = ['', '{0} read-only', '{0} read and write', '{0} read and write']

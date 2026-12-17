@@ -42,6 +42,7 @@ type Event struct {
 	T       int64  `json:"t"` // Unix milliseconds
 	Level   Level  `json:"level"`
 	Source  string `json:"source"`
+	Kind    string `json:"kind,omitempty"` // the source as stored, never translated; set when read
 	Message string `json:"msg"`
 	Hint    string `json:"hint,omitempty"`  // cause and how to handle it
 	Actor   string `json:"actor,omitempty"` // who did it; empty if the system did it itself

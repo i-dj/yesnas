@@ -42,20 +42,22 @@ type Prefs struct {
 	Past       []string          `json:"past,omitempty"`   // used before
 	Failed     map[string]string `json:"failed,omitempty"` // ones that failed to start after auto-update: image -> ID
 	Moving     *Moving           `json:"moving,omitempty"`
+	Shift      *string           `json:"shift,omitempty"` // the folder Docker's own data is being moved to
 }
 
 type prefsView struct {
 	Prefs
-	Daemon admin.Daemon `json:"daemon"`
-	Setup  string       `json:"setup"` // command that must run first
-	Apps   string       `json:"apps"`  // where new apps actually go
-	Root   string       `json:"root"`  // data directory
-	Lost   string       `json:"lost"`  // data directory that can't be found
-	Driver string       `json:"driver"`
-	Cgroup string       `json:"cgroup"`
+	Daemon admin.Daemon          `json:"daemon"`
+	Setup  string                `json:"setup"` // command that must run first
+	Apps   string                `json:"apps"`  // where new apps actually go
+	Root   string                `json:"root"`  // data directory
+	Lost   string                `json:"lost"`  // data directory that can't be found
+	Driver string                `json:"driver"`
+	Cgroup string                `json:"cgroup"`
+	Shift  *admin.EngineProgress `json:"shift,omitempty"` // how far moving Docker's data is
 }
 
-func (s *Service) view(ctx context.Context) (any, error) {
+func (s *Service) view(ctx context.Context, r *http.Request) (any, error) {
 	v := prefsView{Prefs: *s.prefs.Load(), Apps: s.place()}
 	b, err := os.ReadFile(admin.DaemonFile)
 	if err != nil && !os.IsNotExist(err) {
@@ -68,9 +70,13 @@ func (s *Service) view(ctx context.Context) (any, error) {
 		v.Setup = storage.SetupCommand()
 	}
 	v.Lost = s.lost()
+	if now := s.shifting.Load(); now != nil {
+		p := *now
+		p.Step, v.Shift = i18n.R(r, p.Step), &p
+	}
 	var info struct{ DockerRootDir, Driver, CgroupVersion string }
-	// when the directory is missing Docker isn't running; the page still opens so it can be set again
-	if err := s.docker.get(ctx, "/info", nil, &info); err != nil && v.Lost == "" {
+	// when the directory is missing or being moved Docker isn't running; the page still opens so it can be set again
+	if err := s.docker.get(ctx, "/info", nil, &info); err != nil && v.Lost == "" && v.Shift == nil {
 		return nil, err
 	}
 	v.Root, v.Driver, v.Cgroup = info.DockerRootDir, info.Driver, info.CgroupVersion
@@ -78,7 +84,7 @@ func (s *Service) view(ctx context.Context) (any, error) {
 }
 
 func (s *Service) prefsRoutes(mux *http.ServeMux) {
-	s.handle(mux, "GET /api/v1/docker/settings", func(ctx context.Context, _ *http.Request) (any, error) { return s.view(ctx) })
+	s.handle(mux, "GET /api/v1/docker/settings", func(ctx context.Context, r *http.Request) (any, error) { return s.view(ctx, r) })
 	s.handle(mux, "POST /api/v1/docker/settings", func(ctx context.Context, r *http.Request) (any, error) {
 		p, err := read[Prefs](r)
 		if err != nil {
@@ -91,7 +97,7 @@ func (s *Service) prefsRoutes(mux *http.ServeMux) {
 			return nil, err
 		}
 		s.rec.Record(events.Info, source, "Changed Docker settings")
-		return s.view(ctx)
+		return s.view(ctx, r)
 	})
 	// when switching to this directory, which apps can be moved along
 	s.handle(mux, "POST /api/v1/docker/place/apps", func(ctx context.Context, r *http.Request) (any, error) {
@@ -149,29 +155,35 @@ func (s *Service) prefsRoutes(mux *http.ServeMux) {
 			}
 			list = slices.DeleteFunc(s.movables(to, all, s.projects()), func(m Movable) bool { return m.Reason != "" || !slices.Contains(q.Move, m.Name) })
 		}
-		// images and containers follow the directory; the originals stay where they were and are not moved
-		if dir != s.prefs.Load().Dir || s.lost() != "" {
-			if s.selfInside(ctx) {
-				return nil, errors.New("Can't change this for now: YesNAS's own database is in a Docker volume and wouldn't be found after changing the folder.")
-			}
+		if s.lost() != "" { // the data is gone, so Docker starts over
 			if err := setEngine(ctx, dir); err != nil {
 				return nil, err
 			}
-		}
-		if err := s.changePrefs(ctx, func(p *Prefs) {
-			if p.Dir != "" && !slices.Contains(p.Past, p.Dir) {
-				p.Past = append(slices.Clone(p.Past), p.Dir)
+		} else if dir != s.prefs.Load().Dir {
+			if !storage.HelperReady(ctx) {
+				return nil, errors.New("The system helper needs an update: " + storage.SetupCommand())
 			}
-			p.Dir = dir
-		}); err != nil {
+			if s.selfInside(ctx) {
+				return nil, errors.New("Can't change this for now: YesNAS's own database is in a Docker volume, and it can't run while Docker is moved.")
+			}
+			then := s.moving.Unlock
+			if len(list) > 0 {
+				then = func() { s.migrate(to, list) }
+			}
+			if err := s.shift(ctx, dir, then); err != nil {
+				return nil, err
+			}
+			busy = true
+			return s.view(ctx, r)
+		}
+		if err := s.placed(ctx, dir); err != nil {
 			return nil, err
 		}
-		s.rec.Record(events.Info, source, "Changed the Docker folder to "+s.place())
 		if len(list) > 0 {
 			busy = true
 			s.migrate(to, list)
 		}
-		return s.view(ctx)
+		return s.view(ctx, r)
 	})
 	s.handle(mux, "POST /api/v1/docker/daemon", func(ctx context.Context, r *http.Request) (any, error) {
 		if !auth.IsAdmin(ctx) { // Docker's own settings and folder reach the whole system
@@ -205,7 +217,7 @@ func (s *Service) prefsRoutes(mux *http.ServeMux) {
 			}
 		}
 		s.rec.Record(events.Info, source, "Changed Docker settings")
-		return s.view(ctx)
+		return s.view(ctx, r)
 	})
 	s.handle(mux, "POST /api/v1/docker/mirror-test", func(ctx context.Context, r *http.Request) (any, error) {
 		in, err := read[struct{ URL string }](r)

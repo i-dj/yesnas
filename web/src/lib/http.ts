@@ -1,10 +1,12 @@
 import { toast } from './toast'
 import { t } from './i18n'
+import { report } from './report'
 
 /** Call the API; on failure throw with the server's reason */
 export async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const res = await fetch(path, { method, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => null)
   const out = await res?.json().catch(() => null)
+  if (res && res.status >= 500) report({ kind: 'error', message: `${method} ${path.split('?')[0]}: ${out?.error || `HTTP ${res.status}`}`, detail: `${method} ${path}`, status: res.status })
   if (!res?.ok || !out) throw new Error(out?.error || t`Can't connect to the server`)
   return out
 }

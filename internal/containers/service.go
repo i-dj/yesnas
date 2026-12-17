@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"yesnas/internal/admin"
 	"yesnas/internal/events"
 )
 
@@ -35,6 +36,7 @@ type Recorder interface {
 type Tasks interface {
 	Begin(source, name, detail string) (end func(error))
 	BeginProgress(source, name, detail string) (step func(pct float64), end func(error))
+	BeginReport(source, name, detail string) (id int64, step func(pct float64, detail string), end func(error))
 }
 
 type Store interface {
@@ -58,9 +60,10 @@ type Service struct {
 	updating  sync.Mutex // during auto-update
 	sweeping  sync.Mutex // while removing untagged old images
 	measuring sync.Mutex
-	measured  map[string]sized // space used by mounts, protected by measuring
-	editing   sync.Mutex       // rebuild only one container at a time
-	moving    sync.Mutex       // when moving apps
+	measured  map[string]sized                     // space used by mounts, protected by measuring
+	editing   sync.Mutex                           // rebuild only one container at a time
+	moving    sync.Mutex                           // when moving apps
+	shifting  atomic.Pointer[admin.EngineProgress] // how far moving Docker's own data is; nil when it isn't
 	copyDir   func(ctx context.Context, from, to string) error
 
 	deploying sync.Mutex
@@ -92,8 +95,10 @@ func New(ctx context.Context, d *Docker, p Publisher, r Recorder, t Tasks, st St
 
 // Run learns of changes from Docker events and does not poll; usage is collected only while someone is watching.
 func (s *Service) Run(ctx context.Context) error {
-	s.recover(ctx)
 	var wg sync.WaitGroup
+	if !s.resumeEngine(ctx) {
+		s.recover(ctx)
+	}
 	wg.Go(func() { s.watch(ctx) })
 	wg.Go(func() { s.tend(ctx) })
 	defer wg.Wait()

@@ -23,6 +23,7 @@ import (
 	"yesnas/internal/i18n"
 	"yesnas/internal/storage"
 	"yesnas/internal/tasks"
+	"yesnas/internal/update"
 )
 
 const source = "System"
@@ -44,6 +45,7 @@ type Host interface{ Refresh() }
 // Login is the switch for login protection.
 type Login interface {
 	Guarded() bool
+	Me(r *http.Request) string // who is signed in
 	SetGuard(ctx context.Context, on bool) error
 }
 
@@ -54,6 +56,8 @@ type Service struct {
 	login Login
 	web   *Web
 	wake  chan struct{}
+	// Lang is the language people use here, empty when nobody chose one
+	Lang func(context.Context) string
 	// Power is the file that tells the next boot how the NAS stopped
 	Power string
 
@@ -61,6 +65,7 @@ type Service struct {
 	aptKey   [2]int64
 	packages []Package
 	rel      releases
+	reports  update.Reports
 
 	memo struct { // the part of the status that runs commands, reused by GET for a few seconds
 		mu sync.Mutex
@@ -88,6 +93,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/system/wifi-scan", scanWifi)
 	mux.HandleFunc("POST /api/v1/system/login-guard", s.saveGuard)
 	s.releaseRoutes(mux)
+	mux.HandleFunc("POST /api/v1/feedback", s.report)
 	mux.HandleFunc("POST /api/v1/system/{action}", s.act)
 }
 
@@ -212,6 +218,9 @@ func (s *Service) saveGuard(w http.ResponseWriter, r *http.Request) {
 func (s *Service) Run(ctx context.Context) error {
 	go s.keepPower(ctx, s.booted())
 	go s.watchRelease(ctx)
+	var hello sync.WaitGroup
+	hello.Go(func() { update.Hello(ctx, s.about) })
+	defer hello.Wait()         // so the goodbye gets out
 	var known map[Package]bool // empty means the program just started; do not notify
 	var since time.Time        // when this installation started
 	total := 0                 // number of packages to install at the start

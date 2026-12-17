@@ -42,7 +42,16 @@ func Static(files fs.FS) (http.Handler, error) {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a, ok := assets[r.URL.Path]
 		if !ok {
-			http.NotFound(w, r)
+			index, ok := assets["/"]
+			if !ok || r.Method != http.MethodGet || strings.HasPrefix(r.URL.Path, "/api/") || !strings.Contains(r.Header.Get("Accept"), "text/html") {
+				http.NotFound(w, r)
+				return
+			}
+			// opened in a browser: the web page shows its own 404
+			w.Header().Set("Content-Type", index.ctype)
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write(index.body)
 			return
 		}
 		a.serve(w, r)

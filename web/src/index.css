@@ -332,6 +332,13 @@
   .pulse-run { animation: none; }
 }
 
+/* The 404 page: the magnifying glass looks around the folder */
+.seek { animation: seek 4.5s ease-in-out infinite; }
+@keyframes seek { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(-26px, 5px); } 50% { transform: translate(-14px, -13px); } 75% { transform: translate(7px, -7px); } }
+@media (prefers-reduced-motion: reduce) {
+  .seek { animation: none; }
+}
+
 /* No pinch zoom or double-tap zoom on any page (easy to trigger by accident on a car or tablet screen).
    Places that handle gestures themselves set their own touch-action, and the intersection keeps them in charge */
 html {

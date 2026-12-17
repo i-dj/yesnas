@@ -36,7 +36,7 @@ func dialHelper(ctx context.Context, _, _ string) (net.Conn, error) {
 var helper = &http.Client{Transport: &http.Transport{DialContext: dialHelper, DisableKeepAlives: true}}
 
 // HelperVersion is incremented when the interface changes; a different version requires reinstalling, so an old component does not misread new requests.
-const HelperVersion = "19"
+const HelperVersion = "20"
 
 // HelperReady means the root component is running and the version is correct.
 func HelperReady(ctx context.Context) bool { return HelperText(ctx, "version") == HelperVersion }

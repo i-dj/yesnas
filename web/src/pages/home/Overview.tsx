@@ -1,4 +1,5 @@
 import { backups } from '../../api/backups'
+import { useCan, type Need } from '../../api/access'
 import { vms } from '../../api/vms'
 import type { ReactNode } from 'react'
 import { containers, host, metrics, offline, volumes } from '../../api/live'
@@ -38,6 +39,9 @@ function ServerTime({ zone }: { zone: string }) {
   )
 }
 
+/** need: shown only with access to that feature */
+type Stat = { label: string; href: string; need?: Need; value: ReactNode; unit: string; more?: string }
+
 /** Top of the home page: greeting, overall status and running summary */
 export function Overview() {
   const info = useStore(host)
@@ -64,13 +68,15 @@ export function Overview() {
   ]
   const status = down ? t`Disconnected. Reconnecting…` : !vols ? t`Connecting…` : issues.length ? t`${issues.join(t`, @clause`)}. Everything else looks good.` : t`Everything looks good.`
 
-  const stats: { label: string; href: string; value: ReactNode; unit: string; more?: string }[] = [
-    { label: t`Containers`, href: '#/apps', value: ct ? String(ct.on) : '—', unit: ct ? t`/ ${ct.all} running` : '' },
-    { label: t`Virtual machines`, href: '#/vm', value: vm?.all ? String(vm.on) : '—', unit: vm?.all ? t`/ ${vm.all} running` : t`None yet` },
+  const can = useCan()
+  const all: Stat[] = [
+    { label: t`Containers`, href: '#/apps', need: 'apps', value: ct ? String(ct.on) : '—', unit: ct ? t`/ ${ct.all} running` : '' },
+    { label: t`Virtual machines`, href: '#/vm', need: 'vm', value: vm?.all ? String(vm.on) : '—', unit: vm?.all ? t`/ ${vm.all} running` : t`None yet` },
     { label: t`Backup`, href: '#/files?place=backup', value: bk.length ? String(bk.length) : '—', unit: !bk.length ? t`Not set up` : failed ? t`${failed} failed@count` : t('jobs', bk.length) },
     { label: t`Background tasks`, href: '#/tasks', value: String(going), unit: t`running` },
     { label: t`Storage`, href: '#/nas', value: vols ? <Amount text={disk(free)} /> : '—', unit: vols ? t`free` : '', more: t` · ${disk(total)} total` },
   ]
+  const stats = all.filter((x) => can(x.need))
 
   return (
     <>
@@ -117,7 +123,6 @@ export function Overview() {
             <PhoneCard key={s.label} href={s.href} label={s.href === '#/tasks' ? t`Tasks` : s.label} value={s.value} sub={s.unit} />
           ))}
       </section>
-
     </>
   )
 }

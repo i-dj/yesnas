@@ -3,13 +3,14 @@ import { useEffect, useState } from 'react'
 import { change, engine, loadEngine, loadSpace, space } from '../../api/docker'
 import { containers } from '../../api/live'
 import { loadSharing, sharing } from '../../api/sharing'
+import { usePoll } from '../../lib/hooks'
 import { request } from '../../lib/http'
 import { Select } from '../../components/form'
 import { ICON } from '../../components/icons'
 import { Menu } from '../../components/overlay'
 import { PathPicker } from '../../components/PathPicker'
 import { SettingRow, SettingsPanel } from '../../components/Settings'
-import { Button, Callout, EmptyState, Spinner, Toggle } from '../../components/ui'
+import { Bar, Button, Callout, EmptyState, Spinner, Toggle } from '../../components/ui'
 import { isCidr, overlaps } from '../../lib/cidr'
 import { cn } from '../../lib/cn'
 import { confirm, prompt } from '../../lib/confirm'
@@ -21,7 +22,17 @@ import { Setup } from './Setup'
 
 type Daemon = { mirrors: string[]; logDriver: string; logMax: string; subnet: string; ipv6: boolean; liveRestore: boolean }
 type Prefs = { off: string[]; prune: boolean; pruneEvery: 'daily' | 'weekly' | 'monthly' }
-type View = Prefs & { dir: string; apps: string; daemon: Daemon; setup: string; root: string; driver: string; cgroup: string; lost: string }
+type View = Prefs & {
+  dir: string
+  apps: string
+  daemon: Daemon
+  setup: string
+  root: string
+  driver: string
+  cgroup: string
+  lost: string
+  /** Docker's data is on its way to another folder */ shift?: { step: string; pct: number }
+}
 type Props = { s: View; save: (p: Partial<Prefs>) => Promise<boolean>; apply: (d: Partial<Daemon>, what: string) => Promise<boolean>; move: (dir: string) => void }
 
 /** Container service settings: changes take effect immediately, no "Save" button */
@@ -33,6 +44,7 @@ export function ContainerSettings() {
   const docker = useStore(engine)
   const cts = useStore(containers) ?? []
   const load = () => request<View>('/api/v1/docker/settings').then(setS, () => setS(null))
+  usePoll(() => s?.shift && load(), s?.shift ? 2000 : 0)
   useEffect(() => {
     void load()
     void loadEngine()
@@ -53,7 +65,7 @@ export function ContainerSettings() {
     else void load()
     return !!v
   }
-  const { daemon, dir: _p, apps: _a, setup: _, root: _r, driver: _d, cgroup: _c, lost: _l, ...prefs } = s
+  const { daemon, dir: _p, apps: _a, setup: _, root: _r, driver: _d, cgroup: _c, lost: _l, shift: _s, ...prefs } = s
   const save = (p: Partial<Prefs>) => {
     setS({ ...s, ...p })
     return send('docker/settings', { ...prefs, ...p }, t`Saved`)
@@ -75,26 +87,28 @@ export function ContainerSettings() {
     const to = dir ? `${dir.replace(/\/+$/, '').replace(/\/docker$/, '')}/docker` : t`Default location`
     const ok = await confirm({
       title: dir ? t`Change the Docker folder to ${to}?` : t`Reset the Docker folder to the default?`,
-      desc: t`App data and images will be stored here. Docker will restart. Existing containers and images stay in the old location and won't be shown, so you'll need to reinstall them.`,
-      confirmText: t`Change and restart`,
-      danger: true,
+      desc: s.lost
+        ? t`Docker starts over there. Containers and images in the missing folder won't be shown, so you'll need to reinstall them.`
+        : t`Containers, images and their data move along. Apps stop for a moment at the end and then start again by themselves.`,
+      confirmText: s.lost ? t`Change and restart` : t`Move`,
+      danger: !!s.lost,
     })
     if (!ok) return
     setBusy(true)
-    await send('docker/place', { dir, move: [] }, t`Docker folder changed`)
+    await send('docker/place', { dir, move: [] }, s.lost ? t`Docker folder changed` : t`Moving started`)
     setBusy(false)
     void loadEngine()
   }
   const props = { s, save, apply, move }
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       <Setup command={s.setup} />
       {s.lost && (
         <Callout tone="bad" title={t`Can't find the Docker folder`} action={<Button size="sm" onClick={() => setPicking(true)}>{t`Choose again`}</Button>}>
           {t`${s.lost.replace(/\/\.engine$/, '')} is missing, so Docker didn't start. The storage pool may be unmounted or deleted.`}
         </Callout>
       )}
-      <div className={cn('grid grid-cols-1 gap-y-8 transition-opacity', busy && 'pointer-events-none opacity-45')} aria-busy={busy}>
+      <div className={cn('grid grid-cols-1 gap-y-4 transition-opacity', busy && 'pointer-events-none opacity-45')} aria-busy={busy}>
         <PathPicker
           vols={vols}
           open={picking}
@@ -117,21 +131,35 @@ export function ContainerSettings() {
           <SettingRow
             title={t`Docker folder`}
             desc={
-              <span className="font-mono" title={s.apps}>
-                <Place path={s.apps} />
-              </span>
+              <>
+                <span className="font-mono" title={s.apps}>
+                  <Place path={s.apps} />
+                </span>
+                {s.shift && (
+                  <span className="mt-1.5 block max-w-md">
+                    {[s.shift.step, `${Math.floor(s.shift.pct)}%`].filter(Boolean).join(' · ')}
+                    <Bar pct={s.shift.pct} tone="bg-accent" className="mt-1.5" />
+                  </span>
+                )}
+              </>
             }
           >
-            {s.dir && (
+            {s.dir && !s.shift && (
               <Button size="sm" variant="ghost" onClick={() => void move('')}>
                 {t`Reset to default`}
               </Button>
             )}
-            <Button size="sm" disabled={!!s.setup} loading={busy} onClick={() => setPicking(true)}>
-              {busy ? t`Changing` : t`Change`}
-            </Button>
+            {!s.shift && (
+              <Button size="sm" disabled={!!s.setup} loading={busy} onClick={() => setPicking(true)}>
+                {busy ? t`Changing` : t`Change`}
+              </Button>
+            )}
           </SettingRow>
+        </SettingsPanel>
+        <SettingsPanel title={t`Storage space`}>
           <Storage {...props} />
+        </SettingsPanel>
+        <SettingsPanel title={t`Container defaults`}>
           <Defaults {...props} />
         </SettingsPanel>
         <Registries {...props} />

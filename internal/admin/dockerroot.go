@@ -90,15 +90,25 @@ func withContainerdRoot(old []byte, root string) []byte {
 	return []byte(strings.Join(lines, "\n"))
 }
 
+// readContainerd reads the containerd config. Docker's own packages ship the file, Ubuntu's and Debian's don't: containerd then uses its defaults,
+// and a file with only the version keeps them.
+func readContainerd(path string) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return []byte("version = 2\n"), nil
+	}
+	return b, err
+}
+
 // engineUnit is the systemd drop-in config: wait for the directory to mount, and do not start if the marker is not visible.
 func engineUnit(dir string) []byte {
 	return fmt.Appendf(nil, "# YesNAS: the Docker data folder is %s\n[Unit]\nRequiresMountsFor=%s\n\n[Service]\nExecStartPre=/usr/bin/test -e %s\n", dir, dir, filepath.Join(dir, EngineMarker)) // i18n:skip
 }
 
 type saved struct {
-	path string
-	data []byte
-	had  bool
+	Path string `json:"path"`
+	Data []byte `json:"data"`
+	Had  bool   `json:"had"`
 }
 
 func keep(path string) saved {
@@ -107,10 +117,10 @@ func keep(path string) saved {
 }
 
 func (s saved) restore() {
-	if s.had {
-		_ = os.WriteFile(s.path, s.data, 0o644)
+	if s.Had {
+		_ = os.WriteFile(s.Path, s.Data, 0o644)
 	} else {
-		_ = os.Remove(s.path)
+		_ = os.Remove(s.Path)
 	}
 }
 
@@ -125,40 +135,46 @@ func restartEngine(ctx context.Context) error {
 	return sys.Run(ctx, "systemctl", "restart", "docker.service")
 }
 
-// dockerRoot puts Docker and containerd data in dir (empty restores the system default). The old data stays where it was and is not moved.
-func dockerRoot(ctx context.Context, dir string) error {
-	if err := checkEngine(dir); err != nil {
+// engineFiles are the files that say where Docker and containerd keep their data.
+type engineFiles struct {
+	daemon, containerd string
+	units              map[string]string
+}
+
+var systemEngine = engineFiles{DaemonFile, containerdConfig, engineUnits}
+
+func (f engineFiles) backup() []saved {
+	out := []saved{keep(f.daemon), keep(f.containerd)}
+	for _, u := range f.units {
+		out = append(out, keep(u))
+	}
+	return out
+}
+
+// set writes the folder dir into all of them (empty restores the system default). On an error the caller puts back the backup.
+func (f engineFiles) set(ctx context.Context, dir string) error {
+	conf, err := readContainerd(f.containerd)
+	if err != nil {
 		return err
 	}
-	conf, err := os.ReadFile(containerdConfig)
-	if err != nil {
-		return errors.New("Couldn't find " + containerdConfig)
-	}
-	old, err := os.ReadFile(DaemonFile)
+	old, err := os.ReadFile(f.daemon)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	dockerDir, ctrDir := "", ""
 	if dir != "" {
 		dockerDir, ctrDir = filepath.Join(dir, "docker"), filepath.Join(dir, "containerd")
-		// everyone can enter the directory itself and see the marker; the data inside is readable only by root
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		for _, d := range []string{dockerDir, ctrDir} {
-			if err := os.MkdirAll(d, 0o710); err != nil {
-				return err
-			}
-		}
-		if err := os.WriteFile(filepath.Join(dir, EngineMarker), []byte("Docker data folder of YesNAS. Do not delete.\n"), 0o644); err != nil { // i18n:skip
-			return err
-		}
 	}
 	daemon, err := withDataRoot(old, dockerDir)
 	if err != nil {
 		return err
 	}
-	tmp := DaemonFile + ".yesnas"
+	for _, d := range []string{filepath.Dir(f.daemon), filepath.Dir(f.containerd)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
+	}
+	tmp := f.daemon + ".yesnas"
 	if err := os.WriteFile(tmp, daemon, 0o644); err != nil {
 		return err
 	}
@@ -167,40 +183,59 @@ func dockerRoot(ctx context.Context, dir string) error {
 		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 		return errors.New("Docker rejected this setting: " + lines[len(lines)-1])
 	}
-
-	backup := []saved{keep(DaemonFile), keep(containerdConfig)}
-	for _, f := range engineUnits {
-		backup = append(backup, keep(f))
+	if err := os.WriteFile(f.containerd, withContainerdRoot(conf, ctrDir), 0o644); err != nil {
+		return err
 	}
+	if err := os.WriteFile(f.daemon, daemon, 0o644); err != nil {
+		return err
+	}
+	for _, u := range f.units {
+		if dir == "" {
+			if err := os.Remove(u); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(u), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(u, engineUnit(dir), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// markEngine creates the folder for Docker's data with the marker in it. Everyone can enter it and see the marker; the data inside is readable only by root.
+func markEngine(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, EngineMarker), []byte("Docker data folder of YesNAS. Do not delete.\n"), 0o644) // i18n:skip
+}
+
+// dockerRoot makes Docker start over in dir (empty restores the system default), for when its data can't be found any more. EngineMover takes the data along.
+func dockerRoot(ctx context.Context, dir string) error {
+	if err := checkEngine(dir); err != nil {
+		return err
+	}
+	if dir != "" {
+		if err := markEngine(dir); err != nil {
+			return err
+		}
+		for _, d := range []string{"docker", "containerd"} {
+			if err := os.MkdirAll(filepath.Join(dir, d), 0o710); err != nil {
+				return err
+			}
+		}
+	}
+	backup := systemEngine.backup()
 	undo := func() {
 		for _, b := range backup {
 			b.restore()
 		}
 	}
-	write := func() error {
-		if err := os.WriteFile(containerdConfig, withContainerdRoot(conf, ctrDir), 0o644); err != nil {
-			return err
-		}
-		if err := os.WriteFile(DaemonFile, daemon, 0o644); err != nil {
-			return err
-		}
-		for _, f := range engineUnits {
-			if dir == "" {
-				if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
-					return err
-				}
-				continue
-			}
-			if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
-				return err
-			}
-			if err := os.WriteFile(f, engineUnit(dir), 0o644); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if err := write(); err != nil {
+	if err := systemEngine.set(ctx, dir); err != nil {
 		undo()
 		return err
 	}

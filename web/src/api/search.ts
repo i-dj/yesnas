@@ -12,7 +12,7 @@ export const findFiles = (q: string) => request<{ names: Hit[]; texts: Hit[] }>(
 export const findLook = (q: string) => request<{ items: Hit[]; waiting: boolean }>(`/api/v1/search/look?q=${encodeURIComponent(q)}`)
 
 type Progress = { state: string; done: number; total: number; error: string }
-export type AiModel = { id: string; size_mb: number; downloaded: boolean; progress: Progress | null }
+export type AiModel = { id: string; kind: 'clip' | 'face'; size_mb: number; downloaded: boolean; progress: Progress | null }
 export type Ai = {
   state: 'none' | 'stopped' | 'starting' | 'on'
   setup: { busy: boolean; pct: number; step: string; error: string }
@@ -26,12 +26,11 @@ export type Ai = {
   /** What to do if the graphics driver isn't installed properly */ hint: string
   driver: Driver | null
   model: string
+  /** The face model that goes with it, for apps */ face: string
   off: boolean
   when: When
   /** Why nothing is being recognized now */ hold: string
   models: AiModel[]
-  port: number
-  token: string
   memory: number
   done: number
   left: number
@@ -47,6 +46,11 @@ export const ai = createStore<Ai | null>(null)
 export const loadAi = () => request<Ai>('/api/v1/search/ai').then(ai.set, () => {})
 export async function installDriver() {
   const ok = !!(await attempt(request('/api/v1/system/gpu', 'POST', {})))
+  await loadAi()
+  return ok
+}
+export async function changeModel(id: string, method: 'POST' | 'DELETE') {
+  const ok = !!(await attempt(request(`/api/v1/search/ai/models/${id}`, method)))
   await loadAi()
   return ok
 }

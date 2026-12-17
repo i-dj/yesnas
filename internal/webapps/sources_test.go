@@ -18,7 +18,7 @@ func TestCheckSource(t *testing.T) {
 			if name == "broken" {
 				return ctx, false, errors.New("no database")
 			}
-			return context.WithValue(ctx, who{}, name), name == "ann", nil
+			return context.WithValue(ctx, who{}, name), name == "ann" || name == "new", nil
 		},
 		Access: func(ctx context.Context, path string) (files.Access, error) {
 			if ctx.Value(who{}) != "ann" {
@@ -31,6 +31,15 @@ func TestCheckSource(t *testing.T) {
 				return files.Access{}, files.ErrPath
 			}
 			return files.Access{Read: true, Path: "/real", Skip: []string{}}, nil
+		},
+		Home: func(ctx context.Context) (files.Home, error) {
+			if ctx.Value(who{}) == "new" {
+				return files.Home{}, files.ErrNoHome
+			}
+			if ctx.Value(who{}) != "ann" {
+				t.Error("asked for", ctx.Value(who{}))
+			}
+			return files.Home{Path: "/home/Photos", UID: 7, GID: 8}, nil
 		},
 	}
 	s.set([]App{{ID: "photos", Upstream: "http://127.0.0.1:1", ImportToken: token}, {ID: "plain", Upstream: "http://127.0.0.1:1"}})
@@ -55,20 +64,40 @@ func TestCheckSource(t *testing.T) {
 		{"relative", "photos", token, "ann", "127.0.0.1:9", "", `{"path":"rel"}`, 400},
 		{"gone", "photos", token, "ann", "127.0.0.1:9", "", `{"path":"/gone"}`, 404},
 	} {
-		r := httptest.NewRequest("POST", "/api/v1/webapps/"+c.app+"/sources/check", strings.NewReader(c.body))
-		r.RemoteAddr = c.from
-		r.Header.Set("X-Import-Token", c.token)
-		r.Header.Set("X-On-Behalf-Of", c.user)
-		if c.proxy != "" {
-			r.Header.Set("X-Forwarded-For", c.proxy)
+		ask := func(what string) (int, string) {
+			r := httptest.NewRequest("POST", "/api/v1/webapps/"+c.app+"/"+what, strings.NewReader(c.body))
+			r.RemoteAddr = c.from
+			r.Header.Set("X-Import-Token", c.token)
+			r.Header.Set("X-On-Behalf-Of", c.user)
+			if c.proxy != "" {
+				r.Header.Set("X-Forwarded-For", c.proxy)
+			}
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, r)
+			if strings.Contains(w.Body.String(), token) {
+				t.Error(c.name, w.Body)
+			}
+			return w.Code, strings.TrimSpace(w.Body.String())
 		}
-		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, r)
-		if w.Code != c.want || strings.Contains(w.Body.String(), token) {
-			t.Error(c.name, w.Code, w.Body)
+		code, body := ask("sources/check")
+		if code != c.want || code == 200 && body != `{"read":true,"write":false,"path":"/real","skip":[]}` {
+			t.Error(c.name, code, body)
 		}
-		if c.want == 200 && strings.TrimSpace(w.Body.String()) != `{"read":true,"write":false,"path":"/real","skip":[]}` {
-			t.Error(c.name, w.Body)
+		// the photos folder needs the same proof, and ignores the body
+		want := c.want
+		if want == 400 || want == 404 {
+			want = 200
 		}
+		if code, body = ask("home"); code != want || code == 200 && body != `{"path":"/home/Photos","uid":7,"gid":8}` {
+			t.Error(c.name, "home", code, body)
+		}
+	}
+	r := httptest.NewRequest("POST", "/api/v1/webapps/photos/home", nil)
+	r.RemoteAddr = "127.0.0.1:9"
+	r.Header.Set("X-Import-Token", token)
+	r.Header.Set("X-On-Behalf-Of", "new")
+	w := httptest.NewRecorder()
+	if mux.ServeHTTP(w, r); w.Code != 404 {
+		t.Error("no personal folder", w.Code)
 	}
 }

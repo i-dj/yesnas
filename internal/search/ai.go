@@ -32,7 +32,7 @@ const (
 	threads = 4 // do not use all CPU when recognizing on CPU
 )
 
-// prefs are the settings of the recognition service. Other apps can use it too, with a token.
+// prefs are the settings of the recognition service. Apps on this machine can use it too, see Engine.
 type prefs struct {
 	Model string `json:"model"`
 	Token string `json:"token"`
@@ -75,6 +75,15 @@ func (s *Service) prefs() prefs {
 // port is the port of the recognition service on this machine, 0 if not running.
 func (s *Service) port() uint16 {
 	return s.prefs().Port
+}
+
+// Engine is where other apps on this machine reach the recognition service, the search model in use and when pictures are recognized; empty when it isn't installed.
+func (s *Service) Engine() (url, token, model, when string) {
+	p := s.prefs()
+	if p.Token == "" || p.Model == "" || !s.installed() {
+		return "", "", "", ""
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d", p.Port), p.Token, p.Model, p.When
 }
 
 func (s *Service) ask(ctx context.Context, method, path, kind string, body io.Reader, out any) error {
@@ -161,7 +170,7 @@ func (s *Service) models(ctx context.Context) ([]model, error) {
 	defer cancel()
 	var out struct{ Catalog []model }
 	err := s.ask(ctx, http.MethodGet, "/models", "", nil, &out)
-	return slices.DeleteFunc(out.Catalog, func(m model) bool { return m.Kind != "clip" }), err
+	return out.Catalog, err
 }
 
 // ready checks whether the model is usable; if not downloaded, starts the download.
@@ -318,9 +327,11 @@ func spare() int {
 
 // The models must be visible before downloading too.
 var catalog = []model{
-	{ID: "chinese-clip-vit-b-16", Size: 750},
-	{ID: "chinese-clip-vit-l-14", Size: 1630},
-	{ID: "chinese-clip-vit-h-14", Size: 3900},
+	{ID: "chinese-clip-vit-b-16", Kind: "clip", Size: 750},
+	{ID: "chinese-clip-vit-l-14", Kind: "clip", Size: 1630},
+	{ID: "chinese-clip-vit-h-14", Kind: "clip", Size: 3900},
+	{ID: "antelopev2", Kind: "face", Size: 344},
+	{ID: "buffalo_l", Kind: "face", Size: 281},
 }
 
 // answered notes whether the running recognition service answered. One that hasn't for a while, say still on a port
@@ -361,23 +372,22 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 		Hint   string             `json:"hint"`   // what to do when the GPU driver is not set up properly
 		Driver *driverView        `json:"driver"` // the graphics card driver that can be installed here; null when not needed
 		Model  string             `json:"model"`
+		Face   string             `json:"face"` // the face model that goes with it, for apps
 		Off    bool               `json:"off"`
 		When   string             `json:"when"`
 		Hold   string             `json:"hold"` // why nothing is being recognized now
 		Models []model            `json:"models"`
-		Port   uint16             `json:"port"`
-		Token  string             `json:"token"`
 		Memory int                `json:"memory"` // memory of this machine, MB
 		Done   int                `json:"done"`
 		Left   int                `json:"left"`
 		Pace   float64            `json:"pace"` // items a minute lately, 0 when not known
 		Files  int                `json:"files"`
-	}{State: "none", Model: p.Model, Off: p.Off, When: p.When, Hold: s.hold(), Models: catalog, Memory: total()}
+	}{State: "none", Model: p.Model, Face: faces[p.Model], Off: p.Off, When: p.When, Hold: s.hold(), Models: catalog, Memory: total()}
 	s.mu.Lock()
 	out.Setup = s.inst
 	s.mu.Unlock()
 	if s.installed() {
-		out.State, out.Port, out.Token = "stopped", p.Port, p.Token
+		out.State = "stopped"
 		if running(r.Context()) {
 			out.State = "starting"
 			list, err := s.models(r.Context())
@@ -445,7 +455,7 @@ func (s *Service) setup(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "Invalid request")
 		return
 	}
-	if b.Model != nil && !slices.ContainsFunc(catalog, func(m model) bool { return m.ID == *b.Model }) {
+	if b.Model != nil && !searchModel(*b.Model) {
 		httpx.Fail(w, http.StatusBadRequest, "Unknown model")
 		return
 	}
@@ -519,6 +529,9 @@ func (s *Service) setup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.dirty()
+	}
+	if s.Switched != nil {
+		s.Switched()
 	}
 	switch {
 	case setup:

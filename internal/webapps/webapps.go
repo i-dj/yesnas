@@ -2,7 +2,8 @@
 // the YesNAS address, so its pages can sit in a frame under the YesNAS navigation, on the same site as YesNAS.
 //
 // The app is told where it sits with X-Forwarded-Prefix (/apps/<id>) and keeps its own sign-in (its own cookie);
-// YesNAS's session cookie is never passed on. An app can also offer a search address that the ⌘K palette asks.
+// YesNAS's session cookie is never passed on. X-Host-User says who is signed in to YesNAS (the same number as "sub" in
+// single sign-on, "0" for nobody), so an app can drop a sign-in left over from another YesNAS user. An app can also offer a search address that the ⌘K palette asks.
 // Admins add apps; everyone signed in sees the list (without the upstream addresses).
 package webapps
 
@@ -16,6 +17,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -64,13 +66,22 @@ func (a App) check() error {
 type Service struct {
 	Open func(ctx context.Context, path string) (*files.Folder, error) // opens a folder the user may read in Files
 	Jobs Jobs
-	// for apps that read storage themselves (see sources.go): the context of a user by name, and what that user may do in a folder
+	// for apps that read storage themselves (see sources.go): the context of a user by name, what that user may do in a folder, and their photos folder
 	ActAs  func(ctx context.Context, name string) (context.Context, bool, error)
 	Access func(ctx context.Context, path string) (files.Access, error)
+	Home   func(ctx context.Context) (files.Home, error)
+
+	// User is the number of the user signed in to YesNAS in this browser, 0 for nobody; ok is false when YesNAS doesn't ask for a sign-in
+	User func(r *http.Request) (id int64, ok bool)
+
+	// the recognition service apps may use (see engine.go), and the names of the admins
+	Engine func() (Engine, bool)
+	Admins func(ctx context.Context) []string
 
 	ctx     context.Context // ends with the program
 	store   *settings.Store
 	turn    chan struct{} // held by the import that is running
+	changed chan struct{} // recognition settings were changed
 	mu      sync.Mutex
 	apps    []App
 	proxy   map[string]*httputil.ReverseProxy
@@ -78,7 +89,7 @@ type Service struct {
 }
 
 func New(ctx context.Context, s *settings.Store) (*Service, error) {
-	svc := &Service{ctx: ctx, store: s, turn: make(chan struct{}, 1), running: map[string]bool{}}
+	svc := &Service{ctx: ctx, store: s, turn: make(chan struct{}, 1), changed: make(chan struct{}, 1), running: map[string]bool{}}
 	var apps []App
 	if err := s.Load(ctx, key, &apps); err != nil {
 		return nil, err
@@ -87,13 +98,15 @@ func New(ctx context.Context, s *settings.Store) (*Service, error) {
 	return svc, nil
 }
 
-func (s *Service) Run(ctx context.Context) error { return nil }
-
 func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/webapps", s.list)
 	mux.HandleFunc("PUT /api/v1/webapps", s.save)
 	mux.HandleFunc("POST /api/v1/webapps/{id}/import", s.importFolder)
 	mux.HandleFunc("POST /api/v1/webapps/{id}/sources/check", s.checkSource)
+	mux.HandleFunc("POST /api/v1/webapps/{id}/home", s.photosHome)
+	for _, m := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+		mux.HandleFunc(m+" /api/v1/webapps/{id}/api/{path...}", s.manage)
+	}
 	// one pattern per method: a bare "/apps/" would clash with the site's "GET /"
 	for _, m := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
 		mux.HandleFunc(m+" /apps/", s.serve)
@@ -170,7 +183,21 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	// the guard said DENY for YesNAS's own pages; the app's reply decides (SAMEORIGIN if it says nothing)
 	w.Header().Del("X-Frame-Options")
+	s.tellUser(r)
 	p.ServeHTTP(w, r)
+}
+
+const userHeader = "X-Host-User"
+
+// tellUser puts who is signed in to YesNAS on a request going to an app; what the browser sent under that name is dropped
+func (s *Service) tellUser(r *http.Request) {
+	r.Header.Del(userHeader)
+	if s.User == nil {
+		return
+	}
+	if id, ok := s.User(r); ok {
+		r.Header.Set(userHeader, strconv.FormatInt(id, 10))
+	}
 }
 
 // public is the list as sent to the web page: the import tokens stay here

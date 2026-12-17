@@ -11,6 +11,7 @@ import (
 
 // In translates an event into lang; the source, content and how to handle it are translated, while the actor is a user name and is not.
 func (e Event) In(lang string) Event {
+	e.Kind = e.Source
 	if lang != i18n.Zh {
 		return e
 	}

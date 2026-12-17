@@ -27,6 +27,19 @@ func TestAllow(t *testing.T) {
 		{"POST", "/api/v1/webapps/photos/import", "192.168.1.5:1", viewer, true},
 		{"POST", "/api/v1/webapps/photos/import", "192.168.1.5:1", session{perm: Perm{Apps: map[string]int{"home": View}}}, false},
 		{"PUT", "/api/v1/webapps", "192.168.1.5:1", viewer, false},
+		{"GET", "/api/v1/search?q=a", "192.168.1.5:1", viewer, true},
+		{"GET", "/api/v1/search/look?q=a", "192.168.1.5:1", viewer, true},
+		{"GET", "/api/v1/search/ai", "192.168.1.5:1", viewer, false},
+		{"POST", "/api/v1/search/ai", "192.168.1.5:1", viewer, false},
+		{"POST", "/api/v1/search/ai/models/x", "192.168.1.5:1", viewer, false},
+		{"DELETE", "/api/v1/search/ai/models/x", "192.168.1.5:1", viewer, false},
+		{"GET", "/api/v1/search/ai", "192.168.1.5:1", session{role: Admin}, true},
+		{"POST", "/api/v1/search/ai", "192.168.1.5:1", session{role: Admin}, true},
+		{"POST", "/api/v1/webapps/photos/api/sources", "192.168.1.5:1", viewer, true},
+		{"DELETE", "/api/v1/webapps/photos/api/sources/x", "192.168.1.5:1", viewer, true},
+		{"POST", "/api/v1/webapps/photos/api/sources", "8.8.8.8:1", viewer, false},
+		{"PUT", "/api/v1/webapps/photos/api/settings/x", "192.168.1.5:1", viewer, false},
+		{"PUT", "/api/v1/webapps/photos/api/ai/tier", "192.168.1.5:1", viewer, false},
 		{"POST", "/api/v1/users", "8.8.8.8:1", session{role: Admin, perm: Perm{Remote: true}}, true},
 		{"POST", "/api/v1/users", "8.8.8.8:1", session{role: Admin}, false},
 	} {
@@ -83,5 +96,35 @@ func TestOver(t *testing.T) {
 	empty := []Folder{}
 	if p := (Own{Data: &empty}).Over(g); len(p.Data) != 0 {
 		t.Fatalf("empty data: %+v", p)
+	}
+}
+
+func TestTopics(t *testing.T) {
+	home := session{name: "dj", role: Member, perm: Perm{Apps: map[string]int{"home": View, "files": Full}}}
+	apps := session{name: "dj", role: Member, perm: Perm{Apps: map[string]int{"apps": View, "vm": View}}}
+	for _, c := range []struct {
+		who   session
+		topic string
+		ok    bool
+	}{
+		// the overview alone does not show containers or virtual machines
+		{home, "containers", false},
+		{home, "usage", false},
+		{home, "deploys", false},
+		{home, "vms", false},
+		{home, "events", false},
+		{home, "disks", true},
+		{home, "backups", true},
+		{home, "host", true},
+		{home, "tasks@dj", true},
+		{home, "tasks@eve", false},
+		{apps, "containers", true},
+		{apps, "usage", true},
+		{apps, "vms", true},
+		{apps, "disks", false},
+	} {
+		if got := c.who.topics()(c.topic); got != c.ok {
+			t.Errorf("%v %s: allowed=%v", c.who.perm.Apps, c.topic, got)
+		}
 	}
 }

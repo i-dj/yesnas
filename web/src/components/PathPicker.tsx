@@ -1,3 +1,4 @@
+import { thumbUrl } from '../api/files'
 import { usePlace } from '../api/place'
 import { useEffect, useState } from 'react'
 import { listInside, makeDir, volumeOf, type Inside, type Volume } from '../api/sharing'
@@ -11,13 +12,17 @@ import { Dialog } from './overlay'
 import { Button } from './ui'
 import { t } from '../lib/i18n'
 
+const PAGE = 120
+
 /**
  * Choose a host directory: storage volumes on the left, step-by-step folder browsing on the right, with in-place folder creation. Files are listed too, to help recognize folders, but can't be chosen.
  * browse: lists folders this way instead of from the storage volumes; only for reading from a folder, so no new ones can be created.
- * check: returns the reason the current directory can't be chosen. ext: switches to choosing a file, listing only these extensions (comma-separated); one click selects.
+ * check: returns the reason the current directory can't be chosen. ext: switches to choosing a file, listing only these extensions (comma-separated, each with its dot); one click selects.
+ * pictures: browse lists pictures to choose one from, shown small; one click selects.
  */
 export function PathPicker({
   ext,
+  pictures = false,
   vols,
   open,
   value,
@@ -29,6 +34,7 @@ export function PathPicker({
   browse,
 }: {
   ext?: string
+  pictures?: boolean
   browse?: (path: string, all: boolean) => Promise<Inside>
   note?: string
   vols: Volume[]
@@ -42,6 +48,8 @@ export function PathPicker({
   const [path, setPath] = useState('')
   const [here, setHere] = useState<Inside | null>(null)
   const dirs = here?.dirs
+  const file = !!ext || pictures // choosing a file, not a folder
+  const [shown, setShown] = useState(PAGE) // how many pictures; scrolling down shows more
   const [mk, setMk] = useState<string | null>(null)
   const [all, setAll] = useState(false) // also list hidden folders
 
@@ -58,6 +66,7 @@ export function PathPicker({
     if (!open || !path) return
     let live = true
     setHere(null)
+    setShown(PAGE)
     ;(browse ? browse(path, all) : listInside(path, ext, all)).then(
       (r) => live && setHere(r),
       () => live && (volumeOf(path, vols)?.path === path ? setHere({ dirs: [], files: [], more: 0 }) : setPath(path.slice(0, path.lastIndexOf('/')))),
@@ -106,7 +115,7 @@ export function PathPicker({
             {bad || (vol ? vol.name + path.slice(vol.path.length) : path)}
           </span>
           <Button onClick={onClose}>{t`Cancel`}</Button>
-          {!ext && (
+          {!file && (
             <Button variant="primary" disabled={!path || !!bad} onClick={() => (onPick(path), onClose())}>
               {t`Choose this folder`}
             </Button>
@@ -169,14 +178,21 @@ export function PathPicker({
             >
               <Icon d={ICON.eye} size={14} stroke={1.8} />
             </button>
-            {!ext && !browse && (
+            {!file && !browse && (
               <Button size="sm" variant="ghost" icon={ICON.plus} className="shrink-0" onClick={() => setMk('')}>
                 {t`New folder`}
               </Button>
             )}
           </div>
 
-          <ul className="min-h-0 flex-1 overflow-y-auto p-2" aria-label={t`Folder`}>
+          <ul
+            className="min-h-0 flex-1 overflow-y-auto p-2"
+            aria-label={t`Folder`}
+            onScroll={(e) => {
+              const { scrollTop, clientHeight, scrollHeight } = e.currentTarget
+              if (pictures && here && shown < here.files.length && scrollTop + clientHeight * 2 > scrollHeight) setShown(shown + PAGE)
+            }}
+          >
             {mk != null && (
               <li className="px-1 pb-2">
                 <form
@@ -221,7 +237,23 @@ export function PathPicker({
                 </button>
               </li>
             ))}
-            {here && !ext && <FileRows {...here} />}
+            {here && !file && <FileRows {...here} />}
+            {here && pictures && !!here.files.length && (
+              <li className="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-1.5 p-1">
+                {here.files.slice(0, shown).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    title={f}
+                    aria-label={f}
+                    onClick={() => (onPick(`${path}/${f}`), onClose())}
+                    className="aspect-square overflow-hidden rounded-md bg-field outline-offset-1 transition-opacity hover:opacity-80"
+                  >
+                    <img src={thumbUrl(`${path}/${f}`)} alt="" loading="lazy" decoding="async" className="size-full object-cover" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+                  </button>
+                ))}
+              </li>
+            )}
             {ext &&
               here?.files.map((f) => (
                 <li key={f}>
@@ -238,8 +270,8 @@ export function PathPicker({
             {here && !here.dirs.length && !here.files.length && mk == null && (
               <li className="flex h-full flex-col items-center justify-center gap-1 py-10 text-center">
                 <Icon d={ICON.folder} size={22} stroke={1.5} className="text-mute" />
-                <span className="mt-1 text-[13px] text-sub">{ext ? t`No usable files here` : t`This folder is empty`}</span>
-                {!ext && !browse && <span className="text-xs text-mute">{t`Choose this folder, or create a new one`}</span>}
+                <span className="mt-1 text-[13px] text-sub">{pictures ? t`No pictures here` : ext ? t`No usable files here` : t`This folder is empty`}</span>
+                {!file && !browse && <span className="text-xs text-mute">{t`Choose this folder, or create a new one`}</span>}
               </li>
             )}
           </ul>

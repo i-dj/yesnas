@@ -138,7 +138,8 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 	}
 	manager.Mail = alerts.SendFile
 	embedded.Open, embedded.Jobs = manager.OpenFolder, jobs
-	embedded.ActAs, embedded.Access = login.ActAs, manager.AccessTo
+	embedded.ActAs, embedded.Access, embedded.Home = login.ActAs, manager.AccessTo, manager.PhotosHome
+	manager.Lang = login.LangOf
 	safe, err := backup.New(ctx, prefs, share, journal, jobs, hub)
 	if err != nil {
 		return err
@@ -167,6 +168,24 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 		return err
 	}
 	manager.Changed = finder.Changed
+	embedded.Engine = func() (webapps.Engine, bool) {
+		url, token, model, when := finder.Engine()
+		return webapps.Engine{URL: url, Token: token, Model: model, When: when}, url != ""
+	}
+	finder.Switched = embedded.Follow
+	embedded.User = func(r *http.Request) (int64, bool) {
+		id, _, _ := login.CookieUser(r)
+		return id, login.Guarded()
+	}
+	embedded.Admins = func(ctx context.Context) (names []string) {
+		list, _ := login.Users(ctx)
+		for _, u := range list {
+			if u.On && u.Role == auth.Admin {
+				names = append(names, u.Name)
+			}
+		}
+		return names
+	}
 	share.Personal = manager.PersonalBase
 	auth.SharedDirs = share.SharedDirs
 	manager.PersonalChanged = share.Resync
@@ -222,6 +241,16 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 	}
 	settingsPage := system.New(journal, jobs, device, login, front)
 	settingsPage.Power = filepath.Join(cfg.State, "power.json")
+	settingsPage.Lang = func(ctx context.Context) string {
+		list, _ := login.Users(ctx)
+		lang := ""
+		for _, u := range list { // an admin's choice first
+			if l := login.LangOf(ctx, u.Name); l != "" && (lang == "" || u.Role == auth.Admin) {
+				lang = l
+			}
+		}
+		return lang
+	}
 	device.Release = settingsPage.LatestRelease
 	guard, err := security.New(ctx, prefs, journal)
 	if err != nil {

@@ -2,6 +2,8 @@ package admin
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -20,6 +22,23 @@ func TestWithContainerdRoot(t *testing.T) {
 	got := string(withContainerdRoot([]byte("version = 2\n[plugins]\n"), "/a/b"))
 	if got != "version = 2\nroot = \"/a/b\"\n[plugins]\n" {
 		t.Fatal(got)
+	}
+}
+
+// Ubuntu's containerd comes without a config file.
+func TestReadContainerd(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "containerd", "config.toml")
+	b, err := readContainerd(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(withContainerdRoot(b, "/a/b")); got != "version = 2\nroot = \"/a/b\"\n" {
+		t.Fatal(got)
+	}
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	_ = os.WriteFile(p, []byte("version = 3\n"), 0o644)
+	if b, err := readContainerd(p); err != nil || string(b) != "version = 3\n" {
+		t.Fatal(string(b), err)
 	}
 }
 

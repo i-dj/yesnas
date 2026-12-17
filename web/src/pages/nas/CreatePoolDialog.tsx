@@ -4,7 +4,7 @@ import { disks as live } from '../../api/live'
 import { manage, poolBusy } from '../../api/pools'
 import { snapAction } from '../../api/snaps'
 import type { Layout } from '../../api/types'
-import { Checkbox, Field, Input } from '../../components/form'
+import { Checkbox, Field, Input, More } from '../../components/form'
 import { Dialog } from '../../components/overlay'
 import { Button, Callout } from '../../components/ui'
 import { cn } from '../../lib/cn'
@@ -30,7 +30,8 @@ export function CreatePoolDialog({ layout, onClose }: { layout: Layout; onClose:
   const [chosen, setChosen] = useState('') // RAID chosen by the user; reverts to the recommended one when a change in drive count makes it unsuitable
   const [picked, setPicked] = useState(() => best?.disks.map((d) => d.id) ?? [])
   const [enc, setEnc] = useState(false)
-  const [snap, setSnap] = useState(true)
+  const [snap, setSnap] = useState(false)
+  const [more, setMore] = useState(false)
   // The USB stick system is still in temporary mode: after creating, also save the system here
   const temporary = (['temporary', 'unavailable'] as (string | undefined)[]).includes(useStore(account)?.storage)
   const [keep, setKeep] = useState(true)
@@ -149,14 +150,16 @@ export function CreatePoolDialog({ layout, onClose }: { layout: Layout; onClose:
           <div className="mb-2 text-[13px] font-medium">{t`RAID level`}</div>
           <RaidPicker sizes={sizes} level={level} onChange={setChosen} />
         </div>
-        <Checkbox checked={snap} onChange={setSnap}>
-          <span className="block">{t`Automatic snapshots`}</span>
-          <span className="mt-0.5 block text-xs leading-5 text-sub">{t`One a day at 03:00, kept for 30 days. Recovers files deleted by mistake or encrypted by ransomware`}</span>
-        </Checkbox>
-        <Checkbox checked={enc} onChange={setEnc}>
-          <span className="block">{t`Encrypt pool`}</span>
-          <span className="mt-0.5 block text-xs leading-5 text-sub">{t`Data stays unreadable if a drive is lost or sent for repair. Back up the key after creating the pool`}</span>
-        </Checkbox>
+        <More open={more} onChange={setMore} label={more ? t`Show less` : t`Show more`}>
+          <Checkbox checked={snap} onChange={setSnap}>
+            <span className="block">{t`Automatic snapshots`}</span>
+            <span className="mt-0.5 block text-xs leading-5 text-sub">{t`One a day at 03:00, kept for 30 days. Recovers files deleted by mistake or encrypted by ransomware`}</span>
+          </Checkbox>
+          <Checkbox checked={enc} onChange={setEnc}>
+            <span className="block">{t`Encrypt pool`}</span>
+            <span className="mt-0.5 block text-xs leading-5 text-sub">{t`Data stays unreadable if a drive is lost or sent for repair. Back up the key after creating the pool`}</span>
+          </Checkbox>
+        </More>
         {temporary && (
           <Checkbox checked={keep && !enc} onChange={setKeep} disabled={enc}>
             <span className="block">{t`Keep the system on this pool`}</span>

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { CheckupBack } from '../components/CheckupBack'
 import { disks, volumes } from '../api/live'
+import { usePhotos } from '../api/photos'
 import { netMounts } from '../api/mounts'
 import { loadSharing, sharing } from '../api/sharing'
 import { EmptyState, PageHead, PhoneCard, Spinner, Tabs, UnderTitle } from '../components/ui'
@@ -15,7 +16,7 @@ import { Pools } from './nas/Pools'
 import { Setup } from './nas/Setup'
 import { Shares } from './nas/Shares'
 import { SystemSettings } from './nas/SystemSettings'
-import { SECTION_NAME, type SectionId } from './nas/system/Summary'
+import { SECTION_NAME } from './nas/system/Summary'
 import { SsoApps } from './nas/SsoApps'
 import { Users } from './nas/Users'
 import { SystemTabs } from '../components/SystemTabs'
@@ -38,6 +39,7 @@ export function Nas() {
   const layout = useStore(disks)
 
   const files = useStore(sharing)
+  const photos = usePhotos()
   useEffect(() => void loadSharing(), [tab])
   // space= is an old address: switch to the matching storage pool page, 1 means the most used one
   const space = useQueryParam('space')
@@ -129,7 +131,17 @@ export function Nas() {
   return (
     <main className="page pb-16">
       {tab !== 'system' && <CheckupBack className="mt-2 md:mt-6" />}
-      <PageHead title={phone ? (tab === 'system' && SECTION_NAME[section as SectionId]) || NAMES[tab] : storage ? t`Storage` : tab === 'users' || tab === 'system' ? t`System` : NAMES[tab]}>
+      <PageHead
+        title={
+          phone
+            ? (tab === 'system' && (section === 'photos' ? photos?.name : SECTION_NAME[section as keyof typeof SECTION_NAME])) || NAMES[tab]
+            : storage
+              ? t`Storage`
+              : tab === 'users' || tab === 'system'
+                ? t`System`
+                : NAMES[tab]
+        }
+      >
         {tab === 'system' && !phone && <PowerButtons />}
       </PageHead>
       {storage && (

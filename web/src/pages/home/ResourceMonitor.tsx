@@ -5,6 +5,7 @@ import { AreaChart, type Series } from '../../components/Chart'
 import { Segmented } from '../../components/form'
 import { SectionHead } from '../../components/ui'
 import { C1, C2 } from '../../lib/colors'
+import { usePhone } from '../../lib/device'
 import { usePoll } from '../../lib/hooks'
 import { useStore } from '../../lib/store'
 import { cn } from '../../lib/cn'
@@ -52,6 +53,7 @@ const RANGES: Record<Range, { name: string; meta: string; step: number }> = {
 }
 
 export function ResourceMonitor() {
+  const phone = usePhone() // no room beside the pointer, so the values go above the curve
   const [range, setRange] = useState<Range>('live')
   const live = useStore(metrics.live)
   const data = useStore(metrics[range])
@@ -69,11 +71,12 @@ export function ResourceMonitor() {
   const gpuData = useMemo(() => data.filter((d) => d.gpu !== undefined), [data])
   const panels = gpu ? PANELS : PANELS.filter((p) => p.label !== 'GPU')
   return (
-    <section aria-label={t`Resources`} className="@container mt-8">
+    <section aria-label={t`Resources`} className="relative z-10 @container mt-8">
       <SectionHead title={t`Resources`} meta={<span className="hidden sm:inline">{RANGES[range].meta}</span>}>
         <Segmented size="sm" label={t`Time range`} value={range} onChange={setRange} options={(Object.keys(RANGES) as Range[]).map((id) => ({ id, name: RANGES[id].name }))} />
       </SectionHead>
-      <div className="card @container overflow-hidden">
+      {/* Not clipped: the values shown on hover are taller than the curve and reach below the card */}
+      <div className="card @container">
         <div
           className={cn(
             'grid grid-cols-2',
@@ -110,7 +113,7 @@ export function ResourceMonitor() {
                 )}
                 <div className="mt-2">
                   {(p.label === 'GPU' ? gpuData : data).length > 1 ? (
-                    <AreaChart bare height={44} data={p.label === 'GPU' ? gpuData : data} series={p.series} max={p.label === t`Memory` ? memTotal : p.max} format={p.format} unit={p.unit} label={p.label} step={RANGES[range].step} />
+                    <AreaChart bare height={44} data={p.label === 'GPU' ? gpuData : data} series={p.series} max={p.label === t`Memory` ? memTotal : p.max} format={p.format} unit={p.unit} label={p.label} step={RANGES[range].step} tipAbove={phone} />
                   ) : (
                     <p className="flex h-11 items-center text-xs text-mute">{t`Collecting data…`}</p>
                   )}

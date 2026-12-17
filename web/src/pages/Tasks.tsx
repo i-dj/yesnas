@@ -1,12 +1,14 @@
 import { Tidy, tidy } from '../api/place'
 import { useEdit } from '../api/access'
+import { orderUpload } from '../api/appUploads'
 import { useState } from 'react'
 import { backups, srcLines } from '../api/backups'
 import { loadSnaps, planText, snaps } from '../api/snaps'
-import { disks, tasks } from '../api/live'
-import { appOf, leftText, removeTask, took } from '../api/tasks'
+import { disks } from '../api/live'
+import { appOf, leftText, removeTask, took, useTasks } from '../api/tasks'
 import type { Task } from '../api/types'
 import { cancelUpload, resumeUpload, uploading } from '../api/upload'
+import { appHref, webApps } from '../api/webapps'
 import { DataTable, type Column } from '../components/DataTable'
 import { Segmented } from '../components/form'
 import { Icon } from '../components/Icon'
@@ -72,7 +74,7 @@ const PLAN: Column<Plan>[] = [
 export function Tasks() {
   const edit = useEdit()
   useMinute()
-  const all = useStore(tasks) ?? []
+  const all = useTasks() ?? []
   const [tab, setTab] = useHashTab(TABS, 'now')
   const [selId, setSelId] = useState<number | null>(null)
 
@@ -260,6 +262,22 @@ function UploadActions({ id, paused, folder }: { id: string; paused: boolean; fo
   )
 }
 
+/** The same for an upload running in an embedded app */
+function AppUploadActions({ app }: { app: string }) {
+  const cancel = async () => {
+    if (await confirm({ title: t`Cancel upload?`, desc: t`Unfinished files will be deleted. Files already uploaded will be kept.`, confirmText: t`Cancel upload`, danger: true }))
+      orderUpload(app, 'cancel')
+  }
+  return (
+    <>
+      <div className="mt-4 flex *:flex-1">
+        <Button onClick={() => void cancel()}>{t`Cancel upload`}</Button>
+      </div>
+      <p className="mt-3 text-xs leading-5 text-mute">{t`Uploading from this computer. You can switch pages, but keep this tab open. If the connection drops, it'll resume automatically.`}</p>
+    </>
+  )
+}
+
 /** Explain why there is no pause button; tasks that are unsafe to stop halfway cannot be paused */
 const fixed = (task: Task) =>
   task.source === 'Backup'
@@ -300,14 +318,21 @@ function Going({ task: t }: { task: Task }) {
         </span>
         <span className="shrink-0">{left(t)}</span>
       </div>
-      {t.ref && !look ? <UploadActions id={t.ref} paused={!!t.paused} folder={!!t.folder} /> : !look && !t.can && <p className="mt-3 text-xs text-mute">{fixed(t)}</p>}
+      {t.app ? (
+        <AppUploadActions app={t.app} />
+      ) : t.ref && !look ? (
+        <UploadActions id={t.ref} paused={!!t.paused} folder={!!t.folder} />
+      ) : (
+        !look && !t.can && <p className="mt-3 text-xs text-mute">{fixed(t)}</p>
+      )}
     </div>
   )
 }
 
 function Detail({ task }: { task: Task }) {
   const edit = useEdit()
-  const app = appOf(task)
+  const own = useStore(webApps).find((a) => a.id === task.app)
+  const app = own ? { name: own.name, href: appHref(own.id) } : appOf(task)
   const going = task.state === 'run'
   const items: [React.ReactNode, React.ReactNode][] = going
     ? []
@@ -343,7 +368,12 @@ function Detail({ task }: { task: Task }) {
         </div>
       )}
       {edit && task.state !== 'run' && (
-        <div className="flex px-6 py-5 *:flex-1">
+        <div className="flex gap-2 px-6 py-5 *:flex-1">
+          {task.app && task.retry && (
+            <Button variant="primary" onClick={() => orderUpload(task.app!, 'resume')}>
+              {t`Retry`}
+            </Button>
+          )}
           <Button onClick={() => removeTask(task.id)}>{t`Delete record`}</Button>
         </div>
       )}

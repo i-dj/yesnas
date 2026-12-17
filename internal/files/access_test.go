@@ -65,3 +65,9 @@ func TestAccessTo(t *testing.T) {
 		t.Errorf("%+v %v", got, err)
 	}
 }
+
+func TestMounted(t *testing.T) {
+	if !mounted("/proc") || mounted("/proc/self") || mounted(t.TempDir()) {
+		t.Error("mount points")
+	}
+}

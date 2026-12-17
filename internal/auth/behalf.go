@@ -8,7 +8,7 @@ import (
 
 // appCalls are the endpoints an embedded app's server calls itself. It has no session; the handler checks the app's token.
 // Matched on the escaped path, so it can't differ from what the router sees.
-var appCalls = regexp.MustCompile(`^/api/v1/webapps/[a-z0-9-]+/sources/check$`)
+var appCalls = regexp.MustCompile(`^/api/v1/webapps/[a-z0-9-]+/(sources/check|home)$`)
 
 func appCall(r *http.Request) bool {
 	return r.Method == http.MethodPost && appCalls.MatchString(r.URL.EscapedPath())

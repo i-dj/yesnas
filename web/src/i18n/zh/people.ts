@@ -269,8 +269,10 @@ export default {
   'Default location': '默认位置',
   'Change the Docker folder to {0}?': '把 Docker 目录改到 {0}？',
   'Reset the Docker folder to the default?': '恢复默认的 Docker 目录？',
-  "App data and images will be stored here. Docker will restart. Existing containers and images stay in the old location and won't be shown, so you'll need to reinstall them.":
-    '应用数据和镜像都会放在这里。Docker 会重启，现有的容器和镜像留在原来的位置，不再显示，需要重新安装。',
+  "Docker starts over there. Containers and images in the missing folder won't be shown, so you'll need to reinstall them.":
+    'Docker 会在那里重新开始，找不到的目录里的容器和镜像不再显示，需要重新安装。',
+  'Containers, images and their data move along. Apps stop for a moment at the end and then start again by themselves.': '容器、镜像和数据将一并迁移。迁移期间应用会短暂停止，完成后自动启动。',
+  'Moving started': '开始移动了',
   'Docker folder changed': '已修改 Docker 目录',
   "Can't find the Docker folder": '找不到 Docker 目录',
   "{0} is missing, so Docker didn't start. The storage pool may be unmounted or deleted.": '{0} 不在了，Docker 没有启动。存储池可能没挂载或已删除。',

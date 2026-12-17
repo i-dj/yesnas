@@ -3,9 +3,9 @@ import { Tidy } from '../api/place'
 import { Fragment, useRef, useState } from 'react'
 import { account, signOut } from '../api/auth'
 import { home } from '../api/files'
-import { host, tasks } from '../api/live'
+import { host } from '../api/live'
 import { uploading } from '../api/upload'
-import { isRunning, leftText, useRunning } from '../api/tasks'
+import { isRunning, leftText, useRunning, useTasks } from '../api/tasks'
 import { appById, type AppId } from '../lib/apps'
 import { cn } from '../lib/cn'
 import { confirm } from '../lib/confirm'
@@ -319,7 +319,7 @@ function TaskRows() {
   const up = useStore(uploading)
   // Without system permission you only see your own tasks; only uploads running in this page can be paused
   const can = useCan()
-  const rows = useStore(tasks)?.filter(isRunning) ?? []
+  const rows = useTasks()?.filter(isRunning) ?? []
   if (!rows.length) return <p className="px-4 py-8 text-center text-sm text-sub">{t`No tasks in progress`}</p>
   return rows.map((task, i) => {
     const left = task.paused ? '' : leftText(task)
@@ -337,7 +337,7 @@ function TaskRows() {
               </div>
             </div>
             <span className="shrink-0 font-mono text-xs text-sub tabular-nums">{pctText(task)}</span>
-            <span className="-mr-2 empty:hidden">{(can('system') || up[task.ref ?? '']) && <TaskPause task={task} />}</span>
+            <span className="-mr-2 empty:hidden">{(can('system') || task.app || up[task.ref ?? '']) && <TaskPause task={task} />}</span>
           </div>
           <TaskBar task={task} className="mt-2" />
         </div>

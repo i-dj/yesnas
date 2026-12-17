@@ -1,6 +1,7 @@
 package webapps
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -14,20 +15,10 @@ import (
 )
 
 // checkSource tells an app's server whether one of its users may read and change a folder, by the same rules as Files.
-// Apps that read storage directly do it as root, so they must ask here first. There is no session: the app proves itself with
-// the import token, so this is only answered on this machine.
+// Apps that read storage directly do it as root, so they must ask here first.
 func (s *Service) checkSource(w http.ResponseWriter, r *http.Request) {
-	ctx, ok, err := r.Context(), false, error(nil)
-	if s.fromApp(r) && s.ActAs != nil && s.Access != nil {
-		ctx, ok, err = s.ActAs(ctx, r.Header.Get("X-On-Behalf-Of"))
-	}
-	if err != nil {
-		slog.Error("web app folder check", "err", err)
-		httpx.Fail(w, http.StatusInternalServerError, "Can't check the permission right now")
-		return
-	}
+	ctx, ok := s.behalf(w, r)
 	if !ok {
-		httpx.Fail(w, http.StatusUnauthorized, "The app's token or the user isn't accepted")
 		return
 	}
 	var in struct{ Path string }
@@ -45,6 +36,39 @@ func (s *Service) checkSource(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		httpx.JSON(w, out)
 	}
+}
+
+// photosHome tells an app's server where one of its users keeps photos in their personal files, and creates that folder if needed.
+func (s *Service) photosHome(w http.ResponseWriter, r *http.Request) {
+	ctx, ok := s.behalf(w, r)
+	if !ok {
+		return
+	}
+	out, err := s.Home(ctx)
+	if err != nil {
+		httpx.Fail(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.JSON(w, out)
+}
+
+// behalf returns the context of the user an app's server acts for; when ok is false it has already replied.
+// There is no session: the app proves itself with the import token, so this is only answered on this machine.
+func (s *Service) behalf(w http.ResponseWriter, r *http.Request) (ctx context.Context, ok bool) {
+	ctx, err := r.Context(), error(nil)
+	if s.fromApp(r) {
+		ctx, ok, err = s.ActAs(ctx, r.Header.Get("X-On-Behalf-Of"))
+	}
+	if err != nil {
+		slog.Error("web app acting for a user", "err", err)
+		httpx.Fail(w, http.StatusInternalServerError, "Can't check the permission right now")
+		return ctx, false
+	}
+	if !ok {
+		httpx.Fail(w, http.StatusUnauthorized, "The app's token or the user isn't accepted")
+	}
+	return ctx, ok
 }
 
 // fromApp says the request comes from the app's own server: straight from this machine, not through a proxy, with the app's token.

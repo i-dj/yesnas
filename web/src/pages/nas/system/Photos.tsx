@@ -1,0 +1,133 @@
+import { useEffect, useState } from 'react'
+import { listSettings, loadPerf, resetSetting, savePerf, saveSetting, usePhotos, type Perf, type Setting } from '../../../api/photos'
+import { Select } from '../../../components/form'
+import { SettingRow, SettingsPanel } from '../../../components/Settings'
+import { Button, Spinner, Toggle } from '../../../components/ui'
+import { prompt } from '../../../lib/confirm'
+import { attempt } from '../../../lib/http'
+import { t } from '../../../lib/i18n'
+
+/** Our words for the app's settings; one that isn't here, from a newer app, shows the app's own */
+const WORDS: Record<string, { name: string; desc?: string; choices?: Record<string, { name: string; sub?: string }> }> = {
+  'faces.min_photos': {
+    name: t`Photos needed to list a person`,
+    desc: t`When raised, unnamed people with fewer photos are no longer listed`,
+    choices: { 2: { name: t`${2} photos` }, 3: { name: t`${3} photos` }, 5: { name: t`${5} photos` }, 10: { name: t`${10} photos` } },
+  },
+  'auth.guest': { name: t`Guest browsing`, desc: t`Anyone can see shared photos without signing in. Not recommended when reachable from the internet` },
+  'maps.online': { name: t`Online maps`, desc: t`Shows maps and place names. Photo locations are sent to the map service` },
+  'maps.source': { name: t`Map provider`, choices: { auto: { name: t`Auto`, sub: t`Amap in mainland China, OpenStreetMap elsewhere` }, amap: { name: t`Amap` }, osm: { name: 'OpenStreetMap' } } },
+}
+
+/** The settings of the Photos app, for admins */
+export function Photos() {
+  const name = usePhotos()?.name ?? ''
+  const [list, setList] = useState<Setting[] | null>(null)
+  const [error, setError] = useState('')
+  const load = () =>
+    listSettings().then(
+      (l) => (setList(l), setError('')),
+      (e: Error) => setError(e.message),
+    )
+  useEffect(() => void load(), [])
+  const save = async (work: Promise<unknown>) => {
+    await attempt(work)
+    await load()
+  }
+  const edit = async (s: Setting) => {
+    const v = await prompt({ title: WORDS[s.key]?.name ?? s.label, label: WORDS[s.key]?.name ?? s.label, value: String(s.value), confirmText: t`Save` })
+    if (v?.trim() && v.trim() !== s.value) void save(saveSetting(s.key, v.trim()))
+  }
+
+  const control = (s: Setting, label: string) => {
+    const choices = s.choices ?? []
+    if (s.kind !== 'choice')
+      return (
+        <>
+          {!s.is_default && (
+            <Button size="sm" variant="ghost" onClick={() => void save(resetSetting(s.key))}>
+              {t`Reset@default`}
+            </Button>
+          )}
+          <Button size="sm" onClick={() => void edit(s)}>
+            {t`Change`}
+          </Button>
+        </>
+      )
+    if (choices.length === 2 && choices.every((c) => c.value === 'on' || c.value === 'off'))
+      return <Toggle on={s.value === 'on'} label={label} onChange={(on) => void save(saveSetting(s.key, on ? 'on' : 'off'))} />
+    return (
+      <Select
+        size="sm"
+        label={label}
+        value={String(s.value)}
+        onChange={(v) => void save(saveSetting(s.key, v))}
+        options={choices.map((c) => ({ id: c.value, ...(WORDS[s.key]?.choices?.[c.value] ?? { name: c.label }) }))}
+        className="w-40"
+      />
+    )
+  }
+
+  return (
+    <>
+      <SettingsPanel title={name}>
+        {list ? (
+          list.map((s) => {
+            const label = WORDS[s.key]?.name ?? s.label
+            const desc = WORDS[s.key] ? WORDS[s.key].desc : s.description
+            return (
+              <SettingRow
+                key={s.key}
+                title={label}
+                desc={
+                  s.kind === 'choice' ? (
+                    desc
+                  ) : (
+                    <>
+                      <span className="block font-mono">{String(s.value)}</span>
+                      {desc && <span className="mt-0.5 block">{desc}</span>}
+                    </>
+                  )
+                }
+              >
+                {control(s, label)}
+              </SettingRow>
+            )
+          })
+        ) : error ? (
+          <SettingRow title={t`Can't load`} desc={error}>
+            <Button size="sm" onClick={() => void load()}>{t`Retry`}</Button>
+          </SettingRow>
+        ) : (
+          <div className="flex justify-center py-10 text-sub">
+            <Spinner />
+          </div>
+        )}
+        {list && <Workers />}
+      </SettingsPanel>
+    </>
+  )
+}
+
+/** How many photos are read and given thumbnails at once */
+function Workers() {
+  const [perf, setPerf] = useState<Perf | null>(null)
+  useEffect(() => void loadPerf().then(setPerf, () => {}), [])
+  if (!perf) return null
+  const change = async (workers: number) => {
+    const out = await attempt(savePerf({ workers }))
+    if (out) setPerf(out)
+  }
+  return (
+    <SettingRow title={t`Photos processed at once`} desc={t`Reading details and creating thumbnails`}>
+      <Select
+        size="sm"
+        label={t`Photos processed at once`}
+        value={String(perf.settings.workers)}
+        onChange={(v) => void change(+v)}
+        options={[{ id: '0', name: t`Auto (${perf.workers_auto})` }, ...Array.from({ length: perf.workers_max }, (_, i) => String(i + 1))]}
+        className="w-40"
+      />
+    </SettingRow>
+  )
+}

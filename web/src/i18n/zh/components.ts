@@ -184,6 +184,7 @@ export default {
   'Added to the current upload': '已加到正在进行的上传里',
   'Resuming where it left off': '接着上次的位置上传',
   'Uploading {0}': '正在上传 {0}',
+  'Upload {0}': '上传 {0}',
   'You can switch pages, but keep this tab open': '可以切换页面，请保持此网页打开',
   "{0} files weren't uploaded": '{0} 个文件没有上传成功',
   '{0} files · {1}': '{0} 个文件 · {1}',

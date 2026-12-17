@@ -1,6 +1,8 @@
 import { containers, host } from '../../../api/live'
+import { useCan } from '../../../api/access'
 import { channelCount, notify } from '../../../api/notify'
 import { remote } from '../../../api/remote'
+import { usePhotos } from '../../../api/photos'
 import { power } from '../../../api/system'
 import { NavCard, NavRow } from '../../../components/NavRow'
 import { usePhone } from '../../../lib/device'
@@ -14,10 +16,10 @@ import { security } from '../../../api/security'
 import type { Props } from './utils'
 import { t } from '../../../lib/i18n'
 
-export type SectionId = 'general' | 'network' | 'security' | 'protect' | 'files' | 'engine' | 'notify' | 'update' | 'power' | 'ai'
+export type SectionId = 'general' | 'network' | 'security' | 'protect' | 'files' | 'engine' | 'notify' | 'update' | 'power' | 'ai' | 'photos'
 
-/** Page title on a phone */
-export const SECTION_NAME: Record<SectionId, string> = {
+/** Page title on a phone; Photos goes by the name it was given (usePhotos) */
+export const SECTION_NAME: Record<Exclude<SectionId, 'photos'>, string> = {
   general: t`General`,
   network: t`Network`,
   security: t`Access & security`,
@@ -42,6 +44,8 @@ export function Summary({ s, onPick, active }: Props & { onPick: (id: SectionId)
   const tn = r?.tunnel
   const phone = usePhone()
   const u = s.updates
+  const photos = usePhotos()
+  const admin = useCan()('admin')
   const channels = n ? channelCount(n) : 0
   // Only hardware under the title; the system version goes to the "System version" status block, and uptime becomes a status next to the title
   const name = h?.name ?? ''
@@ -109,6 +113,12 @@ export function Summary({ s, onPick, active }: Props & { onPick: (id: SectionId)
     { id: 'power', icon: ICON.bolt, label: SECTION_NAME.power, value: t`No UPS connected`, tone: 'off' },
   ]
 
+  // groups without a status
+  const rest: { id: SectionId; icon: string; label: string }[] = [
+    ...(admin ? [{ id: 'ai' as const, icon: ICON.search, label: SECTION_NAME.ai }] : []),
+    ...(photos && admin ? [{ id: 'photos' as const, icon: ICON.image, label: photos.name }] : []),
+  ]
+
   if (phone)
     return (
       <div>
@@ -118,8 +128,8 @@ export function Summary({ s, onPick, active }: Props & { onPick: (id: SectionId)
           {hw}
         </p>
         <NavCard label={t`System`} className="mt-4">
-          {[...items, { id: 'ai' as const, icon: ICON.search, value: '', tone: 'on' as Tone }].map((it) => (
-            <NavRow key={it.id} name={SECTION_NAME[it.id]} value={it.value} href={`#/nas?tab=system&go=${it.id}`} />
+          {[...items, ...rest.map((r) => ({ ...r, value: '' }))].map((it) => (
+            <NavRow key={it.id} name={it.label} value={it.value} href={`#/nas?tab=system&go=${it.id}`} />
           ))}
         </NavCard>
         <div className="mt-6 grid grid-cols-2 gap-3">
@@ -137,7 +147,7 @@ export function Summary({ s, onPick, active }: Props & { onPick: (id: SectionId)
   return (
     <aside className="md:sticky md:top-[72px]">
       <nav aria-label={t`Settings@system`} className="flex flex-col gap-0.5">
-        {[...items, { id: 'ai' as const, icon: ICON.search, label: SECTION_NAME.ai }].map((it) => (
+        {[...items, ...rest].map((it) => (
           <button
             key={it.id}
             type="button"

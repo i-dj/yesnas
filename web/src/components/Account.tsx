@@ -11,7 +11,7 @@ import { toast } from '../lib/toast'
 import { Field, Input } from './form'
 import { ICON } from './icons'
 import { Dialog } from './overlay'
-import { SettingRow } from './Settings'
+import { SectionRow } from './Sections'
 import { Button, DialogActions } from './ui'
 import { ago, ymd } from '../lib/format'
 import { t } from '../lib/i18n'
@@ -237,16 +237,16 @@ export function Passkeys() {
   const here = passkeyHere()
   const about = here ? t`Sign in with Face ID, a fingerprint or the device passcode, without a password` : t`To add one, open YesNAS through its domain over HTTPS`
   return (
-    <div className="border-t border-edge first:border-t-0">
-      <SettingRow title={t`Passkeys`} desc={list?.length ? `${t`${list.length} added`} · ${about}` : about}>
+    <div>
+      <SectionRow last icon={ICON.key} title={t`Passkeys`} desc={list?.length ? `${t`${list.length} added`} · ${about}` : about}>
         {here && (
           <Button size="sm" onClick={() => (setAdding((n) => n + 1), setShown(true))}>
             {t`Add`}
           </Button>
         )}
-      </SettingRow>
+      </SectionRow>
       {!!list?.length && (
-        <ul className="mx-5 mb-3 border-l border-edge pl-3.5">
+        <ul className="mb-3 ml-[35px]">
           {list.map((k) => (
             <li key={k.id} className="flex items-center justify-between gap-4 border-t border-edge py-2 first:border-t-0">
               <div className="min-w-0">

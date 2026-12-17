@@ -16,6 +16,10 @@ func TestAppCall(t *testing.T) {
 		open         bool
 	}{
 		{"POST", "/api/v1/webapps/photos/sources/check", true},
+		{"POST", "/api/v1/webapps/photos/home", true},
+		{"GET", "/api/v1/webapps/photos/home", false},
+		{"POST", "/api/v1/webapps/photos/home/x", false},
+		{"POST", "/api/v1/webapps%2Fphotos/home", false},
 		{"GET", "/api/v1/webapps/photos/sources/check", false},
 		{"POST", "/api/v1/webapps/photos/import", false},
 		{"POST", "/api/v1/webapps/photos/sources/check/x", false},

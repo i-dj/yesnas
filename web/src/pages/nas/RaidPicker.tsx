@@ -37,7 +37,7 @@ export function RaidPicker({ sizes, level, onChange, roomy }: { sizes: number[];
           )
         })}
       </div>
-      <p className={cn('text-sub', roomy ? 'mt-5 text-[13px]' : 'mt-2 text-xs')}>{n ? levelDesc(level, n) : t`Select drives first`}</p>
+      {n > 0 && <p className={cn('text-sub', roomy ? 'mt-5 text-[13px]' : 'mt-2 text-xs')}>{levelDesc(level, n)}</p>}
     </>
   )
 }

@@ -22,7 +22,7 @@ const (
 )
 
 const (
-	dusk, dawn = 23, 7 // which hours count as night
+	Dusk, Dawn = 23, 7 // which hours count as night
 
 	look    = 10 * time.Second // how often to check whether it is busy
 	busyCPU = 20               // how much CPU other programs use to count as busy, %
@@ -50,7 +50,7 @@ func Hold(off bool, when, zone string, now time.Time, idle bool) string {
 	switch h := now.Hour(); {
 	case off:
 		return "Paused"
-	case when == Night && h >= dawn && h < dusk:
+	case when == Night && h >= Dawn && h < Dusk:
 		return "Waiting for night"
 	case when == Idle && !idle:
 		return "Waiting until idle"

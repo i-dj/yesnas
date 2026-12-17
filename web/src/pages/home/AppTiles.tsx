@@ -6,7 +6,7 @@ import { containers } from '../../api/live'
 import type { Container } from '../../api/types'
 import { Icon } from '../../components/Icon'
 import { ICON } from '../../components/icons'
-import { Dot } from '../../components/ui'
+import { Button, Dot } from '../../components/ui'
 import { favs, keepFavs, MAX_FAV, stackKey, toggleFav, type FavKey } from '../../lib/launcher'
 import { APPS, READY } from '../../lib/apps'
 import { projectIcon } from '../../lib/catalog'
@@ -38,12 +38,15 @@ function projectTile(name: string, list: Container[]): Tile {
 
 /** Quick menu: system apps + Compose projects and containers on the server */
 export function AppTiles() {
-  const cts = useStore(containers)
   const fav = useStore(favs)
   const phone = usePhone()
   const [editing, setEditing] = useState(false)
-  const on = cts?.filter(isOn).length ?? 0
   const can = useCan()
+  // Without access to Apps there are no containers here, not even ones this browser still remembers
+  const apps = can('apps')
+  const known = useStore(containers)
+  const cts = apps ? known : []
+  const on = cts?.filter(isOn).length ?? 0
 
   const tiles: Tile[] = [
     ...APPS.filter((a) => READY.includes(a.id) && can(a.need)).map((a): Tile => ({
@@ -69,7 +72,7 @@ export function AppTiles() {
       ].filter((g) => g.list.length)
     : [{ name: '', list: shown }]
   const toggle = (key: FavKey) => {
-    if (cts?.length) keepFavs(tiles.map((t) => t.key))
+    if (!apps || cts?.length) keepFavs(tiles.map((t) => t.key))
     toggleFav(key)
   }
 
@@ -77,30 +80,40 @@ export function AppTiles() {
     <>
       {/* On a desktop the section has no title: the dashed tile adds, and with all slots used Edit shows on hover */}
       {(editing || phone) && (
-        <div className="mt-8 mb-3 flex items-baseline justify-between">
+        <div className="mt-8 mb-3 flex min-h-8 items-center justify-between">
           <h2 className="text-[15px] font-medium">{t`Shortcuts`}</h2>
-          <button type="button" onClick={() => setEditing((e) => !e)} className="py-1 text-[13px] text-sub hover:text-ink">
-            {editing ? t`Done` : t`Edit`}
-          </button>
+          {editing ? (
+            <Button size="sm" variant="primary" onClick={() => setEditing(false)}>
+              {t`Done`}
+            </Button>
+          ) : (
+            <button type="button" onClick={() => setEditing(true)} className="py-1 text-[13px] text-sub hover:text-ink">
+              {t`Edit`}
+            </button>
+          )}
         </div>
       )}
       {editing && (
-        <p className="-mt-0.5 mb-3 animate-fade-in text-[13px] text-sub">
+        <p className="-mt-0.5 mb-5 animate-fade-in text-[13px] text-sub">
           {t`Click to add or remove shortcuts, up to ${MAX_FAV}. ${shown.length} selected.`}
           {full && ` ${t`Remove one to add another.`}`}
         </p>
       )}
-      <div className={cn('group/sc relative space-y-5', !editing && !phone && 'mt-8')}>
+      <div className={cn('group/sc relative space-y-7', !editing && !phone && 'mt-8')}>
         {!editing && !phone && full && (
-          <button type="button" onClick={() => setEditing(true)} className="absolute -top-6 right-0 py-0.5 text-xs text-sub opacity-0 transition-opacity group-hover/sc:opacity-100 hover:text-ink focus-visible:opacity-100">
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            className="absolute -top-6 right-0 py-0.5 text-xs text-sub opacity-0 transition-opacity group-hover/sc:opacity-100 hover:text-ink focus-visible:opacity-100"
+          >
             {t`Edit`}
           </button>
         )}
         {groups.map((g) => (
           <div key={g.name}>
             {g.name && (
-              <h3 className="mb-2 text-xs text-sub">
-                {g.name} <span className="ml-1 text-mute">{g.list.length}</span>
+              <h3 className="mb-3 text-sm font-medium">
+                {g.name} <span className="ml-1 text-[13px] font-normal text-sub">{g.list.length}</span>
               </h3>
             )}
             <section
@@ -177,7 +190,7 @@ export function AppTiles() {
                   onClick={() => setEditing(true)}
                   className="h-16 rounded-lg border border-dashed border-dash text-[13px] text-sub transition-colors hover:border-sub hover:text-ink"
                 >
-                  {t`+ Add`}
+                  {t`+ Add shortcut`}
                 </button>
               )}
             </section>

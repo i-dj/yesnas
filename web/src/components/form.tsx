@@ -422,14 +422,14 @@ export function Tile({
 }
 
 /** "More options": things with defaults that rarely need changing go here */
-/** bare: don't collapse, show the contents directly */
-export function More({ open, onChange, bare, children }: { open: boolean; onChange: (v: boolean) => void; bare?: boolean; children: ReactNode }) {
+/** bare: don't collapse, show the contents directly. label: instead of "More options" */
+export function More({ open, onChange, bare, label, children }: { open: boolean; onChange: (v: boolean) => void; bare?: boolean; label?: string; children: ReactNode }) {
   if (bare) return <div className="space-y-5">{children}</div>
   return (
     <div>
       <button type="button" aria-expanded={open} onClick={() => onChange(!open)} className="flex items-center gap-1.5 text-[13px] text-sub transition-colors hover:text-ink">
         <Icon d={ICON.chevronRight} size={13} stroke={2} className={cn('transition-transform', open && 'rotate-90')} />
-        {t`More options`}
+        {label ?? t`More options`}
       </button>
       {open && <div className="mt-4 space-y-5">{children}</div>}
     </div>

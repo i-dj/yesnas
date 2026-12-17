@@ -7,6 +7,7 @@ func init() {
 		"The app's token or the user isn't accepted":                       "应用的令牌或用户不被接受",
 		"Can't check the permission right now":                             "暂时无法检查权限",
 		"The folder doesn't exist":                                         "文件夹不存在",
+		"This user has no personal folder that can be used right now":      "这个用户现在没有可用的个人文件夹",
 		"This app isn't set up":                                            "还没有设置这个应用",
 		"This app can't import from the NAS yet":                           "这个应用还不能从 NAS 导入",
 		"This folder is already being imported":                            "这个文件夹正在导入",

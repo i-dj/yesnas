@@ -1,7 +1,8 @@
 import { useEffect, type ReactNode } from 'react'
 import { CheckupBack } from '../../components/CheckupBack'
 import { ReadOnly } from '../../components/ui'
-import { useEdit } from '../../api/access'
+import { useCan, useEdit } from '../../api/access'
+import { usePhotos } from '../../api/photos'
 import { useRunning } from '../../api/tasks'
 import { loadRemote } from '../../api/remote'
 import { loadNotify } from '../../api/notify'
@@ -18,6 +19,7 @@ import { FileServices } from './system/FileServices'
 import { General } from './system/General'
 import { Network } from './system/Network'
 import { Notify } from './system/Notify'
+import { Photos } from './system/Photos'
 import { PowerSettings } from './system/PowerSettings'
 import { Remote } from './system/Remote'
 import { SmartLook } from './system/SmartLook'
@@ -32,6 +34,8 @@ import { Updates } from './system/Updates'
  */
 export function SystemSettings() {
   const edit = useEdit()
+  const photos = usePhotos()
+  const admin = useCan()('admin')
   const s = useStore(system)
   const running = useRunning()
   // Also reload when a task starts or ends (checking, installing updates)
@@ -52,7 +56,7 @@ export function SystemSettings() {
         <Spinner />
       </div>
     )
-  const sections: Record<SectionId, ReactNode> = {
+  const sections: Partial<Record<SectionId, ReactNode>> = {
     general: <General s={s} />,
     network: (
       <>
@@ -67,7 +71,8 @@ export function SystemSettings() {
     notify: <Notify />,
     update: <Updates s={s} />,
     power: <PowerSettings />,
-    ai: <SmartLook />,
+    ...(admin && { ai: <SmartLook /> }),
+    ...(photos && admin && { photos: <Photos /> }),
   }
   const active: SectionId = target && target in sections ? (target as SectionId) : 'general'
   const pick = (id: SectionId) => navigate(`#/nas?tab=system&go=${id}`)

@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,6 +23,8 @@ type Access struct {
 	Path  string `json:"path"` // with links resolved
 	// folders inside that Files doesn't show here, such as the one holding everyone's personal folders. Never nil
 	Skip []string `json:"skip"`
+	// why the folder can't be moved somewhere else, such as a whole storage or a shared folder; empty when it can
+	Fixed string `json:"fixed,omitempty"`
 }
 
 // AccessTo tells what the user in ctx may do in a folder, by the same rules as Files. It only looks at the folder itself.
@@ -50,6 +53,11 @@ func (s *Service) AccessTo(ctx context.Context, path string) (Access, error) {
 	}
 	out.Read = true
 	out.Write = s.check(ctx, path, true) == nil && s.check(ctx, real, true) == nil && syscall.Access(real, change) == nil
+	if err := s.movable(real); err != nil {
+		out.Fixed = err.Error()
+	} else if mounted(real) {
+		out.Fixed = fmt.Sprintf("Can't move or delete %s", filepath.Base(real))
+	}
 	hide := s.systemDirs()
 	if real == "/" {
 		hide = append(hide, systemDirs...)
@@ -63,6 +71,17 @@ func (s *Service) AccessTo(ctx context.Context, path string) (Access, error) {
 		}
 	}
 	return out, nil
+}
+
+// mounted says a drive or network storage is mounted at the path.
+func mounted(path string) bool {
+	list, _ := os.ReadFile("/proc/self/mountinfo")
+	for line := range strings.Lines(string(list)) {
+		if f := strings.Fields(line); len(f) > 4 && strings.NewReplacer(`\040`, " ", `\011`, "\t", `\134`, `\`).Replace(f[4]) == path {
+			return true
+		}
+	}
+	return false
 }
 
 // neverListed says the path is in a folder Files leaves out even when showing hidden files: the trash and the saved system.

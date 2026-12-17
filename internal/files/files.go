@@ -121,6 +121,8 @@ type Service struct {
 	// Account looks up a user for share links: whether enabled, the role and effective permissions; ok is false if there is no such user.
 	// Wired by the app; until then a link only needs its creator to still exist, and leaves out others' personal folders.
 	Account func(ctx context.Context, name string) (u auth.User, p auth.Perm, ok bool)
+	// Lang is the language a user chose; empty if they didn't. It names their photos folder
+	Lang func(ctx context.Context, name string) string
 
 	store  *settings.Store
 	shares Shares
@@ -135,6 +137,7 @@ type Service struct {
 	mu       sync.Mutex // do not hold it while reading or writing files: a cloud drive may take a very long time to answer
 	doc      doc
 	personal personal
+	leaving  string          // the old location while personal files are being moved from it in the background
 	busy     map[string]bool // IDs in the trash being restored or deleted
 }
 

@@ -66,17 +66,18 @@ type Service struct {
 	Rec interface {
 		Record(level events.Level, source, msg string)
 	}
-	db      *sql.DB
-	store   *settings.Store
-	files   Files
-	docker  Docker
-	tasks   Tasks
-	self    func(path string) bool // what is mounted is actually this NAS itself
-	wake    chan struct{}
-	kick    chan struct{}        // settings changed; update background tasks now
-	exe     string               // folder this program is in
-	seen    map[string]time.Time // when network storage was last fully checked
-	fetched time.Time            // when a model download last started
+	Switched func() // called after the recognition settings were changed
+	db       *sql.DB
+	store    *settings.Store
+	files    Files
+	docker   Docker
+	tasks    Tasks
+	self     func(path string) bool // what is mounted is actually this NAS itself
+	wake     chan struct{}
+	kick     chan struct{}        // settings changed; update background tasks now
+	exe      string               // folder this program is in
+	seen     map[string]time.Time // when network storage was last fully checked
+	fetched  time.Time            // when a model download last started
 
 	mu     sync.Mutex
 	inst   setupState // install progress of the recognition service
@@ -433,6 +434,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+base+"/look", s.similar)
 	mux.HandleFunc("GET "+base+"/ai", s.status)
 	mux.HandleFunc("POST "+base+"/ai", s.setup)
+	mux.HandleFunc("POST "+base+"/ai/models/{id}", s.fetchModel)
+	mux.HandleFunc("DELETE "+base+"/ai/models/{id}", s.dropModel)
 	// installing a system driver is a system matter, not a files one
 	mux.HandleFunc("POST /api/v1/system/gpu", s.installDriver)
 }

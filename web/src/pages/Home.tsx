@@ -17,8 +17,8 @@ export function Home() {
       <AppTiles />
       <ResourceMonitor />
       <Pending />
-      <section className="@container mt-8">
-        <div className="grid grid-cols-1 gap-x-2 gap-y-8 @min-[560px]:gap-x-3 @min-[1100px]:gap-x-4 @min-[820px]:grid-cols-5">
+      <section className="@container mt-3 max-md:mt-8 lg:mt-4">
+        <div className="grid grid-cols-1 gap-3 @min-[820px]:grid-cols-5 @min-[1100px]:gap-4">
           <TaskList />
           <Activity />
         </div>

@@ -183,6 +183,18 @@ func need(r *http.Request) (area string, level int, ok bool) {
 	if first == "webapps" && len(parts) == 3 && last == "import" && r.Method == http.MethodPost {
 		return "files", View, true
 	}
+	// one's own photo folders in an embedded app; which folders is checked when one is added
+	if first == "webapps" && len(parts) > 3 && parts[2] == "api" && parts[3] == "sources" {
+		return "", None, true
+	}
+	// everyone's browser reports the errors it runs into
+	if first == "feedback" && r.Method == http.MethodPost {
+		return "", None, true
+	}
+	// searching is for everyone who can see files; the recognition service, its token included, is for admins
+	if first == "search" && len(parts) > 1 && parts[1] == "ai" {
+		return "", 0, false
+	}
 	area = areas[first]
 	switch {
 	case area == "":
@@ -239,9 +251,15 @@ func (s *Service) Topics(r *http.Request) func(topic string) bool {
 		// "topic@username" is the copy for people who can't see everything
 		return func(topic string) bool { return !strings.Contains(topic, "@") }
 	}
+	return got.topics()
+}
+
+// topics is which live messages a member may receive
+func (got session) topics() func(topic string) bool {
 	by := map[string]string{"containers": "apps", "usage": "apps", "deploys": "apps", "disks": "storage", "backups": "storage", "vms": "vm", "events": "system", "tasks": "system"}
-	// needed by the cards on the overview; whoever can see the overview receives it, view only
-	home := map[string]bool{"containers": true, "usage": true, "disks": true, "backups": true, "vms": true}
+	// the storage and backup state on the overview; whoever can see the overview receives it, view only.
+	// Containers and virtual machines are not included: they need access to Apps and Virtual machines
+	home := map[string]bool{"disks": true, "backups": true}
 	full := func(topic string) bool {
 		area, ok := by[topic]
 		return !ok || got.perm.Apps[area] > None || home[topic] && got.perm.Apps["home"] > None

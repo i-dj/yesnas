@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
 
-export type Route = 'home' | 'files' | 'apps' | 'vm' | 'nas' | 'terminal' | 'logs' | 'tasks' | 'me' | 'app'
+export type Route = 'home' | 'files' | 'apps' | 'vm' | 'nas' | 'terminal' | 'logs' | 'tasks' | 'me' | 'app' | 'missing'
 
 const ROUTES: Route[] = ['home', 'files', 'apps', 'vm', 'nas', 'terminal', 'logs', 'tasks', 'me', 'app']
 
 export const currentRoute = (): Route => {
-  const p = window.location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] as Route
-  return ROUTES.includes(p) ? p : 'home'
+  const { hash, pathname } = window.location
+  const p = hash.replace(/^#\/?/, '').split(/[/?]/)[0]
+  if (ROUTES.includes(p as Route)) return p as Route
+  // reset is the link in the password email, opened while already signed in
+  if (p === 'reset') return 'home'
+  return p ? 'missing' : pathname === '/' || hash ? 'home' : 'missing'
 }
 
 const query = () => new URLSearchParams(window.location.hash.split('?')[1] ?? '')
@@ -113,8 +117,9 @@ function move(hash: string, replace: boolean) {
   if (!hash.startsWith('#')) hash = `#${hash}`
   if (hash === window.location.hash) return
   const oldURL = window.location.href
-  if (replace) history.replaceState(null, '', hash)
-  else history.pushState(null, '', hash)
+  const to = window.location.pathname === '/' ? hash : `/${hash}` // away from a path that doesn't exist
+  if (replace) history.replaceState(null, '', to)
+  else history.pushState(null, '', to)
   window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href }))
 }
 

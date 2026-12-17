@@ -1,3 +1,5 @@
+import { useCan } from '../api/access'
+import { orderUpload } from '../api/appUploads'
 import { saveAi } from '../api/search'
 import type { Task, When } from '../api/types'
 import { setUpload, uploading, type Uploading } from '../api/upload'
@@ -70,11 +72,14 @@ export const pausedText = (task: Task, up: Record<string, Uploading>) => {
   return u?.off ? t`Paused` : u?.wait || (task.paused ? task.wait || t`Paused` : '')
 }
 
-/** Current settings of a pausable task; null when it can't be paused */
+/** Current settings of a pausable task; null when it can't be paused, or not by this user: recognition is for admins */
 function useControl(t: Task) {
   const u = useStore(uploading)[t.ref ?? ''] // None: this page isn't the one uploading
+  const admin = useCan()('admin')
   const look = t.ref === 'look'
-  if (t.state !== 'run' || !(look || t.can || u)) return null
+  const { app } = t
+  if (app && t.state === 'run') return { off: !!t.paused, when: '' as When, save: (to: { off?: boolean; when?: When }) => orderUpload(app, to.off ? 'pause' : 'resume') }
+  if (t.state !== 'run' || !(look ? admin : t.can || u)) return null
   const save = (to: { off?: boolean; when?: When }) => {
     if (look) void saveAi(to)
     else if (u) setUpload(t.ref!, to)
@@ -103,7 +108,7 @@ export function TaskPause({ task, round }: { task: Task; round?: boolean }) {
 export function TaskWhen({ task }: { task: Task }) {
   useMinute()
   const c = useControl(task)
-  if (!c) return null
+  if (!c || task.app) return null
   const at = whenAt(c.when)
   // Choosing a time means it should run then, so also cancel the pause
   const pick = (when: When) => c.save({ when, off: false })

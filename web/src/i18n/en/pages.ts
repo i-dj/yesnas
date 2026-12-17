@@ -17,4 +17,7 @@ export default {
   '{0} items': (n: number | string) => `${n} ${String(n) === '1' ? 'item' : 'items'}`,
   '{0} items to move': (n: number) => `${n} ${n === 1 ? 'item' : 'items'} to move`,
   '{0} items to copy': (n: number) => `${n} ${n === 1 ? 'item' : 'items'} to copy`,
+  '{0} photos': (n: number) => `${n} ${n === 1 ? 'photo' : 'photos'}`,
+  '{0} videos': (n: number) => `${n} ${n === 1 ? 'video' : 'videos'}`,
+  'Its {0} photos leave Photos. The files stay where they are.': (n: number) => `${n === 1 ? 'Its photo leaves' : `Its ${n} photos leave`} Photos. The files stay where they are.`,
 } satisfies Dict

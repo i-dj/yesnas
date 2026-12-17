@@ -65,115 +65,119 @@ export function Updates({ s }: Props) {
   }
 
   return (
-    <SettingsPanel id="sys-update" title={t`System update`}>
-      <SettingRow
-        title={
-          <span className="flex items-center gap-2">
-            YesNAS {r.version}
-            {next && <Badge tone={next.required ? 'warn' : 'info'}>{next.required ? t`Update required` : t`New version available`}</Badge>}
-          </span>
-        }
-        desc={
-          updating || r.installing ? (
-            t`Downloading and installing; this page refreshes when done`
-          ) : next && r.can && !r.keeps ? (
-            <span className="text-orange-300">{t`Running from memory; restarting goes back to the version on the USB drive`}</span>
-          ) : next ? (
-            t`Version ${next.version} · ${bytes(next.size)}`
-          ) : !r.can ? (
-            r.why
-          ) : r.error ? (
-            <span className="text-red-300">{r.error}</span>
-          ) : (
-            t`Up to date`
-          )
-        }
-      >
-        {next?.notes && (
-          <Button size="sm" onClick={() => setNotes(true)}>
-            {t`What's new`}
-          </Button>
-        )}
-        {/* a check while installing clears the latest version; the button stays until the page refreshes */}
-        {(next || updating || r.installing) && r.can && (
-          <Button size="sm" variant="primary" loading={updating || r.installing} onClick={() => void update()}>
-            {updating || r.installing ? t`Updating` : t`Update`}
-          </Button>
-        )}
-      </SettingRow>
-      <SettingRow
-        id="row-update"
-        title={
-          <span className="flex items-center gap-2">
-            {os || t`System packages`}
-            {!u.running && safe > 0 && <Badge tone="warn">{t`${safe} security patches`}</Badge>}
-          </span>
-        }
-        desc={
-          u.running
-            ? t`Installing updates. You can leave this page`
-            : u.reboot
-              ? t`Restart to finish updating`
-              : n
-                ? `${t`${n} updates available`} · ${
-                    n > 4
-                      ? t`${u.packages
-                          .slice(0, 4)
-                          .map((p) => p.name)
-                          .join(t`, `)}, and more`
-                      : u.packages.map((p) => p.name).join(t`, `)
-                  }`
-                : t`Up to date`
-        }
-      >
-        {n > 0 && (
-          <Button size="sm" onClick={() => setList(true)}>
-            {t`What's new`}
-          </Button>
-        )}
-        {u.reboot && !u.running && (
-          <Button size="sm" variant={n ? 'secondary' : 'primary'} onClick={() => void power('reboot')}>
-            {t`Restart now`}
-          </Button>
-        )}
-        {(n > 0 || u.running) && (
-          <Button size="sm" variant="primary" loading={u.running} onClick={() => void install()}>
-            {u.running ? t`Installing` : t`Install updates`}
-          </Button>
-        )}
-      </SettingRow>
-      <SettingRow title={t`Check for updates`} desc={last ? t`Last checked ${ago(last)}` : t`Not checked yet`}>
-        <Button size="sm" loading={checking} disabled={u.running || updating} onClick={() => void check()}>
-          {t`Check now`}
-        </Button>
-      </SettingRow>
-      <SettingRow title={t`Check for updates automatically`} desc={t`Notifies you when updates are available`}>
-        <Toggle
-          on={u.auto}
-          label={t`Check for updates automatically`}
-          onChange={(v) => auto({ auto: v, security: v && u.security, all: v && u.all }, v ? t`Automatic update checks turned on` : t`Automatic update checks turned off`)}
-        />
-      </SettingRow>
-      <SettingRow title={t`Install security patches automatically`} desc={t`Won't restart automatically`}>
-        <Toggle
-          on={u.security}
-          label={t`Install security patches automatically`}
-          onChange={(v) => auto({ security: v, auto: v || u.auto, all: v && u.all }, v ? t`Automatic security patches turned on` : t`Automatic security patches turned off`)}
-        />
-      </SettingRow>
-      {/* regular updates go through the same automatic installer, so turning this on turns on the two above */}
-      <SettingRow title={t`Install regular updates automatically`} desc={t`Bug fixes and improvements to system software. Won't restart automatically`}>
-        <Toggle
-          on={u.all}
-          label={t`Install regular updates automatically`}
-          onChange={(v) => auto({ all: v, security: v || u.security, auto: v || u.auto }, v ? t`Automatic regular updates turned on` : t`Automatic regular updates turned off`)}
-        />
-      </SettingRow>
-      {r.can && (
-        <SettingRow title={t`Get beta versions`} desc={t`Try new YesNAS features early. They may be less stable`}>
-          <Toggle on={r.beta} label={t`Get beta versions`} onChange={(v) => void setBeta(v)} />
+    <>
+      <SettingsPanel id="sys-update" title={t`System update`}>
+        <SettingRow
+          title={
+            <span className="flex items-center gap-2">
+              YesNAS {r.version}
+              {next && <Badge tone={next.required ? 'warn' : 'info'}>{next.required ? t`Update required` : t`New version available`}</Badge>}
+            </span>
+          }
+          desc={
+            updating || r.installing ? (
+              t`Downloading and installing; this page refreshes when done`
+            ) : next && r.can && !r.keeps ? (
+              <span className="text-orange-300">{t`Running from memory; restarting goes back to the version on the USB drive`}</span>
+            ) : next ? (
+              t`Version ${next.version} · ${bytes(next.size)}`
+            ) : !r.can ? (
+              r.why
+            ) : r.error ? (
+              <span className="text-red-300">{r.error}</span>
+            ) : (
+              t`Up to date`
+            )
+          }
+        >
+          {next?.notes && (
+            <Button size="sm" onClick={() => setNotes(true)}>
+              {t`What's new`}
+            </Button>
+          )}
+          {/* a check while installing clears the latest version; the button stays until the page refreshes */}
+          {(next || updating || r.installing) && r.can && (
+            <Button size="sm" variant="primary" loading={updating || r.installing} onClick={() => void update()}>
+              {updating || r.installing ? t`Updating` : t`Update`}
+            </Button>
+          )}
         </SettingRow>
-      )}
+        <SettingRow
+          id="row-update"
+          title={
+            <span className="flex items-center gap-2">
+              {os || t`System packages`}
+              {!u.running && safe > 0 && <Badge tone="warn">{t`${safe} security patches`}</Badge>}
+            </span>
+          }
+          desc={
+            u.running
+              ? t`Installing updates. You can leave this page`
+              : u.reboot
+                ? t`Restart to finish updating`
+                : n
+                  ? `${t`${n} updates available`} · ${
+                      n > 4
+                        ? t`${u.packages
+                            .slice(0, 4)
+                            .map((p) => p.name)
+                            .join(t`, `)}, and more`
+                        : u.packages.map((p) => p.name).join(t`, `)
+                    }`
+                  : t`Up to date`
+          }
+        >
+          {n > 0 && (
+            <Button size="sm" onClick={() => setList(true)}>
+              {t`What's new`}
+            </Button>
+          )}
+          {u.reboot && !u.running && (
+            <Button size="sm" variant={n ? 'secondary' : 'primary'} onClick={() => void power('reboot')}>
+              {t`Restart now`}
+            </Button>
+          )}
+          {(n > 0 || u.running) && (
+            <Button size="sm" variant="primary" loading={u.running} onClick={() => void install()}>
+              {u.running ? t`Installing` : t`Install updates`}
+            </Button>
+          )}
+        </SettingRow>
+      </SettingsPanel>
+      <SettingsPanel id="sys-update-auto" title={t`Update settings`}>
+        <SettingRow title={t`Check for updates`} desc={last ? t`Last checked ${ago(last)}` : t`Not checked yet`}>
+          <Button size="sm" loading={checking} disabled={u.running || updating} onClick={() => void check()}>
+            {t`Check now`}
+          </Button>
+        </SettingRow>
+        <SettingRow title={t`Check for updates automatically`} desc={t`Notifies you when updates are available`}>
+          <Toggle
+            on={u.auto}
+            label={t`Check for updates automatically`}
+            onChange={(v) => auto({ auto: v, security: v && u.security, all: v && u.all }, v ? t`Automatic update checks turned on` : t`Automatic update checks turned off`)}
+          />
+        </SettingRow>
+        <SettingRow title={t`Install security patches automatically`} desc={t`Every day between 6 and 7 AM. Won't restart automatically`}>
+          <Toggle
+            on={u.security}
+            label={t`Install security patches automatically`}
+            onChange={(v) => auto({ security: v, auto: v || u.auto, all: v && u.all }, v ? t`Automatic security patches turned on` : t`Automatic security patches turned off`)}
+          />
+        </SettingRow>
+        {/* regular updates go through the same automatic installer, so turning this on turns on the two above */}
+        <SettingRow title={t`Install regular updates automatically`} desc={t`Bug fixes and improvements to system software, installed at the same time`}>
+          <Toggle
+            on={u.all}
+            label={t`Install regular updates automatically`}
+            onChange={(v) => auto({ all: v, security: v || u.security, auto: v || u.auto }, v ? t`Automatic regular updates turned on` : t`Automatic regular updates turned off`)}
+          />
+        </SettingRow>
+        {r.can && (
+          <SettingRow title={t`Get beta versions`} desc={t`Try new YesNAS features early. They may be less stable`}>
+            <Toggle on={r.beta} label={t`Get beta versions`} onChange={(v) => void setBeta(v)} />
+          </SettingRow>
+        )}
+      </SettingsPanel>
 
       <Dialog
         open={notes}
@@ -205,6 +209,6 @@ export function Updates({ s }: Props) {
           ))}
         </ul>
       </Dialog>
-    </SettingsPanel>
+    </>
   )
 }

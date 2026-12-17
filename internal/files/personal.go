@@ -47,7 +47,7 @@ func (s *Service) people(base string) []someone {
 		if !e.IsDir() || !slices.Contains(users, e.Name()) {
 			continue
 		}
-		if in, err := os.ReadDir(filepath.Join(base, e.Name())); err == nil && len(in) > 0 {
+		if in, err := os.ReadDir(filepath.Join(base, e.Name())); err == nil && len(in) > 0 && !noFiles(filepath.Join(base, e.Name())) {
 			out = append(out, someone{e.Name(), len(in)})
 		}
 	}
@@ -99,7 +99,13 @@ func (s *Service) tidy(from string) bool {
 	if s.Users != nil {
 		for _, name := range s.Users() {
 			if auth.PlainName(name) {
-				_ = os.Remove(filepath.Join(from, name)) // cannot delete it if it is not empty
+				dir := filepath.Join(from, name)
+				if noFiles(dir) {
+					for _, n := range photosNames {
+						_ = os.Remove(filepath.Join(dir, n))
+					}
+				}
+				_ = os.Remove(dir) // cannot delete it if it is not empty
 			}
 		}
 	}
@@ -116,6 +122,13 @@ func (s *Service) isPlace(dir string) bool {
 
 // tidyLater waits for the background migration to finish and then tidies up, waiting at most a day.
 func (s *Service) tidyLater(from string) {
+	defer func() {
+		s.mu.Lock()
+		if s.leaving == from {
+			s.leaving = ""
+		}
+		s.mu.Unlock()
+	}()
 	for range 24 * 60 {
 		time.Sleep(time.Minute)
 		if s.tidy(from) {
@@ -190,15 +203,24 @@ func (s *Service) onPool(ctx context.Context, places []Place) {
 	}
 }
 
-// ensureMine creates the current user's personal folder and returns its location; empty if it cannot be created.
-// The level that holds personal folders is created by the share service as root and owned by this program's account; only one's own folder is created here.
-func (s *Service) ensureMine(ctx context.Context) string {
+// mine is where the current user's personal folder belongs, whether or not it exists yet; empty if there is no place for it.
+func (s *Service) mine(ctx context.Context) string {
 	if shares.Live() {
 		s.onPool(ctx, s.shares.Places())
 	}
-	dir := s.personalDir(auth.Name(ctx))
+	return s.personalDir(auth.Name(ctx))
+}
+
+// ensureMine creates the current user's personal folder and returns its location; empty if it cannot be created.
+// The level that holds personal folders is created by the share service as root and owned by this program's account; only one's own folder is created here.
+// A new one starts with a photos folder, see photosIn for lang. The share service may have created it already, so an empty one counts as new.
+func (s *Service) ensureMine(ctx context.Context, lang string) string {
+	dir := s.mine(ctx)
 	if dir == "" || os.Mkdir(dir, 0o775) != nil && !isDir(dir) {
 		return ""
+	}
+	if isEmpty(dir) {
+		s.photosIn(ctx, dir, lang)
 	}
 	return dir
 }
@@ -326,6 +348,10 @@ func (s *Service) personalRoutes(mux *http.ServeMux) {
 		}
 		s.mu.Lock()
 		s.personal = in.personal
+		s.leaving = ""
+		if later {
+			s.leaving = old
+		}
 		s.mu.Unlock()
 		if in.Move && !s.tidy(old) && later {
 			go s.tidyLater(old)
