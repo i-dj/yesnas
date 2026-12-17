@@ -98,6 +98,7 @@ export function SmartLook() {
     if (!face?.downloaded && face?.progress?.error) return t`Model download failed`
     return photos ? t`Recognizes people in ${photos}` : t`For apps that recognize people`
   }
+  const toGo = (left: number, pace = 0) => [t`${n(left)} items left`, pace >= 1 && aboutText({ left: (left / pace) * 60 })].filter(Boolean).join(' · ')
   const state = () => {
     if (!a) return ' '
     if (busy) return `${a.setup.step} ${a.setup.pct}%`
@@ -113,11 +114,11 @@ export function SmartLook() {
     if (a.off) return t`Paused`
     if (a.left && a.hold) return `${a.hold} · ${t`${n(a.left)} items left`}`
     if (!a.left) return t`${n(a.done)} photos and videos recognized`
-    return [t`${n(a.left)} items left`, a.pace >= 1 && aboutText({ left: (a.left / a.pace) * 60 })].filter(Boolean).join(' · ')
+    return toGo(a.left, a.pace)
   }
   const faceWork = () => {
     if (!a?.faces) return t`Paused`
-    return faces?.left ? t`${n(faces.left)} items left` : t`${n(faces?.done ?? 0)} photos and videos recognized`
+    return faces?.left ? toGo(faces.left, faces.pace) : t`${n(faces?.done ?? 0)} photos and videos recognized`
   }
   const idle = !!a?.off && !(finds && a.faces)
   const card = d?.card === 'nvidia' ? 'NVIDIA' : 'Intel'

@@ -55,7 +55,7 @@ export const resetSetting = (key: string) => call(`settings/${key}`, 'DELETE')
 
 /** How much is done at once */
 export type Work = { workers: number }
-/** faces is how far looking for faces got; missing in an app that can't stop it */
-export type Perf = { settings: Work; workers_auto: number; workers_max: number; faces?: { done: number; left: number } | null }
+/** faces is how far looking for faces got, and how many a minute lately (0 when not known); missing in an app that can't stop it */
+export type Perf = { settings: Work; workers_auto: number; workers_max: number; faces?: { done: number; left: number; pace?: number } | null }
 export const loadPerf = () => call<Perf>('perf')
 export const savePerf = (change: Work) => call<Perf>('perf', 'PUT', change)
