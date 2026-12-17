@@ -234,7 +234,13 @@ func (s *Service) looking(ctx context.Context) {
 				slog.Warn("search look", "err", err)
 				break
 			}
-			text, vec, err := s.look(ctx, path)
+			text, vec, ok, err := s.twin(ctx, path)
+			if err != nil && ctx.Err() == nil {
+				slog.Warn("search copies", "err", err)
+			}
+			if !ok {
+				text, vec, err = s.look(ctx, path)
+			}
 			if errors.Is(err, errWait) {
 				if !pause(ctx, 3*time.Second) {
 					return
