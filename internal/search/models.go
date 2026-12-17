@@ -20,9 +20,9 @@ func searchModel(id string) bool {
 // fetchModel downloads a model in the background; its progress is in the status.
 func (s *Service) fetchModel(w http.ResponseWriter, r *http.Request) { s.change(w, r, "/download") }
 
-// dropModel deletes a model nothing uses, to free the space.
+// dropModel deletes a model to free the space: a face model, which only apps use, or a search model not in use.
 func (s *Service) dropModel(w http.ResponseWriter, r *http.Request) {
-	if id, now := r.PathValue("id"), s.prefs().Model; id == now || id == faces[now] {
+	if r.PathValue("id") == s.prefs().Model {
 		httpx.Fail(w, http.StatusConflict, "Smart recognition uses this model")
 		return
 	}
@@ -39,6 +39,9 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request, action string) 
 		slog.Warn("recognition model", "model", id, "err", err)
 		httpx.Fail(w, http.StatusConflict, "The recognition service isn't running")
 		return
+	}
+	if s.Switched != nil {
+		s.Switched()
 	}
 	httpx.JSON(w, struct{}{})
 }

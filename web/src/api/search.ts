@@ -28,6 +28,7 @@ export type Ai = {
   model: string
   /** The face model that goes with it, for apps */ face: string
   off: boolean
+  /** Apps look for faces */ faces: boolean
   when: When
   /** Why nothing is being recognized now */ hold: string
   models: AiModel[]
@@ -54,7 +55,7 @@ export async function changeModel(id: string, method: 'POST' | 'DELETE') {
   await loadAi()
   return ok
 }
-export async function saveAi(body: { model?: string; off?: boolean; when?: When; start?: boolean; use?: 'gpu' | 'cpu' }, done = '') {
+export async function saveAi(body: { model?: string; off?: boolean; faces?: boolean; when?: When; start?: boolean; use?: 'gpu' | 'cpu' }, done = '') {
   const ok = !!(await attempt(request('/api/v1/search/ai', 'POST', body), done))
   await loadAi()
   return ok

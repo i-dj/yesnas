@@ -25,9 +25,9 @@ log = logging.getLogger(__name__)
 
 MODEL_DIR = Path(os.environ.get("YESNAS_AI_MODEL_DIR", Path.home() / ".cache" / "yesnas-ai" / "models"))
 
-# With YESNAS_AI_AUTO_DOWNLOAD=0 (the built-in AI service in Docker), a model that is not downloaded is not downloaded automatically; the answer is "not downloaded yet",
-# and the user must click download in the album settings (models are hundreds of MB to several GB and must not be downloaded silently)
-AUTO_DOWNLOAD = os.environ.get("YESNAS_AI_AUTO_DOWNLOAD", "1") != "0"
+# Models are only downloaded when asked to (they are hundreds of MB to several GB): until then a request that needs one gets "not downloaded yet",
+# so a model the user deleted does not come back by itself. With YESNAS_AI_AUTO_DOWNLOAD=1 the first request downloads it.
+AUTO_DOWNLOAD = os.environ.get("YESNAS_AI_AUTO_DOWNLOAD", "0") == "1"
 
 
 class ModelMissing(Exception):
@@ -144,7 +144,7 @@ def give_to_owner() -> None:
 
 
 def delete(name: str) -> None:
-    """Delete downloaded model files (both the ONNX build and the original), only to free disk space; they are downloaded again when needed. Cannot delete while downloading"""
+    """Delete downloaded model files (both the ONNX build and the original), only to free disk space; they can be downloaded again. Cannot delete while downloading"""
     if name not in _download_locks:
         raise KeyError(name)
     if not _download_locks[name].acquire(blocking=False):

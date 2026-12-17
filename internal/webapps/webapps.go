@@ -75,7 +75,7 @@ type Service struct {
 	User func(r *http.Request) (id int64, ok bool)
 
 	// the recognition service apps may use (see engine.go), and the names of the admins
-	Engine func() (Engine, bool)
+	Engine func(context.Context) (Engine, bool)
 	Admins func(ctx context.Context) []string
 
 	ctx     context.Context // ends with the program

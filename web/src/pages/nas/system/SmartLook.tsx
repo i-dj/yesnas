@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { usePhotos } from '../../../api/photos'
+import { loadPerf, type Perf, usePhotos } from '../../../api/photos'
 import { ai, changeModel, installDriver, loadAi, saveAi, type Ai } from '../../../api/search'
 import { power } from '../../../api/system'
 import { WHEN, whenAt, whenText } from '../../../components/TaskControls'
 import { SettingRow, SettingsPanel } from '../../../components/Settings'
 import { Select } from '../../../components/form'
 import { Dialog } from '../../../components/overlay'
-import { Button, Toggle } from '../../../components/ui'
+import { ICON } from '../../../components/icons'
+import { Button, IconButton, Toggle } from '../../../components/ui'
 import { cn } from '../../../lib/cn'
 import { confirm } from '../../../lib/confirm'
 import { useMinute, usePoll } from '../../../lib/hooks'
@@ -27,8 +28,8 @@ const NAMES: Record<string, string> = {
 }
 const FULL: Record<string, string> = { ...Object.fromEntries(MODELS.map((m) => [m.id, m.full])), antelopev2: 'InsightFace AntelopeV2', buffalo_l: 'InsightFace Buffalo_L' }
 const gb = (mb: number) => (mb < 1000 ? `${mb} MB` : `${+(mb / 1000).toFixed(1)} GB`)
-/** The model's own name, then what it does */
-const named = (id: string, text: string) => [FULL[id], text].filter(Boolean).join(' · ')
+/** What a model does, then its own name */
+const named = (id: string, text: string) => [text, FULL[id]].filter(Boolean).join(' · ')
 const best = (a: Ai) => MODELS.findLast((m) => a.memory >= m.need)!.id
 
 /** Recognize text and content in images for search; the Photos app uses it too, see internal/webapps/engine.go */
@@ -44,6 +45,10 @@ export function SmartLook() {
   const d = a?.driver
   const [asked, setAsked] = useState('') // the model a click is working on
   const face = a?.models.find((m) => m.id === a.face)
+  const [faces, setFaces] = useState<Perf['faces']>()
+  const asks = !!photos && !!face?.downloaded
+  usePoll(() => void (asks && loadPerf().then((p) => setFaces(p.faces), () => {})), 5000, asks)
+  const finds = asks && !!faces // the Photos app looks for faces, and can stop
   const fetching = face?.progress?.state === 'downloading' ? face.progress : null
   const spare = a?.models.filter((m) => m.downloaded && m.id !== a.model && m.id !== a.face) ?? []
   const quick = busy || !!d?.busy || !!fetching
@@ -82,7 +87,11 @@ export function SmartLook() {
     setAsked('')
   }
   const remove = async (id: string) => {
-    if (await confirm({ title: t`Delete ${NAMES[id]}?`, desc: t`Frees ${size(id)}. It can be downloaded again.`, confirmText: t`Delete`, danger: true })) void models(id, 'DELETE')
+    const desc =
+      photos && id === a?.face
+        ? t`Frees ${size(id)}. People already found are kept, but ${photos} stops looking for faces in new photos until you download it again.`
+        : t`Frees ${size(id)}. It can be downloaded again.`
+    if (await confirm({ title: t`Delete ${id === a?.face ? t`Face model` : NAMES[id]}?`, desc, confirmText: t`Delete`, danger: true })) void models(id, 'DELETE')
   }
   const faceState = () => {
     if (fetching) return t`Downloading model ${fetching.total ? Math.floor((fetching.done / fetching.total) * 100) : 0}%`
@@ -106,6 +115,11 @@ export function SmartLook() {
     if (!a.left) return t`${n(a.done)} photos and videos recognized`
     return [t`${n(a.left)} items left`, a.pace >= 1 && aboutText({ left: (a.left / a.pace) * 60 })].filter(Boolean).join(' · ')
   }
+  const faceWork = () => {
+    if (!a?.faces) return t`Paused`
+    return faces?.left ? t`${n(faces.left)} items left` : t`${n(faces?.done ?? 0)} photos and videos recognized`
+  }
+  const idle = !!a?.off && !(finds && a.faces)
   const card = d?.card === 'nvidia' ? 'NVIDIA' : 'Intel'
   const getDriver = async () => {
     if (d && (await confirm({ title: t`Download the ${card} graphics driver?`, desc: t`About ${gb(d.size)}. Once installed, recognition switches to the graphics card.`, confirmText: t`Download` })))
@@ -143,12 +157,17 @@ export function SmartLook() {
       </SettingRow>
       {a?.state === 'on' && (
         <>
-          <SettingRow title={t`Schedule`} desc={a.off ? t`Paused. Won't start automatically` : whenText(a.when)}>
+          {finds && (
+            <SettingRow title={t`Recognize faces`} desc={faceWork()}>
+              <Toggle on={a.faces} label={t`Recognize faces`} onChange={(on) => void saveAi({ faces: on })} />
+            </SettingRow>
+          )}
+          <SettingRow title={t`Schedule`} desc={idle ? t`Paused. Won't start automatically` : whenText(a.when)}>
             <Select
               size="sm"
               label={t`Schedule`}
               value={a.when}
-              onChange={(when) => void saveAi({ when, off: false })}
+              onChange={(when) => void saveAi(idle ? { when, off: false } : { when })}
               options={[...WHEN.map(({ id, name }) => ({ id, name })), ...(whenAt(a.when) ? [{ id: a.when, name: t`Custom` }] : [])]}
               className="w-32"
             />
@@ -178,7 +197,7 @@ export function SmartLook() {
               </Button>
             )}
           </SettingRow>
-          <SettingRow title={t`Model@ai`} desc={named(a.model, t`Larger models are more accurate but use more memory`)}>
+          <SettingRow title={t`Model@ai`} desc={`${named(a.model, t`Finds photos from a description`)} · ${t`Larger models are more accurate but use more memory`}`}>
             <Select
               size="sm"
               label={t`Model@ai`}
@@ -191,7 +210,10 @@ export function SmartLook() {
           {face && (
             <SettingRow title={t`Face model`} desc={named(face.id, faceState())}>
               {face.downloaded ? (
-                <span className="text-xs text-sub">{t`Downloaded@ai`}</span>
+                <span className="-mr-2 flex items-center gap-1 text-xs text-sub">
+                  {photos && a.faces ? t`In use` : t`Downloaded@ai`}
+                  <IconButton size="sm" label={t`Delete ${t`Face model`}`} d={ICON.trash} danger disabled={asked === face.id} onClick={() => void remove(face.id)} />
+                </span>
               ) : (
                 <Button size="sm" loading={!!fetching || asked === face.id} onClick={() => void models(face.id, 'POST')}>
                   {t`Download ${size(face.id)}`}

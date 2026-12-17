@@ -6,7 +6,7 @@ and no local directory is read: the AI service is often on another machine (a Ma
   GET  /health   version and available hardware acceleration
   GET  /models   supported tasks and models; for each model in the catalog, whether it is downloaded and the download progress
   POST /models/{id}/download  download a model in the background (automatically picks the reachable, faster of huggingface.co and hf-mirror.com)
-  DELETE /models/{id}  delete a downloaded model to free disk space (it is downloaded again when needed)
+  DELETE /models/{id}  delete a downloaded model to free disk space (it can be downloaded again)
   GET  /config   whether to use GPU or CPU (device: auto / gpu / cpu), which GPUs this machine has; CPU thread count, core count, memory
   PUT  /config   {"device": "cpu"} changes what computes; loaded models are unloaded and reloaded with the new setting next time;
                  {"threads": 2} sets the threads per model when computing on the CPU (0 is auto); loaded models are unloaded;
@@ -107,7 +107,7 @@ _slots = Slots()
 
 
 def missing(name: str) -> HTTPException:
-    return HTTPException(status_code=503, detail=f"Model {name} has not been downloaded yet; download it in the album Settings → AI service")
+    return HTTPException(status_code=503, detail=f"Model {name} has not been downloaded yet; download it in Settings → Smart recognition")
 
 
 def face_model(name: str) -> FaceModel:

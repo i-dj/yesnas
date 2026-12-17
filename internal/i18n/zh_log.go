@@ -66,6 +66,8 @@ func init() {
 		"Smart recognition now uses the processor":                              "智能识别改用处理器",
 		"Started installing smart recognition":                                  "开始安装智能识别",
 		"Changed the smart recognition model. Files will be recognized again":   "更换了智能识别模型，文件将重新识别",
+		"Turned off face recognition":                                           "关闭人脸识别",
+		"Turned on face recognition":                                            "打开人脸识别",
 		"Paused smart recognition":                                              "暂停智能识别",
 		"Resumed smart recognition":                                             "继续智能识别",
 		"Changed when smart recognition runs":                                   "修改智能识别的运行时间",

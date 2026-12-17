@@ -34,13 +34,14 @@ const (
 
 // prefs are the settings of the recognition service. Apps on this machine can use it too, see Engine.
 type prefs struct {
-	Model string `json:"model"`
-	Token string `json:"token"`
-	Off   bool   `json:"off"`  // pause recognition
-	When  string `json:"when"` // when to recognize: empty means any time, or night, idle
-	Port  uint16 `json:"port"` // port of the recognition service on this machine, 0 if not installed
-	Pkg   string `json:"pkg"`  // the ONNX Runtime installed, so a newly installed graphics driver can be put to use
-	Libs  string `json:"libs"` // the libraries installed, so ones a newer version needs are added after an update
+	Model   string `json:"model"`
+	Token   string `json:"token"`
+	Off     bool   `json:"off"`      // pause recognition
+	NoFaces bool   `json:"no_faces"` // apps don't look for faces
+	When    string `json:"when"`     // when to recognize: empty means any time, or night, idle
+	Port    uint16 `json:"port"`     // port of the recognition service on this machine, 0 if not installed
+	Pkg     string `json:"pkg"`      // the ONNX Runtime installed, so a newly installed graphics driver can be put to use
+	Libs    string `json:"libs"`     // the libraries installed, so ones a newer version needs are added after an update
 }
 
 // fetched is the download progress.
@@ -77,13 +78,24 @@ func (s *Service) port() uint16 {
 	return s.prefs().Port
 }
 
-// Engine is where other apps on this machine reach the recognition service, the search model in use and when pictures are recognized; empty when it isn't installed.
-func (s *Service) Engine() (url, token, model, when string) {
+// Engine is how other apps on this machine use the recognition service: where it is, the search model in use, when pictures are
+// recognized, and what is turned off.
+type Engine struct {
+	URL, Token, Model, When string
+	Off, NoFaces            bool
+}
+
+// Engine is empty when the service isn't installed. Without the face model there are no faces to look for, and apps go on with the rest.
+func (s *Service) Engine(ctx context.Context) Engine {
 	p := s.prefs()
 	if p.Token == "" || p.Model == "" || !s.installed() {
-		return "", "", "", ""
+		return Engine{}
 	}
-	return fmt.Sprintf("http://127.0.0.1:%d", p.Port), p.Token, p.Model, p.When
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	list, _ := s.models(ctx) // when it's too busy to answer, the choice alone counts
+	missing := slices.ContainsFunc(list, func(m model) bool { return m.ID == faces[p.Model] && !m.Downloaded })
+	return Engine{fmt.Sprintf("http://127.0.0.1:%d", p.Port), p.Token, p.Model, p.When, p.Off, p.NoFaces || missing}
 }
 
 func (s *Service) ask(ctx context.Context, method, path, kind string, body io.Reader, out any) error {
@@ -380,6 +392,7 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 		Model  string             `json:"model"`
 		Face   string             `json:"face"` // the face model that goes with it, for apps
 		Off    bool               `json:"off"`
+		Faces  bool               `json:"faces"` // apps look for faces
 		When   string             `json:"when"`
 		Hold   string             `json:"hold"` // why nothing is being recognized now
 		Models []model            `json:"models"`
@@ -388,7 +401,7 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 		Left   int                `json:"left"`
 		Pace   float64            `json:"pace"` // items a minute lately, 0 when not known
 		Files  int                `json:"files"`
-	}{State: "none", Model: p.Model, Face: faces[p.Model], Off: p.Off, When: p.When, Hold: s.hold(), Models: catalog, Memory: total()}
+	}{State: "none", Model: p.Model, Face: faces[p.Model], Off: p.Off, Faces: !p.NoFaces, When: p.When, Hold: s.hold(), Models: catalog, Memory: total()}
 	s.mu.Lock()
 	out.Setup = s.inst
 	s.mu.Unlock()
@@ -453,6 +466,7 @@ func (s *Service) setup(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		Model *string
 		Off   *bool
+		Faces *bool
 		When  *string
 		Start bool    // restart the recognition service
 		Use   *string // compute with the graphics card (gpu) or the processor (cpu)
@@ -493,6 +507,9 @@ func (s *Service) setup(w http.ResponseWriter, r *http.Request) {
 	}
 	if b.Off != nil {
 		p.Off = *b.Off
+	}
+	if b.Faces != nil {
+		p.NoFaces = !*b.Faces
 	}
 	if b.When != nil {
 		p.When = *b.When
@@ -548,6 +565,10 @@ func (s *Service) setup(w http.ResponseWriter, r *http.Request) {
 		s.note("Paused smart recognition")
 	case p.Off != old.Off:
 		s.note("Resumed smart recognition")
+	case p.NoFaces != old.NoFaces && p.NoFaces:
+		s.note("Turned off face recognition")
+	case p.NoFaces != old.NoFaces:
+		s.note("Turned on face recognition")
 	case p.When != old.When:
 		s.note("Changed when smart recognition runs")
 	case b.Start:

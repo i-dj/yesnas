@@ -168,9 +168,9 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 		return err
 	}
 	manager.Changed = finder.Changed
-	embedded.Engine = func() (webapps.Engine, bool) {
-		url, token, model, when := finder.Engine()
-		return webapps.Engine{URL: url, Token: token, Model: model, When: when}, url != ""
+	embedded.Engine = func(ctx context.Context) (webapps.Engine, bool) {
+		e := finder.Engine(ctx)
+		return webapps.Engine(e), e.URL != ""
 	}
 	finder.Switched = embedded.Follow
 	embedded.User = func(r *http.Request) (int64, bool) {

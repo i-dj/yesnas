@@ -16,8 +16,11 @@ import (
 )
 
 // Engine is YesNAS's recognition service on this machine. It listens on this machine only, so only apps that run here can use it.
-// When is when pictures are recognized, see tasks.Hold.
-type Engine struct{ URL, Token, Model, When string }
+// When is when pictures are recognized, see tasks.Hold. Off stops recognizing what is in them, NoFaces looking for faces.
+type Engine struct {
+	URL, Token, Model, When string
+	Off, NoFaces            bool
+}
 
 // tiers are the app's names for its sets of models, by the search model YesNAS uses
 var tiers = map[string]string{"chinese-clip-vit-b-16": "lite", "chinese-clip-vit-l-14": "balanced", "chinese-clip-vit-h-14": "quality"}
@@ -48,7 +51,7 @@ func (now schedule) follow(when string) schedule {
 // model and schedule chosen in YesNAS.
 // An app that was told to use another machine keeps doing so, and so does one that can't reach the service.
 func (s *Service) link(ctx context.Context, app App, user string) error {
-	e, ok := s.Engine()
+	e, ok := s.Engine(ctx)
 	if !ok {
 		return nil
 	}
@@ -102,12 +105,30 @@ func (s *Service) link(ctx context.Context, app App, user string) error {
 		}
 		slog.Info("the app now uses the recognition service", "app", app.ID)
 	}
-	var perf struct{ Settings schedule }
+	var perf struct {
+		Settings struct {
+			schedule
+			// missing in an app that can't turn them off
+			LookOff  *bool `json:"look_off"`
+			FacesOff *bool `json:"faces_off"`
+		}
+	}
 	if err := send(http.MethodGet, "perf", nil, &perf); err != nil {
 		return nil // an older app, whose schedule can't be changed from here
 	}
-	if want := perf.Settings.follow(e.When); want != perf.Settings {
-		return send(http.MethodPut, "perf", want, nil)
+	set := perf.Settings
+	change := map[string]any{}
+	if want := set.follow(e.When); want != set.schedule {
+		change["schedule"], change["night_start"], change["night_end"] = want.Schedule, want.Start, want.End
+	}
+	if set.LookOff != nil && *set.LookOff != e.Off {
+		change["look_off"] = e.Off
+	}
+	if set.FacesOff != nil && *set.FacesOff != e.NoFaces {
+		change["faces_off"] = e.NoFaces
+	}
+	if len(change) > 0 {
+		return send(http.MethodPut, "perf", change, nil)
 	}
 	return nil
 }
@@ -144,9 +165,6 @@ func (s *Service) Run(ctx context.Context) error {
 
 func (s *Service) linkAll(ctx context.Context) {
 	if s.Engine == nil || s.Admins == nil {
-		return
-	}
-	if _, ok := s.Engine(); !ok {
 		return
 	}
 	app, ok := s.app("photos")

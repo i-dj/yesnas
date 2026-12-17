@@ -113,7 +113,7 @@ func TestManage(t *testing.T) {
 }
 
 func TestLink(t *testing.T) {
-	e := Engine{"http://127.0.0.1:39003", "engine-token", "chinese-clip-vit-l-14", "idle"}
+	e := Engine{URL: "http://127.0.0.1:39003", Token: "engine-token", Model: "chinese-clip-vit-l-14", When: "idle"}
 	push := []string{"POST ai/test", `PUT ai/tier {"tier":"balanced"}`, "PUT ai/endpoint"}
 	for name, c := range map[string]struct {
 		status string
@@ -163,7 +163,7 @@ func TestLink(t *testing.T) {
 			}
 		}))
 		s := &Service{
-			Engine: func() (Engine, bool) { return e, true },
+			Engine: func(context.Context) (Engine, bool) { return e, true },
 			Admins: func(context.Context) []string { return []string{"other", "root"} },
 		}
 		s.set([]App{{ID: "photos", Upstream: app.URL, ImportToken: token}})
@@ -173,7 +173,7 @@ func TestLink(t *testing.T) {
 		}
 		// nothing to hand over
 		got = nil
-		s.Engine = func() (Engine, bool) { return Engine{}, false }
+		s.Engine = func(context.Context) (Engine, bool) { return Engine{}, false }
 		if s.linkAll(t.Context()); got != nil {
 			t.Error(name, got)
 		}
@@ -191,24 +191,32 @@ func TestFollow(t *testing.T) {
 			t.Error(when, got)
 		}
 	}
-	// only what differs is sent
+	// only what differs is sent, and only what the app knows
 	var got []string
+	settings := `"schedule":"idle","night_start":1,"night_end":7`
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		if r.Method != http.MethodGet {
 			got = append(got, r.URL.Path+" "+string(b))
 		}
 		if r.URL.Path == "/api/perf" {
-			_, _ = w.Write([]byte(`{"settings":{"schedule":"idle","night_start":1,"night_end":7}}`))
+			_, _ = w.Write([]byte(`{"settings":{` + settings + `}}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"endpoint":{"mode":"remote","remote_url":"http://127.0.0.1:1","has_token":true},"tier":"lite"}`))
 	}))
 	defer app.Close()
-	s := &Service{Engine: func() (Engine, bool) {
-		return Engine{"http://127.0.0.1:1", "x", "chinese-clip-vit-b-16", "night"}, true
-	}}
-	if err := s.link(t.Context(), App{ID: "photos", Upstream: app.URL, ImportToken: token}, "root"); err != nil || !slices.Equal(got, []string{`/api/perf {"schedule":"night","night_start":23,"night_end":7}`}) {
-		t.Error(got, err)
+	e := Engine{URL: "http://127.0.0.1:1", Token: "x", Model: "chinese-clip-vit-b-16", When: "night", NoFaces: true}
+	s := &Service{Engine: func(context.Context) (Engine, bool) { return e, true }}
+	for _, c := range []struct{ more, when, want string }{
+		{"", "night", `/api/perf {"night_end":7,"night_start":23,"schedule":"night"}`},
+		{`,"look_off":false,"faces_off":false`, "idle", `/api/perf {"faces_off":true}`},
+		{`,"look_off":true,"faces_off":true`, "idle", `/api/perf {"look_off":false}`},
+		{`,"look_off":false,"faces_off":true`, "idle", ""},
+	} {
+		got, settings, e.When = nil, `"schedule":"idle","night_start":1,"night_end":7`+c.more, c.when
+		if err := s.link(t.Context(), App{ID: "photos", Upstream: app.URL, ImportToken: token}, "root"); err != nil || strings.Join(got, "\n") != c.want {
+			t.Error(c, got, err)
+		}
 	}
 }

@@ -30,7 +30,7 @@ func TestModels(t *testing.T) {
 	}{
 		{"POST", "antelopev2", 200},
 		{"DELETE", "buffalo_l", 200},
-		{"DELETE", "antelopev2", 409}, // goes with the model in use
+		{"DELETE", "antelopev2", 200}, // only apps use it
 		{"DELETE", "chinese-clip-vit-l-14", 409},
 		{"POST", "else", 400},
 		{"DELETE", "..%2Fconfig", 400},
@@ -41,7 +41,7 @@ func TestModels(t *testing.T) {
 			t.Error(c.method, c.id, w.Code, w.Body)
 		}
 	}
-	if want := []string{"POST /models/antelopev2/download", "DELETE /models/buffalo_l"}; !slices.Equal(got, want) {
+	if want := []string{"POST /models/antelopev2/download", "DELETE /models/buffalo_l", "DELETE /models/antelopev2"}; !slices.Equal(got, want) {
 		t.Error(got)
 	}
 	for _, m := range catalog {
