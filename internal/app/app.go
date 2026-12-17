@@ -172,7 +172,7 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 		e := finder.Engine(ctx)
 		return webapps.Engine(e), e.URL != ""
 	}
-	finder.Switched = embedded.Follow
+	finder.Switched, finder.FaceWork = embedded.Follow, embedded.Faces
 	embedded.User = func(r *http.Request) (int64, bool) {
 		id, _, _ := login.CookieUser(r)
 		return id, login.Guarded()

@@ -116,6 +116,7 @@ func init() {
 		"Couldn't start the recognition service: %s":         "启动识别服务失败：%s",
 		"Download recognition model":                         "下载识别模型",
 		"%.1f GB total":                                      "共 %.1f GB",
+		"Recognize faces":                                    "识别人脸",
 		"Recognize photos and videos":                        "识别图片和视频",
 		"The storage isn't responding. Try again later.":     "存储没有响应，请稍后再试",
 		"%s items left":                                      "剩余 %s 项",

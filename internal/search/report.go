@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"yesnas/internal/host"
 	"yesnas/internal/i18n"
 	"yesnas/internal/tasks"
 )
@@ -22,6 +23,7 @@ func (s *Service) report(ctx context.Context) {
 	var from time.Time // speed is calculated from when it started and how much was left
 	var first int
 	var recent []count // what was left over the last few minutes
+	var look faceWork
 	for {
 		select {
 		case <-ctx.Done():
@@ -76,13 +78,48 @@ func (s *Service) report(ctx context.Context) {
 			}
 			running = append(running, tasks.Progress{Key: "look", Name: "Recognize photos and videos", Detail: detail, Pct: float64(done) / float64(done+left) * 100, Left: wait, Ref: "look", Paused: hold != "", Wait: hold, Off: p.Off, When: p.When})
 		}
+		ready := slices.ContainsFunc(list, func(m model) bool { return m.ID == faces[p.Model] && m.Downloaded })
+		if look.read(ctx, s.FaceWork); ready && look.on {
+			running = append(running, look.progress(tasks.Hold(p.NoFaces, p.When, host.Zone(), time.Now(), s.tasks.Idle()), p))
+		}
 		s.tasks.Track(source, running, func(key string, _ int64) error {
-			if key == "model" && fetched || key == "look" && left == 0 {
+			if key == "model" && fetched || key == "look" && left == 0 || key == "faces" && look.ok && look.left == 0 {
 				return nil
 			}
 			return tasks.ErrGone // the service stopped; listed again when it runs again
 		})
 	}
+}
+
+// faceWork is how far the Photos app got looking for faces. It does that by itself, with the model here.
+type faceWork struct {
+	done, left int
+	pace       float64
+	ok, on     bool // known; enough to list
+	at         time.Time
+}
+
+// read asks the app. One that doesn't answer for a moment is busy or restarting, so what it said last stands for a minute.
+func (f *faceWork) read(ctx context.Context, ask func(context.Context) (int, int, float64, bool)) {
+	if ask == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if done, left, pace, ok := ask(ctx); ok {
+		*f = faceWork{done, left, pace, true, left > 0 && (f.on || left >= many), time.Now()}
+	} else if time.Since(f.at) > time.Minute {
+		*f = faceWork{}
+	}
+}
+
+func (f *faceWork) progress(hold string, p prefs) tasks.Progress {
+	t := tasks.Progress{Key: "faces", Name: "Recognize faces", Detail: fmt.Sprintf("%s items left", i18n.Thousands(f.left)), Ref: "faces",
+		Pct: float64(f.done) / float64(f.done+f.left) * 100, Left: -1, Paused: hold != "", Wait: hold, Off: p.NoFaces, When: p.When}
+	if f.pace >= 1 && hold == "" {
+		t.Left = int64(float64(f.left) / f.pace * 60)
+	}
+	return t
 }
 
 // count is how many items were left at one moment.

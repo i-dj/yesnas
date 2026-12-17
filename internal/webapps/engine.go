@@ -150,6 +150,32 @@ func (s *Service) Follow() {
 	}
 }
 
+// Faces is how far the Photos app got looking for faces: done, left, and how many a minute lately. ok is false when it can't say,
+// or can't stop looking.
+func (s *Service) Faces(ctx context.Context) (done, left int, pace float64, ok bool) {
+	app, found := s.app("photos")
+	if !found || app.ImportToken == "" || s.Admins == nil {
+		return 0, 0, 0, false
+	}
+	for _, name := range s.Admins(ctx) {
+		b, err := ask(ctx, app, name, http.MethodGet, "perf", nil)
+		if e := (appError{}); errors.As(err, &e) && (e.code == http.StatusUnauthorized || e.code == http.StatusForbidden) {
+			continue // not a user of the app: try the next one
+		}
+		var perf struct {
+			Faces *struct {
+				Done, Left int
+				Pace       float64
+			}
+		}
+		if err != nil || json.Unmarshal(b, &perf) != nil || perf.Faces == nil {
+			return 0, 0, 0, false
+		}
+		return perf.Faces.Done, perf.Faces.Left, perf.Faces.Pace, true
+	}
+	return 0, 0, 0, false
+}
+
 // Run keeps the apps connected to the recognition service (its address and token change when it is installed again) and on its settings.
 func (s *Service) Run(ctx context.Context) error {
 	for wait := 10 * time.Second; ; wait = time.Minute {

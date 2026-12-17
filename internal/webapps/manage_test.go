@@ -220,3 +220,25 @@ func TestFollow(t *testing.T) {
 		}
 	}
 }
+
+func TestFaces(t *testing.T) {
+	reply := `{"settings":{},"faces":{"done":7,"left":3,"pace":1.5}}`
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-On-Behalf-Of") != "root" {
+			w.WriteHeader(401)
+			return
+		}
+		_, _ = w.Write([]byte(reply))
+	}))
+	defer app.Close()
+	s := &Service{Admins: func(context.Context) []string { return []string{"other", "root"} }}
+	s.set([]App{{ID: "photos", Upstream: app.URL, ImportToken: token}})
+	if done, left, pace, ok := s.Faces(t.Context()); done != 7 || left != 3 || pace != 1.5 || !ok {
+		t.Error(done, left, pace, ok)
+	}
+	for _, reply = range []string{`{"settings":{}}`, `{"faces":null}`, `no`} { // an app that can't stop looking
+		if _, _, _, ok := s.Faces(t.Context()); ok {
+			t.Error(reply)
+		}
+	}
+}

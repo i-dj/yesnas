@@ -67,6 +67,8 @@ type Service struct {
 		Record(level events.Level, source, msg string)
 	}
 	Switched func() // called after the recognition settings were changed
+	// FaceWork is how far the Photos app got looking for faces; ok is false when it can't say
+	FaceWork func(ctx context.Context) (done, left int, pace float64, ok bool)
 	db       *sql.DB
 	store    *settings.Store
 	files    Files

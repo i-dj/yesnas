@@ -344,7 +344,7 @@ function TaskRows() {
       <Fragment key={task.id}>
       {i > 0 && <Rule />}
       <div className="flex gap-3 px-4 py-3">
-        <Icon d={TASK_ICON[task.source] ?? ICON.gear} size={19} stroke={1.5} className="mt-1.5 shrink-0 text-sub" />
+        <Icon d={task.ref === 'faces' ? ICON.user : (TASK_ICON[task.source] ?? ICON.gear)} size={19} stroke={1.5} className="mt-1.5 shrink-0 text-sub" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1">

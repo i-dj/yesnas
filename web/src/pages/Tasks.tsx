@@ -15,7 +15,7 @@ import { Icon } from '../components/Icon'
 import { ICON } from '../components/icons'
 import { Sheet } from '../components/overlay'
 import { pctText, TaskBar } from '../components/TaskBar'
-import { pausedText, TaskPause, TaskWhen } from '../components/TaskControls'
+import { isLook, pausedText, TaskPause, TaskWhen } from '../components/TaskControls'
 import { Button, Callout, Dot, EmptyState, IconButton, KeyValues, PageHead } from '../components/ui'
 import { appById } from '../lib/apps'
 import { SystemTabs } from '../components/SystemTabs'
@@ -284,7 +284,7 @@ const fixed = (task: Task) =>
 
 /** Running task: progress and pause, the same for every task */
 function Going({ task: t }: { task: Task }) {
-  const look = t.ref === 'look'
+  const look = isLook(t)
   return (
     <div className="px-6 py-6">
       {/* Errors always go at the top */}

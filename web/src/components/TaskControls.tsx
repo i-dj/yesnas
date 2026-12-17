@@ -72,16 +72,20 @@ export const pausedText = (task: Task, up: Record<string, Uploading>) => {
   return u?.off ? t`Paused` : u?.wait || (task.paused ? task.wait || t`Paused` : '')
 }
 
+/** Image recognition, by YesNAS or by the Photos app looking for faces: paused in the recognition settings */
+export const isLook = (t: Task) => t.ref === 'look' || t.ref === 'faces'
+
 /** Current settings of a pausable task; null when it can't be paused, or not by this user: recognition is for admins */
 function useControl(t: Task) {
   const u = useStore(uploading)[t.ref ?? ''] // None: this page isn't the one uploading
   const admin = useCan()('admin')
-  const look = t.ref === 'look'
+  const look = isLook(t)
   const { app } = t
   if (app && t.state === 'run') return { off: !!t.paused, when: '' as When, save: (to: { off?: boolean; when?: When }) => orderUpload(app, to.off ? 'pause' : 'resume') }
   if (t.state !== 'run' || !(look ? admin : t.can || u)) return null
   const save = (to: { off?: boolean; when?: When }) => {
-    if (look) void saveAi(to)
+    if (t.ref === 'faces') void saveAi({ when: to.when, faces: to.off === undefined ? undefined : !to.off })
+    else if (look) void saveAi(to)
     else if (u) setUpload(t.ref!, to)
     else void attempt(request(`/api/v1/tasks/${t.id}`, 'POST', to))
   }
