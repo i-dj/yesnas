@@ -62,9 +62,13 @@ export function ResourceMonitor() {
   usePoll(() => loadMetrics(range), range === 'live' ? 0 : 60_000, range)
   // The big number is always the current value; the chart shows the trend for the selected range
   const m = live.at(-1)
-  const show = (p: Panel, key: Series<Sample>['key']) => (m ? p.format(m[key] ?? 0) : '—')
+  const show = (p: Panel, key: Series<Sample>['key']) => (m ? p.format(key === 'gpu' ? recent(live, key) : (m[key] ?? 0)) : '—')
   // Orange when heavily used, red when nearly full: judged by the average of the last 5 seconds
-  const tone = (p: Panel) => (p.label === 'CPU' ? heat(recent(live, 'cpu'), HEAT.cpu) : p.label === t`Memory` && memTotal ? heat((recent(live, 'mem') / memTotal) * 100, HEAT.mem) : '')
+  const tone = (p: Panel) => {
+    if (p.label === 'CPU') return heat(recent(live, 'cpu'), HEAT.cpu)
+    if (p.label === 'GPU') return heat(recent(live, 'gpu'), HEAT.gpu)
+    return p.label === t`Memory` && memTotal ? heat((recent(live, 'mem') / memTotal) * 100, HEAT.mem) : ''
+  }
   const tempTone = heat(cpuTemp(live), HEAT.temp)
   // Only where the graphics processor can tell how busy it is; minutes recorded without it are left out of its curve
   const gpu = m?.gpu !== undefined

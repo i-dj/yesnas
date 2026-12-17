@@ -58,6 +58,7 @@ function Monitor({ onClose }: { onClose: () => void }) {
   const total = useStore(host)?.memTotal
   const now = live.at(-1)
   const temp = cpuTemp(live)
+  const gpu = recent(live, 'gpu')
   const mem = now && total ? (now.mem / total) * 100 : 0
   return (
     <>
@@ -65,7 +66,7 @@ function Monitor({ onClose }: { onClose: () => void }) {
       <div className="flex justify-around px-4 pb-2.5">
         <Gauge label="CPU" pct={now?.cpu} tone={heat(recent(live, 'cpu'), HEAT.cpu)} note={temp ? `${temp}°C` : ''} noteTone={heat(temp, HEAT.temp)} />
         <Gauge label={t`Memory`} pct={now && total ? mem : undefined} tone={total ? heat((recent(live, 'mem') / total) * 100, HEAT.mem) : ''} note={now && total ? `${now.mem.toFixed(1)} / ${Math.round(total)} GB` : ''} />
-        {now?.gpu !== undefined && <Gauge label="GPU" pct={now.gpu} />}
+        {now?.gpu !== undefined && <Gauge label="GPU" pct={gpu} tone={heat(gpu, HEAT.gpu)} />}
       </div>
       <Trend
         label={t`Network`}

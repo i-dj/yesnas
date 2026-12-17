@@ -159,12 +159,12 @@ export const cpuTemp = (live: Sample[]) => {
   return t.length ? Math.round(t.reduce((a, b) => a + b, 0) / t.length) : 0
 }
 
-/** Average of the last 5 seconds, used to pick the color so it doesn't flicker */
-export const recent = (live: Sample[], key: 'cpu' | 'mem') => {
-  const v = live.slice(-5).map((s) => s[key])
+/** Average of the last 5 seconds, used to pick the color so it doesn't flicker. For the GPU it is also the figure shown: that jumps between 0 and 100 */
+export const recent = (live: Sample[], key: 'cpu' | 'mem' | 'gpu') => {
+  const v = live.slice(-5).map((s) => s[key] ?? 0)
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0
 }
 
-/** Value at which the color changes: [orange, red]; CPU and memory are percentages, temperature is in ℃ */
-export const HEAT = { cpu: [80, 95], mem: [80, 95], temp: [85, 95] } as const
+/** Value at which the color changes: [orange, red]; CPU, GPU and memory are percentages, temperature is in ℃ */
+export const HEAT = { cpu: [80, 95], gpu: [80, 95], mem: [80, 95], temp: [85, 95] } as const
 export const heat = (v: number, [warn, bad]: readonly [number, number]) => (v >= bad ? 'text-red-300' : v >= warn ? 'text-orange-300' : '')
