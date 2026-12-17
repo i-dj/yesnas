@@ -20,6 +20,7 @@ import (
 	"yesnas/internal/auth"
 	"yesnas/internal/files"
 	"yesnas/internal/httpx"
+	"yesnas/internal/i18n"
 )
 
 // source is the feature these tasks are listed under
@@ -187,7 +188,7 @@ func (s *Service) copyIn(ctx context.Context, to sender, dir folder, step func(p
 			if now := time.Now(); now.Sub(last) >= time.Second {
 				last = now
 				pct = min(99, float64(past+sent)/float64(total)*100)
-				step(pct, fmt.Sprintf("%d / %d files", i, len(list)))
+				step(pct, fmt.Sprintf("%s / %s files", i18n.Thousands(i), i18n.Thousands(len(list))))
 			}
 		}
 		show(0)

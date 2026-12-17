@@ -1,6 +1,6 @@
 import { memo, useId, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { cn } from '../lib/cn'
-import { hm } from '../lib/format'
+import { dur, hm } from '../lib/format'
 import { t } from '../lib/i18n'
 
 export type Series<T> = { key: keyof T & string; label: string; color: string }
@@ -14,8 +14,6 @@ function niceMax(v: number) {
 
 /** How long ago: seconds → minutes → hours */
 const ago = (s: number) => (s <= 0 ? t`Now` : s <= 60 ? t`${s} sec ago` : s < 3600 ? t`${Math.round(s / 60)} min ago` : t`${Math.round(s / 3600)} hr ago`)
-/** A duration: seconds → minutes → hours */
-const span = (s: number) => (s <= 60 ? t`${s} seconds` : s < 3600 ? t`${Math.round(s / 60)} minutes` : t`${Math.round(s / 3600)} hours`)
 
 /**
  * Live area chart: single y axis, muted grid, 2px line, hover crosshair + tooltip.
@@ -83,7 +81,7 @@ function Chart<T extends { t: number }>({
         <div
           role="img"
           tabIndex={0}
-          aria-label={t`${label}, last ${span(n * step)}, now ${series.map((s) => `${s.label} ${format(val(last, s.key))} ${unit}`).join(t`, @clause`)}. Use the left and right arrow keys to see earlier values`}
+          aria-label={t`${label}, last ${dur(n * step * 1000)}, now ${series.map((s) => `${s.label} ${format(val(last, s.key))} ${unit}`).join(t`, @clause`)}. Use the left and right arrow keys to see earlier values`}
           className="relative h-full rounded-sm outline-offset-4"
           onPointerMove={onMove}
           onPointerLeave={() => setHover(null)}

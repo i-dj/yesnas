@@ -28,7 +28,7 @@ import { usePoll } from '../../lib/hooks'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { confirm } from '../../lib/confirm'
-import { ago, bytes, DAY, disk, dur, hm, mdhm, MIN, rate, ymdhm } from '../../lib/format'
+import { ago, bytes, DAY, disk, dur, hm, mdhm, rate, ymdhm } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { BackupDialog } from './BackupDialog'
 import { Panel } from './Panel'
@@ -342,7 +342,6 @@ function Figures({ job: j, now }: { job: BackupJob; now: Now }) {
   )
 }
 
-const took = (ms: number) => (ms < MIN ? t`${Math.max(1, Math.round(ms / 1000))} seconds` : dur(ms))
 
 /** Merge consecutive runs with no new content into one row; notes come from the server in English */
 const QUIET = 'No new content'
@@ -397,7 +396,7 @@ function Runs({ runs, many }: { runs: BackupRun[]; many: boolean }) {
                   {times > 1 && t` ×${times}`}
                   {many && <span className="ml-2 text-mute">{r.name}</span>}
                 </span>
-                <span className="text-xs text-mute">{times > 1 ? '' : took(r.took)}</span>
+                <span className="text-xs text-mute">{times > 1 ? '' : dur(r.took)}</span>
                 <span className="text-right text-xs whitespace-nowrap text-sub">{ago(r.time)}</span>
               </div>
               {rest.length > 0 && <p className="text-xs leading-5 break-words text-mute">{rest.map(noteText).join(t`, @clause`)}</p>}

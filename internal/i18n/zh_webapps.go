@@ -12,7 +12,7 @@ func init() {
 		"This app can't import from the NAS yet":                           "这个应用还不能从 NAS 导入",
 		"This folder is already being imported":                            "这个文件夹正在导入",
 		"Import %s into %s":                                                "将“%s”导入 %s",
-		"%d / %d files":                                                    "%d / %d 个文件",
+		"%s / %s files":                                                    "%s / %s 个文件",
 		"Waiting for another import to finish":                             "等待其他导入完成",
 		"%d imported":                                                      "已导入 %d 个",
 		"%d already in the library":                                        "%d 个已在图库中",

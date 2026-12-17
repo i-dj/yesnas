@@ -82,7 +82,7 @@ export function PoolPage({ pool: p, pools, disks, items, onSpare, onReplace }: {
               <span className={cn('flex items-center gap-1.5 text-[13px] font-normal', TONE_TEXT[health.tone])}>
                 <Dot tone={health.tone} />
                 {health.text}
-                {p.action && !p.doing && leftText(p) && <span className="tabular-nums">{t`· ${leftText(p)} left`}</span>}
+                {p.action && !p.doing && leftText(p) && <span className="tabular-nums">{`· ${leftText(p)}`}</span>}
               </span>
             </h1>
             <p className="mt-1 text-[13px] text-sub">{meta}</p>
@@ -119,8 +119,7 @@ export function PoolPage({ pool: p, pools, disks, items, onSpare, onReplace }: {
         {p.action && p.why && (
           <p className="mt-2 text-xs text-sub">
             {p.why}
-            {p.doing && leftText(p) && t`, ${leftText(p)} left`}
-            {t`.`}
+            {p.doing && leftText(p) ? ` · ${leftText(p)}` : t`.`}
           </p>
         )}
       </div>

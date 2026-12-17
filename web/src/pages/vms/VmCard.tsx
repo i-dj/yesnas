@@ -6,11 +6,11 @@ import { ICON } from '../../components/icons'
 import { Menu } from '../../components/overlay'
 import { Bar, Dot, IconButton } from '../../components/ui'
 import { cn } from '../../lib/cn'
-import { disk as size, mem } from '../../lib/format'
+import { disk as size, dur, mem } from '../../lib/format'
 import { usePoll } from '../../lib/hooks'
 import { t } from '../../lib/i18n'
 import { useStore } from '../../lib/store'
-import { allIps, busy, CLEAR, consoleOf, gb, inCorner, ipLabel, isText, LIGHTS, OS_GLYPH, preparing, SCREEN_BG, restart, start, startText, STATE, stop, uptime, vmMenu, WALL } from './actions'
+import { allIps, busy, CLEAR, consoleOf, gb, inCorner, ipLabel, isText, LIGHTS, OS_GLYPH, preparing, SCREEN_BG, restart, start, startText, STATE, stop, vmMenu, WALL } from './actions'
 
 /** Window floating on the wallpaper: the live screen while running, replaced every 10 seconds; a text interface is enlarged until readable, a graphical desktop fills to the edges, like the console */
 function Screen({ vm: v, large, onClick }: { vm: Vm; large?: boolean; onClick: () => void }) {
@@ -180,7 +180,7 @@ export function VmCard({ vm: v, onOpen, onConsole }: { vm: Vm; onOpen: () => voi
             </span>
           </p>
           <dl className="mt-3 flex flex-wrap gap-x-7 gap-y-1">
-            <Fact label={t`Uptime`}>{on && v.startedAt ? uptime(Date.now() - v.startedAt) : '—'}</Fact>
+            <Fact label={t`Uptime`}>{on && v.startedAt ? dur(Date.now() - v.startedAt) : '—'}</Fact>
             <Fact label={ipLabel(v)}>{on ? allIps(v) : '—'}</Fact>
           </dl>
           <div className="mt-auto grid grid-cols-3 gap-5 pt-4 @2xl:gap-6 @4xl:gap-8">

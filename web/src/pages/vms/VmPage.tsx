@@ -11,11 +11,11 @@ import { Button, DialogActions, IconButton, Toggle } from '../../components/ui'
 import { cn } from '../../lib/cn'
 import { C1, C2 } from '../../lib/colors'
 import { confirm } from '../../lib/confirm'
-import { ago, disk as size, mem, rate } from '../../lib/format'
+import { ago, disk as size, dur, mem, rate } from '../../lib/format'
 import { usePoll } from '../../lib/hooks'
 import { t } from '../../lib/i18n'
 import { useStore } from '../../lib/store'
-import { allIps, ipLabel, NET, NET_HINT, preparing, ramOptions, restart, SETTLED, snapshot, STATE, stop, uptime, vmMenu } from './actions'
+import { allIps, ipLabel, NET, NET_HINT, preparing, ramOptions, restart, SETTLED, snapshot, STATE, stop, vmMenu } from './actions'
 import { Group, Item } from './Group'
 import { Hardware as HardwareList, IpDialog, type IpTarget } from './Hardware'
 import { Figure, Stage, StateDot } from './VmCard'
@@ -142,7 +142,7 @@ export function VmPage({ vm: v, onConsole }: { vm: Vm; onConsole: () => void }) 
   usePoll(() => loadUsage(v.id).then(setUsage, () => {}), on ? 3000 : 0)
   if (!on && usage) setUsage(null)
   const locked = !SETTLED.includes(v.state)
-  const up = on && v.startedAt ? t`Running for ${uptime(Date.now() - v.startedAt)}` : ''
+  const up = on && v.startedAt ? t`Running for ${dur(Date.now() - v.startedAt)}` : ''
   const shownIp = on ? allIps(v) || t`Getting IP…` : (v.net === 'lan' && v.fixed) || '—'
   return (
     <main className="page pb-10">

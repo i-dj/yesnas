@@ -6,7 +6,5 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** lib: time formats, network validation, global search menus, time zones and so on */
 export default {
   '{0}/{1}': (m: number, d: number) => `${MONTHS[m - 1]} ${d}`,
-  '{0} minutes': (n: number) => plural(n, 'minute', 'minutes'),
-  '{0} hours': (n: number) => plural(n, 'hour', 'hours'),
   '{0} days': (n: number) => plural(n, 'day', 'days'),
 } satisfies Dict

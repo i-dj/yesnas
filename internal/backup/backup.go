@@ -651,11 +651,11 @@ func took(ms int64) string {
 	d := time.Duration(ms) * time.Millisecond
 	switch {
 	case d < time.Minute:
-		return fmt.Sprintf("Took %d s", max(1, int(d.Seconds())))
+		return fmt.Sprintf("Took %ds", max(1, int(d.Seconds())))
 	case d < time.Hour:
-		return fmt.Sprintf("Took %d min %d s", int(d.Minutes()), int(d.Seconds())%60)
+		return fmt.Sprintf("Took %dm %ds", int(d.Minutes()), int(d.Seconds())%60)
 	}
-	return fmt.Sprintf("Took %d h %d min", int(d.Hours()), int(d.Minutes())%60)
+	return fmt.Sprintf("Took %dh %dm", int(d.Hours()), int(d.Minutes())%60)
 }
 
 // record notes one execution; it always swaps in a new slice, so what was published is unaffected.

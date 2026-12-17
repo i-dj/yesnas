@@ -2,7 +2,7 @@ import { vmCall, type Vm, type VmInfo, type VmState } from '../../api/vms'
 import { ICON } from '../../components/icons'
 import { type MenuItem } from '../../components/overlay'
 import { confirm } from '../../lib/confirm'
-import { DAY, disk as size, dur, HOUR } from '../../lib/format'
+import { disk as size } from '../../lib/format'
 import { createStore } from '../../lib/store'
 import { t } from '../../lib/i18n'
 import { toast } from '../../lib/toast'
@@ -20,8 +20,6 @@ export const STATE: Record<VmState, { label: string; tone: 'ok' | 'muted' | 'inf
   stopping: { label: t`Shutting down`, tone: 'info' },
 }
 export const busy = (s: VmState) => s === 'starting' || s === 'stopping' || s === 'preparing'
-/** Once over a day, add hours: 1 day 4 hours */
-export const uptime = (ms: number) => (ms >= DAY && ms % DAY >= HOUR ? t`${dur(ms - (ms % DAY))} ${Math.floor((ms % DAY) / HOUR)} hours` : dur(ms))
 export const gb = (mb: number) => `${+(mb / 1024).toFixed(1)} GB`
 /** In the shared network QEMU fixes this address for the VM, valid only inside the VM */
 export const vmIp = (v: Vm) => v.ip || (v.net === 'nat' ? '10.0.2.15' : '—')

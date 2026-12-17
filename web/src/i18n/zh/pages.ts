@@ -74,7 +74,6 @@ export default {
   'Recent tasks': '最近的任务',
   'No tasks yet': '还没有任务',
   'Took {0}': '用时 {0}',
-  '{0} left': '剩 {0}',
   Info: '信息',
   Success: '成功',
   Warning: '警告',

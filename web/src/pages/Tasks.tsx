@@ -41,10 +41,6 @@ const VIEW = {
   done: { name: t`Completed`, state: t`Duration`, time: t`Finished`, empty: t`No completed tasks` },
   fail: { name: t`Failed`, state: t`Duration`, time: t`Failed@time`, empty: t`No failed tasks` },
 }
-const left = (task: Task) => {
-  const s = leftText(task)
-  return !s || task.left < 60 ? s : t`${s} left`
-}
 const removeLabel = (name: string) => t`Delete record: ${name}`
 const speed = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB/s` : `${Math.round(n / 1e6)} MB/s`)
 
@@ -135,7 +131,7 @@ export function Tasks() {
       width: '112px',
       show: 'sm',
       align: 'right',
-      cell: (t) => <span className="text-[13px] whitespace-nowrap text-sub tabular-nums">{t.end ? ago(t.end) : left(t) || '—'}</span>,
+      cell: (t) => <span className="text-[13px] whitespace-nowrap text-sub tabular-nums">{t.end ? ago(t.end) : leftText(t) || '—'}</span>,
     },
     {
       key: 'act',
@@ -316,7 +312,7 @@ function Going({ task: t }: { task: Task }) {
         <span className="min-w-0 break-words">
           <Tidy text={t.detail} />
         </span>
-        <span className="shrink-0">{left(t)}</span>
+        <span className="shrink-0">{leftText(t)}</span>
       </div>
       {t.app ? (
         <AppUploadActions app={t.app} />

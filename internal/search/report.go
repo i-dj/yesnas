@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"yesnas/internal/i18n"
 	"yesnas/internal/tasks"
 )
 
@@ -69,9 +70,9 @@ func (s *Service) report(ctx context.Context) {
 			if n := first - left; hold == "" && n >= 5 {
 				wait = int64(time.Since(from).Seconds() / float64(n) * float64(left))
 			}
-			detail := fmt.Sprintf("%d recognized, %d left", done, left)
+			detail := fmt.Sprintf("%s items left", i18n.Thousands(left))
 			if v := pace(recent); v >= 1 && hold == "" {
-				detail, wait = fmt.Sprintf("%d left, %.0f a minute", left, v), int64(float64(left)/v*60)
+				wait = int64(float64(left) / v * 60)
 			}
 			running = append(running, tasks.Progress{Key: "look", Name: "Recognize photos and videos", Detail: detail, Pct: float64(done) / float64(done+left) * 100, Left: wait, Ref: "look", Paused: hold != "", Wait: hold, Off: p.Off, When: p.When})
 		}

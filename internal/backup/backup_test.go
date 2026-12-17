@@ -295,7 +295,7 @@ func TestSummary(t *testing.T) {
 	start := time.Date(2026, 12, 13, 14, 3, 0, 0, sys.Now().Location()).UnixMilli()
 	r := Run{Time: start, Took: (22*60 + 5) * 1000, State: "ok"}
 	got := r.summary(result{vers: []int64{1, 2, 3}, size: 320e9, sent: 1.2e9})
-	want := "Started at 2026-12-13 14:03, ended at 14:25\nTook 22 min 5 s\nSent 1.2 GB, average 905.7 KB/s\nBackup size 320.0 GB, 3 versions kept"
+	want := "Started at 2026-12-13 14:03, ended at 14:25\nTook 22m 5s\nSent 1.2 GB, average 905.7 KB/s\nBackup size 320.0 GB, 3 versions kept"
 	if got != want {
 		t.Errorf("%q", got)
 	}
@@ -305,7 +305,7 @@ func TestSummary(t *testing.T) {
 	if got := events.Text(i18n.Zh, got); strings.Contains(got, "Took") || strings.Contains(got, "Sent") {
 		t.Errorf("not translated: %q", got)
 	}
-	if took(3*3600e3+7*60e3) != "Took 3 h 7 min" || took(400) != "Took 1 s" {
+	if took(3*3600e3+7*60e3) != "Took 3h 7m" || took(400) != "Took 1s" {
 		t.Error(took(3*3600e3 + 7*60e3))
 	}
 }

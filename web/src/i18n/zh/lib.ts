@@ -9,8 +9,6 @@ export default {
   '{0} min ago': '{0} 分钟前',
   'Today {0}': '今天 {0}',
   'Yesterday {0}': '昨天 {0}',
-  '{0} minutes': '{0} 分钟',
-  '{0} hours': '{0} 小时',
   '{0} days': '{0} 天',
   Today: '今天',
   Tomorrow: '明天',

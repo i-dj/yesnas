@@ -5,7 +5,7 @@ import { account, signOut } from '../api/auth'
 import { home } from '../api/files'
 import { host } from '../api/live'
 import { uploading } from '../api/upload'
-import { isRunning, leftText, useRunning, useTasks } from '../api/tasks'
+import { aboutText, isRunning, useRunning, useTasks } from '../api/tasks'
 import { appById, type AppId } from '../lib/apps'
 import { cn } from '../lib/cn'
 import { confirm } from '../lib/confirm'
@@ -339,7 +339,7 @@ function TaskRows() {
   const rows = useTasks()?.filter(isRunning) ?? []
   if (!rows.length) return <p className="px-4 py-8 text-center text-sm text-sub">{t`No tasks in progress`}</p>
   return rows.map((task, i) => {
-    const left = task.paused ? '' : leftText(task)
+    const left = task.paused ? '' : aboutText(task)
     return (
       <Fragment key={task.id}>
       {i > 0 && <Rule />}
@@ -348,12 +348,17 @@ function TaskRows() {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px]">{task.name}</div>
-              <div className="truncate text-[11px] text-mute">
-                <Tidy text={[pausedText(task, up), task.detail, left && t`${left} to go`].filter(Boolean).join(' · ')} />
+              <div className="flex items-center justify-between gap-3">
+                <span className="truncate text-[13px]">{task.name}</span>
+                <span className="shrink-0 font-mono text-xs text-sub tabular-nums">{pctText(task)}</span>
+              </div>
+              <div className="flex justify-between gap-3 text-[11px] text-mute tabular-nums">
+                <span className="truncate">
+                  <Tidy text={[pausedText(task, up), task.detail].filter(Boolean).join(' · ')} />
+                </span>
+                <span className="shrink-0">{left}</span>
               </div>
             </div>
-            <span className="shrink-0 font-mono text-xs text-sub tabular-nums">{pctText(task)}</span>
             <span className="-mr-2 empty:hidden">{(can('system') || task.app || up[task.ref ?? '']) && <TaskPause task={task} />}</span>
           </div>
           <TaskBar task={task} className="mt-2" />

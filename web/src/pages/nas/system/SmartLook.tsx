@@ -12,7 +12,7 @@ import { confirm } from '../../../lib/confirm'
 import { useMinute, usePoll } from '../../../lib/hooks'
 import { useStore } from '../../../lib/store'
 import { locale, t } from '../../../lib/i18n'
-import { leftText } from '../../../api/tasks'
+import { aboutText } from '../../../api/tasks'
 
 // need is the memory seen (MB): a machine with 8 GB has about 7 GB after subtracting the GPU's share
 const MODELS = [
@@ -102,11 +102,9 @@ export function SmartLook() {
           ? t`Model download failed. Retrying automatically`
           : t`Preparing to download model`
     if (a.off) return t`Paused`
-    if (a.left && a.hold) return t`${a.hold}, ${n(a.left)} left`
+    if (a.left && a.hold) return `${a.hold} · ${t`${n(a.left)} items left`}`
     if (!a.left) return t`${n(a.done)} photos and videos recognized`
-    const count = t`Recognizing, ${n(a.left)} left`
-    if (a.pace < 1) return count
-    return t`${count} · ${Math.round(a.pace)} a minute, ${leftText({ left: (a.left / a.pace) * 60 })} to go`
+    return [t`${n(a.left)} items left`, a.pace >= 1 && aboutText({ left: (a.left / a.pace) * 60 })].filter(Boolean).join(' · ')
   }
   const card = d?.card === 'nvidia' ? 'NVIDIA' : 'Intel'
   const getDriver = async () => {

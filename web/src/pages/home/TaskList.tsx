@@ -37,7 +37,7 @@ function Row({ task }: { task: Task }) {
   const up = useStore(uploading)
   const running = isRunning(task)
   const left = running ? leftText(task) : ''
-  const state = pausedText(task, up) || (left ? (task.left < 60 ? left : t`${left} left`) : t`In progress`)
+  const state = pausedText(task, up) || (left || t`In progress`)
   return (
     <li title={task.state === 'done' ? t`Took ${took(task)}` : undefined} className="flex h-15 items-center gap-3 border-t border-edge">
       <span className={cn(ICON_BOX, running ? 'text-accent' : 'text-sub')}>

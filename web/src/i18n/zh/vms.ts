@@ -71,7 +71,6 @@ export default {
   Preparing: '准备中',
   'Not ready': '没有准备好',
   'Shutting down': '关机中',
-  '{0} {1} hours': '{0} {1} 小时',
   'Internal IP': '内部 IP',
   'Getting IP…': '正在获取 IP…',
   "Share the NAS's network": '共享 NAS 的网络',

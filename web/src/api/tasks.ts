@@ -1,5 +1,5 @@
 import { appById, type AppId } from '../lib/apps'
-import { HOUR, MIN } from '../lib/format'
+import { dur } from '../lib/format'
 import { useSelect, useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { appTasks, orderUpload } from './appUploads'
@@ -26,24 +26,15 @@ export function useTasks() {
   return here.length ? [...here, ...(list ?? [])] : list
 }
 
-/** Time remaining: less than 1 min / 12 min / 1 h 20 min; empty when it can't be computed */
-const hours = (m: number) => (m % 60 ? t`${Math.floor(m / 60)} hr ${m % 60} min` : t`${Math.floor(m / 60)} hours`)
+type Left = Pick<Task, 'left'>
 
-export function leftText(task: Pick<Task, 'left'>) {
-  if (task.left < 0) return ''
-  if (task.left < 60) return t`Less than a minute`
-  const m = Math.round(task.left / 60)
-  if (m < 60) return t`${m} minutes`
-  if (m < 1440) return hours(m)
-  return t`${Math.round(m / 1440)} days`
-}
+/** Time remaining, e.g. 7h 28m left; empty when it can't be computed */
+export const leftText = ({ left }: Left) => (left < 0 ? '' : t`${dur(left * 1000)} left`)
 
-export function took(task: Task) {
-  const ms = task.end - task.start
-  if (ms < MIN) return t`${Math.max(1, Math.round(ms / 1000))} seconds`
-  const m = Math.round(ms / MIN)
-  return ms < HOUR ? t`${m} minutes` : hours(m)
-}
+/** The same next to a number of items left, e.g. about 7h 28m */
+export const aboutText = ({ left }: Left) => (left < 0 ? '' : t`About ${dur(left * 1000)}`)
+
+export const took = (task: Task) => dur(task.end - task.start)
 
 /** Delete one record, or clear all completed and failed ones */
 export async function removeTask(id: number | 'done' | 'fail') {

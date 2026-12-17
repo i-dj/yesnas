@@ -27,7 +27,7 @@ export function DiskDetail({ disk: d, busy, onSmart }: { disk: Disk; busy: boole
   ]
   const [written, unit] = s ? size(s.written).split(' ') : []
   const used: { k: string; v?: string; unit: string }[] = [
-    { k: t`Power-on time`, v: s?.hours.toLocaleString(), unit: t`hours` },
+    { k: t`Power-on time`, v: s?.hours.toLocaleString(), unit: 'h' },
     { k: t`Power cycles`, v: s?.cycles.toLocaleString(), unit: t`@times` },
     ...(d.kind === 'NVMe' ? [{ k: t`Total written`, v: written, unit: unit ?? '' }] : []),
   ]

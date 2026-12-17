@@ -78,11 +78,13 @@ export const MIN = 60_000
 export const HOUR = 3_600_000
 export const DAY = 86_400_000
 
-/** Duration: 12 minutes / 5 hours / 3 days */
+/** Duration, written the same everywhere: 42s / 12m / 7h 28m / 2d 4h */
 export function dur(ms: number) {
-  if (ms < HOUR) return t`${Math.max(1, Math.floor(ms / MIN))} minutes`
-  if (ms < DAY) return t`${Math.floor(ms / HOUR)} hours`
-  return t`${Math.floor(ms / DAY)} days`
+  if (ms < MIN) return `${Math.max(1, Math.floor(ms / 1000))}s`
+  const m = Math.floor(ms / MIN)
+  const h = Math.floor(m / 60)
+  const two = (a: number, x: string, b: number, y: string) => (b ? `${a}${x} ${b}${y}` : `${a}${x}`)
+  return h >= 24 ? two(Math.floor(h / 24), 'd', h % 24, 'h') : h ? two(h, 'h', m % 60, 'm') : `${m}m`
 }
 
 const WEEK = [t`Sun`, t`Mon`, t`Tue`, t`Wed`, t`Thu`, t`Fri`, t`Sat`]

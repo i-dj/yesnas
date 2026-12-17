@@ -333,9 +333,9 @@ func (s *Service) scan(ctx context.Context) error {
 		}
 		shown = time.Now()
 		if total > 0 {
-			step(min(99, float64(n)*100/float64(total)), fmt.Sprintf("Scanned %s of %s files", thousands(n), thousands(total)))
+			step(min(99, float64(n)*100/float64(total)), fmt.Sprintf("Scanned %s of %s files", i18n.Thousands(n), i18n.Thousands(total)))
 		} else {
-			step(-1, fmt.Sprintf("Scanned %s files", thousands(n)))
+			step(-1, fmt.Sprintf("Scanned %s files", i18n.Thousands(n)))
 		}
 	}
 	var hits []Infected
@@ -579,15 +579,6 @@ func countFiles(where map[string]string) int {
 		})
 	}
 	return n
-}
-
-// thousands adds thousands separators to a number, e.g. 30,825.
-func thousands(n int) string {
-	s := strconv.Itoa(n)
-	for i := len(s) - 3; i > 0; i -= 3 {
-		s = s[:i] + "," + s[i:]
-	}
-	return s
 }
 
 // setScanPaths sets the scan scope; only directories in storage are accepted, empty means all.
