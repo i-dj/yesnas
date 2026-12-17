@@ -1,10 +1,10 @@
 package system
 
 import (
-	"context"
 	"encoding/json"
-	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 
 	"yesnas/internal/httpx"
 	"yesnas/internal/update"
@@ -17,7 +17,8 @@ func cut(s string, n int) string {
 	return s
 }
 
-// report passes a problem seen in the browser on to the release center: a page that doesn't exist or an error, in YesNAS or an embedded app.
+// report takes a problem seen in the browser (a page that doesn't exist or an error, in YesNAS or an embedded app) or what a person wrote, for the release center.
+// It answers right away; sending happens in the background, later when the network is down.
 func (s *Service) report(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		App     string `json:"app"` // an embedded app
@@ -28,19 +29,23 @@ func (s *Service) report(w http.ResponseWriter, r *http.Request) {
 		URL     string `json:"url"`
 		Status  int    `json:"status"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&in) != nil || in.Message == "" || in.Kind != "404" && in.Kind != "error" {
+	bad := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&in) != nil
+	in.Message = strings.TrimSpace(in.Message)
+	if bad || in.Message == "" || !slices.Contains([]string{"404", "error", "feedback"}, in.Kind) {
 		httpx.Fail(w, http.StatusBadRequest, "Invalid request")
 		return
 	}
-	f := update.Feedback{
+	s.reports.Add(update.Feedback{
 		App: in.App, Version: cut(in.Version, 40), Kind: in.Kind, Status: in.Status,
 		Message: cut(in.Message, 1000), Detail: cut(in.Detail, 5000), URL: cut(in.URL, 1000),
 		User: s.login.Me(r), UserAgent: cut(r.UserAgent(), 300),
-	}
-	go func() {
-		if err := s.reports.Send(context.Background(), f); err != nil {
-			slog.Info("report a problem", "err", err)
-		}
-	}()
+	})
 	httpx.Accepted(w, struct{}{})
+}
+
+// canReport says whether the release center can be reached; the menu leaves out feedback when it can't.
+func (s *Service) canReport(w http.ResponseWriter, r *http.Request) {
+	httpx.JSON(w, struct {
+		Online bool `json:"online"`
+	}{s.reach.Online(r.Context())})
 }

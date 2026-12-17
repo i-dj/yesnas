@@ -5,6 +5,7 @@ const DAYS: Record<string, string> = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wedn
 
 /** Shared components (top bar, global search, dialogs, pickers, charts and so on) and messages in api/ */
 export default {
+  '{0} characters': (n: number) => plural(n, 'character', 'characters'),
   '{0} seconds': (n: number) => plural(n, 'second', 'seconds'),
   '{0} matches': (n: number) => plural(n, 'match', 'matches'),
   '{0} lines': (n: number) => plural(n, 'line', 'lines'),

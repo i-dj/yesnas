@@ -15,6 +15,7 @@ import { useStore } from '../lib/store'
 import { appHref, webApps } from '../api/webapps'
 import { toast } from '../lib/toast'
 import { Avatar } from './Avatar'
+import { FeedbackDialog } from './FeedbackDialog'
 import { Icon } from './Icon'
 import { ICON } from './icons'
 import { Popover, SideMenu } from './overlay'
@@ -24,6 +25,7 @@ import { pctText, TaskBar } from './TaskBar'
 import { pausedText, TaskPause } from './TaskControls'
 import { UsageChip } from './UsageChip'
 import { t } from '../lib/i18n'
+import { useOnline } from '../lib/report'
 
 /** The three pages under Storage; other nas pages are each a top-level nav item */
 const STORAGE = ['pools', 'disks', 'shares', 'backup', 'snaps']
@@ -79,11 +81,12 @@ const leave = async () => {
 }
 
 /** Mobile menu: destinations on top, tools and account at the bottom within thumb reach */
-function MobileMenu({ route, me, avatar, open, onClose }: { route: Route; me: string; avatar?: string; open: boolean; onClose: () => void }) {
+function MobileMenu({ route, me, avatar, open, onClose, onFeedback }: { route: Route; me: string; avatar?: string; open: boolean; onClose: () => void; onFeedback: () => void }) {
   const current = useCurrent(route)
   const links = useLinks()
   const can = useCan()
   const h = useStore(host)
+  const online = useOnline(open)
   const dot = can('system') && h?.update ? (h.required ? 'bg-orange-300' : 'bg-accent') : ''
   const link = 'flex h-10 items-center text-[15px] text-sub active:opacity-50'
   return (
@@ -120,6 +123,11 @@ function MobileMenu({ route, me, avatar, open, onClose }: { route: Route; me: st
             {l.name}
           </a>
         ))}
+        {online && (
+          <button type="button" className={cn(link, 'w-full')} onClick={() => (onClose(), onFeedback())}>
+            {t`Send feedback`}
+          </button>
+        )}
         <button type="button" className={link} onClick={() => (onClose(), void leave())}>
           {t`Sign out`}
         </button>
@@ -167,6 +175,7 @@ export function TopNav({ route }: { route: Route }) {
   const can = useCan()
   const update = can('system') ? h?.update : '' // only tell those who can manage the system
   const [menu, setMenu] = useState(false)
+  const [feedback, setFeedback] = useState(false)
   const deeper = route !== 'home' && back !== '#/'
   const dot = update ? (h?.required ? 'bg-orange-300' : 'bg-accent') : ''
   const pad = 'flex size-9 items-center justify-center rounded-[10px] bg-card active:opacity-60 md:hidden'
@@ -233,19 +242,21 @@ export function TopNav({ route }: { route: Route }) {
           <button type="button" aria-label={t`Open menu`} onClick={() => setMenu(true)} className="ml-2 rounded-full active:opacity-60 md:hidden">
             <Avatar value={acc?.avatar} name={me} className="size-9 text-sm" />
           </button>
-          <MobileMenu route={route} me={me} avatar={acc?.avatar} open={menu} onClose={() => setMenu(false)} />
+          <MobileMenu route={route} me={me} avatar={acc?.avatar} open={menu} onClose={() => setMenu(false)} onFeedback={() => setFeedback(true)} />
           <span className="contents max-md:hidden">
-            <AccountMenu me={me} avatar={acc?.avatar} />
+            <AccountMenu me={me} avatar={acc?.avatar} onFeedback={() => setFeedback(true)} />
           </span>
+          <FeedbackDialog open={feedback} onClose={() => setFeedback(false)} />
         </div>
       </div>
     </header>
   )
 }
 
-/** Top-right avatar menu: own pages, theme and language, sign out */
-function AccountMenu({ me, avatar }: { me: string; avatar?: string }) {
+/** Top-right avatar menu: own pages, theme and language, feedback, sign out */
+function AccountMenu({ me, avatar, onFeedback }: { me: string; avatar?: string; onFeedback: () => void }) {
   const [open, setOpen] = useState(false)
+  const online = useOnline(open)
   const anchor = useRef<HTMLSpanElement>(null)
   const item = 'flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-ink transition-colors hover:bg-tint/[0.06]'
   return (
@@ -269,6 +280,12 @@ function AccountMenu({ me, avatar }: { me: string; avatar?: string }) {
           <div className="my-1 h-px bg-edge" />
           <PrefRows />
           <div className="my-1 h-px bg-edge" />
+          {online && (
+            <button type="button" role="menuitem" className={item} onClick={() => (setOpen(false), onFeedback())}>
+              <Icon d={ICON.chat} size={15} stroke={1.7} className="text-sub" />
+              <span className="flex-1 truncate">{t`Send feedback`}</span>
+            </button>
+          )}
           <button type="button" role="menuitem" className={item} onClick={() => (setOpen(false), void leave())}>
             <Icon d={ICON.logout} size={15} stroke={1.7} className="text-sub" />
             <span className="flex-1 truncate">{t`Sign out`}</span>

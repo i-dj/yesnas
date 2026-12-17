@@ -187,8 +187,8 @@ func need(r *http.Request) (area string, level int, ok bool) {
 	if first == "webapps" && len(parts) > 3 && parts[2] == "api" && parts[3] == "sources" {
 		return "", None, true
 	}
-	// everyone's browser reports the errors it runs into
-	if first == "feedback" && r.Method == http.MethodPost {
+	// everyone's browser reports the errors it runs into, and everyone can send feedback
+	if first == "feedback" {
 		return "", None, true
 	}
 	// searching is for everyone who can see files; the recognition service, its token included, is for admins

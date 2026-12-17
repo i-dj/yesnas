@@ -1,3 +1,7 @@
+import { useEffect } from 'react'
+import { t } from './i18n'
+import { createStore, useStore } from './store'
+
 /** A problem to report. app and version: set when it happened in an embedded app */
 export interface Problem {
   kind: '404' | 'error'
@@ -20,6 +24,28 @@ export function report(p: Problem) {
   if (!p.message || NOISE.test(p.message) || seen.has(key) || seen.size >= 50) return
   seen.add(key)
   void fetch('/api/v1/feedback', { method: 'POST', body: JSON.stringify({ ...p, detail: p.detail?.slice(0, 5000), url }), keepalive: true }).catch(() => {})
+}
+
+/** Hand over what a person wrote, with the page they are on. The server sends it on by itself, later when it is offline; throws only when the server can't be reached */
+export async function sendFeedback(message: string) {
+  const res = await fetch('/api/v1/feedback', { method: 'POST', body: JSON.stringify({ kind: 'feedback', message, url: window.location.href }) }).catch(() => null)
+  if (res?.ok) return
+  const out = (await res?.json().catch(() => null)) as { error?: string } | null
+  throw new Error(out?.error || t`Can't connect to the server`)
+}
+
+const reach = createStore<boolean | null>(null)
+
+/** Whether the NAS can reach the release center. Asked when the page loads and again each time the menu opens; no until the answer is in */
+export function useOnline(open: boolean): boolean {
+  useEffect(() => {
+    if (!open && reach.get() !== null) return
+    void fetch('/api/v1/feedback')
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .then((out: { online?: boolean } | null) => reach.set(!!out?.online))
+  }, [open])
+  return !!useStore(reach)
 }
 
 function thrown(e: unknown) {

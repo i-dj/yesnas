@@ -60,12 +60,15 @@ type Service struct {
 	Lang func(context.Context) string
 	// Power is the file that tells the next boot how the NAS stopped
 	Power string
+	// Unsent is the file for reports that haven't reached the release center yet
+	Unsent string
 
 	mu       sync.Mutex
 	aptKey   [2]int64
 	packages []Package
 	rel      releases
 	reports  update.Reports
+	reach    update.Reach
 
 	memo struct { // the part of the status that runs commands, reused by GET for a few seconds
 		mu sync.Mutex
@@ -94,6 +97,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/system/login-guard", s.saveGuard)
 	s.releaseRoutes(mux)
 	mux.HandleFunc("POST /api/v1/feedback", s.report)
+	mux.HandleFunc("GET /api/v1/feedback", s.canReport)
 	mux.HandleFunc("POST /api/v1/system/{action}", s.act)
 }
 
@@ -216,10 +220,12 @@ func (s *Service) saveGuard(w http.ResponseWriter, r *http.Request) {
 
 // Run tracks updates being installed and notifies when new updates appear.
 func (s *Service) Run(ctx context.Context) error {
+	s.reports.File = s.Unsent
 	go s.keepPower(ctx, s.booted())
 	go s.watchRelease(ctx)
 	var hello sync.WaitGroup
 	hello.Go(func() { update.Hello(ctx, s.about) })
+	go s.reports.Run(ctx)
 	defer hello.Wait()         // so the goodbye gets out
 	var known map[Package]bool // empty means the program just started; do not notify
 	var since time.Time        // when this installation started
