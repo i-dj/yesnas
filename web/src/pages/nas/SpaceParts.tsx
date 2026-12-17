@@ -1,5 +1,5 @@
 import { KIND_ICON, kindOf } from '../../api/files'
-import type { ReactNode } from 'react'
+import { useState } from 'react'
 import type { Item, Root } from '../../api/space'
 import { byKind } from '../../api/usage'
 import { Icon } from '../../components/Icon'
@@ -8,6 +8,9 @@ import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { disk, bytes } from '../../lib/format'
 import { UsageBar } from './StorageCard'
+
+/** Rows in a list before the rest is folded away, so the cards stay a moderate height without scrolling inside */
+export const MOST = 10
 
 /** One item per row, separated by thin lines */
 const LINE = 'flex w-full items-center gap-3 border-t border-tint/[0.05] py-2.5 text-left transition-opacity first:border-t-0 hover:opacity-80 active:opacity-50'
@@ -113,14 +116,20 @@ function ItemRow({ x, total, onOpen }: { x: Item; total?: number; onOpen: (p: st
   )
 }
 
-/** total is the total used for the percentage, e.g. how much this level or the whole storage pool uses */
-export function ItemList({ list, total, onOpen, more }: { list: Item[]; total?: number; onOpen: (p: string) => void; more?: ReactNode }) {
+/** total is the total used for the percentage, e.g. how much this level or the whole storage pool uses. Beyond max, the rest is shown when asked for */
+export function ItemList({ list, total, onOpen, max = Infinity }: { list: Item[]; total?: number; onOpen: (p: string) => void; max?: number }) {
+  const [all, setAll] = useState(false)
+  const long = list.length > max
   return (
     <>
-      {list.map((x) => (
+      {(long && !all ? list.slice(0, max - 1) : list).map((x) => (
         <ItemRow key={x.path} x={x} total={total} onOpen={onOpen} />
       ))}
-      {more}
+      {long && (
+        <button type="button" onClick={() => setAll(!all)} className="w-full border-t border-tint/[0.05] py-2.5 text-[13px] text-sub transition-colors hover:text-ink">
+          {all ? t`Show less` : t`Show all ${list.length}`}
+        </button>
+      )}
     </>
   )
 }
@@ -165,7 +174,8 @@ export function Explorer({ root, dir, folders, files, onOpen }: { root: Root; di
         </div>
       )}
       <div className={cn(steps.length > 1 && 'mt-3')}>
-        <ItemList list={list.slice(0, 60)} total={root.used} onOpen={onOpen} />
+        {/* Each folder starts short again */}
+        <ItemList key={dir} list={list} total={root.used} onOpen={onOpen} max={MOST - (snaps > 0 ? 1 : 0) - (rest > total / 100 ? 1 : 0)} />
         {snaps > 0 && <Extra icon={ICON.camera} name={t`Snapshots`} n={snaps} total={root.used} />}
         {rest > total / 100 && (
           <div className="flex items-center gap-3 border-t border-tint/[0.05] py-2.5 text-sm text-sub">

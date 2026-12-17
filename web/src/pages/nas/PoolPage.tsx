@@ -26,7 +26,7 @@ import { navigate, useQueryParam } from '../../lib/router'
 import { DriveShape } from './DriveShape'
 import { removeSpare } from './poolActions'
 import { byBay, diskTone, fsName, isHot, levelDesc, modelOf, poolInfo, rateText, slotOf, slowSlot, TONE_TEXT } from './poolUtils'
-import { Explorer, fileLink, folderLink, inside, ItemList, stale } from './SpaceParts'
+import { Explorer, fileLink, folderLink, inside, ItemList, MOST, stale } from './SpaceParts'
 import { Snapshots } from './Snapshots'
 
 const LISTS = { files: t`Large files`, old: t`Unchanged for over a year`, dupes: t`Duplicate files`, installers: t`Old installers`, partial: t`Incomplete downloads`, junk: t`System junk` } as const
@@ -340,7 +340,7 @@ function Analysis({
           {list === 'dupes' ? (
             dupes.map((d) => <DupeRow key={d.paths[0]} {...d} />)
           ) : (
-            <ItemList list={list === 'files' ? files : list === 'old' ? old : (groups.find((g) => g.kind === list)?.items ?? [])} total={root.used} onOpen={open} />
+            <ItemList list={list === 'files' ? files : list === 'old' ? old : (groups.find((g) => g.kind === list)?.items ?? [])} total={root.used} onOpen={open} max={MOST} />
           )}
         </>
       )
@@ -462,15 +462,13 @@ function Analysis({
       </div>
 
       <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-        <Card title={t`Usage details`} className={cn(TALL, !files.length && 'md:col-span-2')}>
-          <div data-keep="space-detail" className={SCROLL}>
-            {main()}
-          </div>
+        <Card title={t`Usage details`} className={cn(!files.length && 'md:col-span-2')}>
+          {main()}
         </Card>
         {files.length > 0 && (
-          <Card title={t`Large files`} aside={<span className="tabular-nums">{t`${files.length} items`}</span>} className={TALL}>
-            <div data-keep="space-files" className={SCROLL}>
-              <ItemList list={files} total={root.used} onOpen={open} />
+          <Card title={t`Large files`} aside={<span className="tabular-nums">{t`${files.length} items`}</span>}>
+            <div>
+              <ItemList list={files} total={root.used} onOpen={open} max={MOST} />
             </div>
           </Card>
         )}
@@ -522,8 +520,6 @@ async function cleanLogs(spin: () => void) {
 }
 // With more disks than this, the disk card takes a full row
 const WIDE = 8
-const TALL = 'flex max-h-[560px] flex-col'
-const SCROLL = '-mr-3 min-h-0 flex-1 overflow-y-auto pr-3'
 const hexOf = (cls: string) => cls.match(/#[0-9a-f]{6}/i)?.[0] ?? (cls === 'bg-rest' ? 'var(--color-rest)' : GREY)
 
 /** The last 12 months, oldest first, including months with no growth */
